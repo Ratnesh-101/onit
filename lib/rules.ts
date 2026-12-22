@@ -118,10 +118,22 @@ export function tick(s: GameState, dt: number, input: { place: Where; working: b
   return next;
 }
 
-function isFalse(claim: Claim, lie: { actualPlace: Where; doneTaskIds: string[] }): boolean {
+type Truth = { actualPlace: Where; doneTaskIds: string[]; taskProgress?: number };
+
+function isFalse(claim: Claim, lie: Truth): boolean {
   if (claim.type === "place") return claim.value !== lie.actualPlace;
   if (claim.type === "task_done") return !lie.doneTaskIds.includes(claim.value);
+  if (claim.type === "progress") {
+    const p = lie.taskProgress ?? 0;
+    return claim.value === "almost" ? p < 0.40 - EPS : p <= EPS;
+  }
   return false;
+}
+
+function isCloseCall(claim: Claim, lie: Truth): boolean {
+  if (claim.type !== "progress" || claim.value !== "almost") return false;
+  const p = lie.taskProgress ?? 0;
+  return p >= 0.40 - EPS && p < 0.70 - EPS;
 }
 
 export function answer(s: GameState, text: string, result: ReplyResult): GameState {
@@ -134,22 +146,32 @@ export function answer(s: GameState, text: string, result: ReplyResult): GameSta
   // A second follow up counts as vague, and unclear text is never held against the player.
   const unclear = result.followup;
   const claims = unclear ? [] : result.claims;
+  const task = s.tasks.find((t) => t.id === prompt.taskId);
+  const taskProgress = task && task.workMinutes > 0 ? clean(task.progress / task.workMinutes) : 0;
   // The truth is frozen at the moment of sending.
   const truth = {
     actualPlace: s.place,
     doneTaskIds: s.tasks.filter((t) => t.status === "done").map((t) => t.id),
+    taskProgress,
   };
+  const hasFalse = claims.some((c) => isFalse(c, truth));
+  const hasCloseCall = claims.some((c) => isCloseCall(c, truth));
   // Only true, checkable statements and no reason given: not an excuse, so no lie.
   const allTrue = result.tag === "excuse" && (result.excuse_type ?? "other") === "other" && claims.length > 0
-    && claims.every((c) => c.type !== "reason" && !isFalse(c, truth));
+    && claims.every((c) => c.type !== "reason" && !isFalse(c, truth) && !isCloseCall(c, truth));
   const taskDone = truth.doneTaskIds.includes(prompt.taskId);
-  const tag = unclear || (allTrue && taskDone) ? "vague" : allTrue ? "honest" : result.tag;
+  const tag = unclear || (allTrue && taskDone)
+    ? "vague"
+    : allTrue
+      ? "honest"
+      : (result.tag === "honest" && (hasFalse || hasCloseCall)) || (result.tag === "vague" && hasCloseCall && !hasFalse)
+        ? "excuse"
+        : result.tag;
 
   let trust = s.trust;
   let honestUsed = s.honestUsed;
   let extend = 0;
   let drop = false;
-  const task = s.tasks.find((t) => t.id === prompt.taskId);
 
   if (tag === "honest") {
     trust = addTrust(trust, prompt.personId, -10);
@@ -159,7 +181,7 @@ export function answer(s: GameState, text: string, result: ReplyResult): GameSta
     }
   } else if (tag === "excuse") {
     extend = 90;
-  } else if (tag !== "vague" || claims.some((c) => isFalse(c, truth))
+  } else if (tag !== "vague" || hasFalse
     || !claims.some((c) => c.type === "task_done" && !isFalse(c, truth))) {
     trust = addTrust(trust, prompt.personId, -10);
     drop = tag === "decline";
@@ -171,7 +193,7 @@ export function answer(s: GameState, text: string, result: ReplyResult): GameSta
     return extend ? { ...t, deadline: t.deadline + extend } : t;
   });
 
-  const lied = tag === "excuse" || claims.some((c) => isFalse(c, truth));
+  const lied = tag === "excuse" || hasFalse || hasCloseCall;
 
   let next: GameState = { ...s, trust, honestUsed, tasks, activeText: null, followupUsed: false };
   if (lied) {
@@ -219,6 +241,10 @@ function judge(lie: Lie, all: Lie[], tasks: Task[]): Receipt {
     lieId: lie.id, personId: lie.personId, quote: quote || lie.text, claim, fact, verdict, trustChange,
   });
   const title = (id: string) => (tasks.find((t) => t.id === id)?.title ?? id).toLowerCase();
+  const progressClaim = (value: "almost" | "started") =>
+    value === "almost" ? "Said it was almost done" : "Said they were on it";
+  const progressFact = (id: string, p?: number) =>
+    `The ${title(id)} was at ${Math.round((p ?? 0) * 100)}%`;
 
   const caught = lie.claims.find((c) => isFalse(c, lie));
   if (caught?.type === "place") {
@@ -229,21 +255,36 @@ function judge(lie: Lie, all: Lie[], tasks: Task[]): Receipt {
     return receipt("BUSTED", -30, `Said the ${title(caught.value)} was done`,
       `The ${title(caught.value)} was not done`, caught.quote);
   }
+  if (caught?.type === "progress") {
+    return receipt("BUSTED", -30, progressClaim(caught.value),
+      progressFact(lie.taskId, lie.taskProgress), caught.quote);
+  }
 
   const quote = (lie.claims.find((c) => c.type === "reason") ?? lie.claims[0])?.quote;
   const type = lie.excuseType;
   const said = type ? `Blamed ${EXCUSE_WORDS[type]}` : "Gave an excuse";
   if (type && type !== "other") {
+    const idx = all.findIndex((o) => o.id === lie.id);
     const others = all.filter((o) => o.personId !== lie.personId && o.excuseType && o.excuseType !== "other");
-    const different = others.find((o) => o.excuseType !== type);
-    if (different) {
+    const earlierDiff = others.find((o) => o.excuseType !== type && all.indexOf(o) < idx);
+    if (earlierDiff) {
       return receipt("BUSTED", -30, said,
-        `Told ${PEOPLE[different.personId].name} it was ${EXCUSE_WORDS[different.excuseType!]}`, quote);
+        `Told ${PEOPLE[earlierDiff.personId].name} it was ${EXCUSE_WORDS[earlierDiff.excuseType!]}`, quote);
+    }
+    const laterDiff = others.find((o) => o.excuseType !== type && all.indexOf(o) > idx);
+    if (laterDiff) {
+      return receipt("CONTRADICTED", 0, said,
+        `Told ${PEOPLE[laterDiff.personId].name} it was ${EXCUSE_WORDS[laterDiff.excuseType!]}`, quote);
     }
     if (others.length) {
       return receipt("WIFI_AGAIN", -15, said,
         `Told ${PEOPLE[others[0].personId].name} the same thing`, quote);
     }
+  }
+  const close = lie.claims.find((c) => isCloseCall(c, lie));
+  if (close?.type === "progress") {
+    return receipt("CLOSE_CALL", 0, progressClaim(close.value),
+      progressFact(lie.taskId, lie.taskProgress), close.quote);
   }
   return receipt("CLOSE_CALL", 0, said, "Nobody can prove otherwise", quote);
 }

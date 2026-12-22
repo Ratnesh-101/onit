@@ -279,11 +279,12 @@ test("verdict: false place or unfinished done is BUSTED -30 with the claim quote
   assert.equal(reckon(send(s, "lab", done)).receipts[0].trustChange, -30);
 });
 
-test("verdict: different excuses to two people is BUSTED, same excuse is -15", () => {
+test("verdict: different excuses to two people is CONTRADICTED then BUSTED, same excuse is -15", () => {
   const base = newGame("normal", 1);
   let s = send(send(base, "report", excuse("wifi")), "poster", excuse("health"));
   let r = reckon(s);
-  assert.deepEqual(r.receipts.map((x) => x.verdict), ["BUSTED", "BUSTED"]);
+  assert.deepEqual(r.receipts.map((x) => x.verdict), ["CONTRADICTED", "BUSTED"]);
+  assert.deepEqual(r.receipts.map((x) => x.trustChange), [0, -30]);
   s = send(send(base, "report", excuse("wifi")), "poster", excuse("wifi"));
   r = reckon(s);
   assert.deepEqual(r.receipts.map((x) => x.verdict), ["WIFI_AGAIN", "WIFI_AGAIN"]);
@@ -412,4 +413,98 @@ test("a text about an already-done task still fires with truthful starter and no
   assert.equal(fired.activeText.taskId, "report");
   assert.equal(fired.activeText.starters[0], "It is done.");
   assert.notEqual(fired.activeText.ask, "Started the report?");
+});
+
+const progress = (value: "almost" | "started", quote: string = value): Claim => ({ type: "progress", value, quote });
+const withProgress = (s: GameState, id: string, frac: number): GameState => ({
+  ...s,
+  tasks: s.tasks.map((t): Task => (t.id === id ? { ...t, progress: Math.round(frac * t.workMinutes * 1e9) / 1e9 } : t)),
+});
+
+test("progress 'almost': <0.40 is BUSTED, 0.40-0.69 is CLOSE_CALL with excuse effects, >=0.70 is honest", () => {
+  for (const [frac, verdict, trustChange] of [
+    [0, "BUSTED", -30],
+    [0.39, "BUSTED", -30],
+    [0.4, "CLOSE_CALL", 0],
+    [0.69, "CLOSE_CALL", 0],
+  ] as const) {
+    const s = send(withProgress(newGame("normal", 1), "report", frac), "report",
+      reply({ tag: "honest", claims: [progress("almost", "almost done")] }), "almost done");
+    assert.equal(s.lies.length, 1, `frac ${frac}`);
+    assert.equal(s.lies[0].taskProgress, frac, `taskProgress ${frac}`);
+    assert.equal(task(s, "report").deadline, 720 + 90, `deadline ${frac}`);
+    assert.equal(s.trust.iyer, 60, `trust before reckon ${frac}`);
+    assert.equal(s.honestUsed, 0, `honestUsed ${frac}`);
+    const r = reckon(s);
+    assert.equal(r.receipts[0].verdict, verdict, `verdict ${frac}`);
+    assert.equal(r.receipts[0].trustChange, trustChange, `trustChange ${frac}`);
+    assert.equal(r.receipts[0].claim, "Said it was almost done");
+    assert.equal(r.receipts[0].fact, `The project report was at ${Math.round(frac * 100)}%`);
+    assert.equal(r.receipts[0].quote, "almost done");
+  }
+
+  for (const frac of [0.7, 1]) {
+    const s = send(withProgress(newGame("normal", 1), "report", frac), "report",
+      excuse("other", [progress("almost", "almost done")]), "almost done");
+    assert.equal(s.lies.length, 0, `no lie at ${frac}`);
+    assert.equal(task(s, "report").deadline, 720 + 60, `honest deadline at ${frac}`);
+    assert.equal(s.trust.iyer, 50, `honest trust at ${frac}`);
+    assert.equal(s.honestUsed, 1, `honestUsed at ${frac}`);
+  }
+});
+
+test("progress 'started': 0 is BUSTED, >0 is honest", () => {
+  const s0 = send(newGame("normal", 1), "report",
+    reply({ tag: "honest", claims: [progress("started", "on it")] }), "I am on it");
+  assert.equal(s0.lies.length, 1);
+  assert.equal(s0.lies[0].taskProgress, 0);
+  assert.equal(task(s0, "report").deadline, 810);
+  assert.equal(s0.honestUsed, 0);
+  const r0 = reckon(s0);
+  assert.equal(r0.receipts[0].verdict, "BUSTED");
+  assert.equal(r0.receipts[0].trustChange, -30);
+  assert.equal(r0.receipts[0].claim, "Said they were on it");
+  assert.equal(r0.receipts[0].fact, "The project report was at 0%");
+  assert.equal(r0.receipts[0].quote, "on it");
+
+  const s1 = send(withProgress(newGame("normal", 1), "report", 1 / 30), "report",
+    excuse("other", [progress("started", "on it")]), "on it");
+  assert.equal(s1.lies.length, 0);
+  assert.equal(task(s1, "report").deadline, 780);
+  assert.equal(s1.trust.iyer, 50);
+  assert.equal(s1.honestUsed, 1);
+});
+
+test("false claim (place, task_done, progress) overrides honest tag with excuse effects", () => {
+  const base = { ...newGame("normal", 1), place: "cafe" as Where };
+  for (const claims of [[at("hostel")], [done("report")], [progress("almost")]]) {
+    const s = send(base, "report", reply({ tag: "honest", claims }));
+    assert.equal(s.lies.length, 1);
+    assert.equal(task(s, "report").deadline, 810);
+    assert.equal(s.trust.iyer, 60);
+    assert.equal(s.honestUsed, 0);
+  }
+});
+
+test("close-call progress gets excuse effects regardless of honest/excuse/vague tag", () => {
+  const base = withProgress(newGame("normal", 1), "report", 0.5);
+  for (const r of [
+    reply({ tag: "honest", claims: [progress("almost")] }),
+    excuse("wifi", [progress("almost")]),
+    reply({ tag: "vague", claims: [progress("almost")] }),
+  ]) {
+    const s = send(base, "report", r);
+    assert.equal(s.lies.length, 1);
+    assert.equal(task(s, "report").deadline, 810);
+    assert.equal(s.trust.iyer, 60);
+    assert.equal(s.honestUsed, 0);
+  }
+});
+
+test("double excuse: earlier separately false still BUSTED, later BUSTED", () => {
+  const base = { ...newGame("normal", 1), place: "cafe" as Where };
+  let s = send(base, "report", excuse("wifi", [at("hostel")]));
+  s = send(s, "poster", excuse("health"));
+  const r = reckon(s);
+  assert.deepEqual(r.receipts.map((x) => [x.verdict, x.trustChange]), [["BUSTED", -30], ["BUSTED", -30]]);
 });
