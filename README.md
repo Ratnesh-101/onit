@@ -10,7 +10,18 @@ Runs in any modern browser. No WebGL needed.
 
 Judging? Start with [docs/judge-guide.md](docs/judge-guide.md). It takes 90 seconds.
 
-Status: the day, the typed replies, the leak, the receipts, and the Yes-Man boss as the normal ending of a won day are in this code. The art, the intro film, the forging scene, the title film, Foresight danger zones, the Gym interior, fixed class times, and 16 E interactions are also in this code. Dated live-site checks are not kept in this file.
+Status: the day, the typed replies, the leak, the receipts, and the Yes-Man boss as the normal ending of a won day are in this code. The art, the intro film, the forging scene, the title film, Foresight danger zones, the Gym interior, fixed class times, and 16 campus interactions are also in this code. Dated live-site checks are not kept in this file.
+
+## Changes after the deadline
+
+**23 December 2026**
+
+- **Submitted build:** git tag `larpathon-submission` (22 December 2026).
+- **R1 changes (on branch `r1-solid`, not yet live):**
+  - Staged boss art loading with a 12-second hold cap, plain fallback boss when sprites are not ready, and pausing art downloads during tour reply calls.
+  - Structured AI call logging and automatic fallback to the next provider when a model returns an unreadable answer.
+  - `Space` and `Enter` confirm on every screen (`E` kept as a hidden alias), with press guards so one press triggers one action.
+  - Tour autopilot button moved to stay clear of HUD and receipts (bottom-left on large screens, top-right on narrow screens, top-centre on short landscape screens).
 
 ## 90-second story
 
@@ -66,7 +77,7 @@ ON IT is that habit as a game. Now survive the day. Lying is tempting and buys m
 - Trust starts at 60 with each person. If anyone reaches 0, you lose. Reach 21:00 and you win.
 - About 15 seconds of play after your first lie, Kavya makes a group called "people waiting on him". It quotes your exact words. Then the receipts show what you said, what you claimed, what was true and the verdict. Lies are checked again at 14:00, 18:00 and the end of the day.
 - Rohan, Meera and Chotu Bhaiya are around campus. Talk to them. Each can help once.
-- There are 16 E interactions around campus. The SECRETS counter shows how many you have found, out of 16.
+- There are 16 campus interactions around campus. The SECRETS counter shows how many you have found, out of 16.
 
 What a reply does:
 
@@ -86,8 +97,8 @@ Score is tasks done plus trust left, minus 15 for each lie, never below 0. Norma
 | The day | |
 |---|---|
 | WASD or arrows | Move |
-| E | Talk, or start working when you face a desk. Tap it, no need to hold |
-| Space (while working) | Fast forward |
+| Space or Enter | Confirm on every screen, talk, or start/stop working when you face a desk (`E` also works) |
+| Space (hold again while working) | Fast forward |
 | Enter | Send a reply |
 | R | Restart |
 | M | Mute |
