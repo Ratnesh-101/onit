@@ -6,7 +6,10 @@ import { PEOPLE } from "../../lib/content.ts";
 import { greet, whatsGoingOn } from "../../lib/over/dialogue.ts";
 import { appendLog, createLog } from "../../lib/over/log.ts";
 import type { Log } from "../../lib/over/log.ts";
-import { CLASSROOM_DOOR_TILE, GYM_DOOR_TILE, MAPS, withDayStats } from "../../lib/over/maps.ts";
+import { CLASSROOM_DOOR_TILE, GYM_DOOR_TILE, MAPS, PROP_SPOTS, withDayStats } from "../../lib/over/maps.ts";
+import { PROPS, usePropt } from "../../lib/over/props.ts";
+import type { PropId, PropResult, PropState } from "../../lib/over/props.ts";
+import { facingTile } from "../../lib/over/move.ts";
 import { npcProfile } from "../../lib/over/npc.ts";
 import { createSession, facedNpc, frame } from "../../lib/over/session.ts";
 import type { Session } from "../../lib/over/session.ts";
@@ -17,7 +20,7 @@ import {
   visibleFollowers,
 } from "../../lib/over/train.ts";
 import type { TrainState } from "../../lib/over/train.ts";
-import type { Dir, MapId, NpcId, Tile } from "../../lib/over/types.ts";
+import type { Dir, MapId, NpcId, Tile, TileMap } from "../../lib/over/types.ts";
 import { play } from "../../lib/sound.ts";
 import type { GameState, Where } from "../../lib/types.ts";
 import Overworld from "./Overworld.tsx";
@@ -29,12 +32,22 @@ type Props = {
   onFrame(dtSeconds: number, place: Where, working: boolean, taskId: string | null): void;
   runId: number;
   yesman: boolean; // day-stat stations, their tasks and the Rohan food line only exist with the flag on
+  propState: PropState; // presses per prop, kept by the parent for the end card
+  onProp(result: PropResult, realSeconds: number): void; // the parent applies the effect to the run
+  scorched: boolean; // a campfire scorch is still on (10 real seconds)
 };
 
 type DialogueState = null | {
+  kind: "npc";
   npcId: NpcId;
   line: string;
   askedInfo: boolean;
+  selected: 0 | 1;
+} | {
+  kind: "prop";
+  propId: PropId;
+  line: string;
+  askedInfo: true;
   selected: 0 | 1;
 };
 
@@ -76,21 +89,41 @@ function removeHeldDir(held: readonly Dir[], dir: Dir): Dir[] {
   return held.filter((d) => d !== dir);
 }
 
+function sameTile(a: Tile, b: Tile): boolean {
+  return a.x === b.x && a.y === b.y;
+}
+
+// The prop the mover faces, if E would open it. A task station or an NPC on that tile always wins.
+function facedProp(s: Session, maps: Record<MapId, TileMap>): { id: PropId } | null {
+  if (s.work !== null || s.mover.stepping || s.fade > 0) return null;
+  const target = facingTile(s.mover);
+  const here = maps[s.mover.map];
+  if (here.stations.some((st) => sameTile(st.at, target)) || here.npcs.some((n) => sameTile(n.at, target))) return null;
+  const spot = PROP_SPOTS.find((p) => p.map === s.mover.map && sameTile(p.at, target));
+  return spot ? { id: spot.id as PropId } : null;
+}
+
 function isInputTarget(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
   const tag = target.tagName;
   return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || target.isContentEditable;
 }
 
-export default function OverGame({ game, paused, onFrame, runId, yesman }: Props) {
+export default function OverGame({ game, paused, onFrame, runId, yesman, propState, onProp, scorched }: Props) {
   const [session, setSession] = useState<Session>(() => createSession(MAPS, START));
   const [dialogue, setDialogue] = useState<DialogueState>(null);
   const [npcShout, setNpcShout] = useState<{ npcId: NpcId; line: string; untilMs: number } | null>(null);
+  const [sparkleKey, setSparkleKey] = useState(0);
+  const [sparkling, setSparkling] = useState(false);
 
   const sessionRef = useRef<Session>(session);
   const trainRef = useRef<TrainState>(createTrainState(START.map, START.tile));
-  const latestRef = useRef({ game, paused, onFrame, dialogue, npcShout });
-  latestRef.current = { game, paused, onFrame, dialogue, npcShout };
+  const latestRef = useRef({ game, paused, onFrame, dialogue, npcShout, onProp });
+  latestRef.current = { game, paused, onFrame, dialogue, npcShout, onProp };
+  const propRef = useRef<PropState>(propState);
+  useEffect(() => {
+    propRef.current = propState;
+  }, [propState]);
 
   const heldRef = useRef<Dir[]>([]);
   const spaceRef = useRef(false);
@@ -105,7 +138,7 @@ export default function OverGame({ game, paused, onFrame, runId, yesman }: Props
 
   const chooseWhatsGoingOn = useCallback(() => {
     setDialogue((prev) => {
-      if (!prev || prev.askedInfo) return prev;
+      if (!prev || prev.askedInfo || prev.kind !== "npc") return prev;
       const curGame = latestRef.current.game;
       // Bunty never gets this choice; the typed check keeps the help lookup to the three helpers.
       if (prev.npcId !== "bunty" && canNpcHelp(curGame, prev.npcId)) {
@@ -123,6 +156,23 @@ export default function OverGame({ game, paused, onFrame, runId, yesman }: Props
   const closeDialogue = useCallback(() => {
     setDialogue(null);
   }, []);
+
+  // Press E on a prop: the next line (or the first), the effect goes to the parent, first use sparkles.
+  const pressProp = useCallback((id: PropId) => {
+    const { game: g, onProp: send } = latestRef.current;
+    const res = usePropt(id, propRef.current, g);
+    propRef.current = res.state;
+    send(res, g.realSeconds);
+    if (res.firstUse) setSparkleKey((k) => k + 1);
+    setDialogue({ kind: "prop", propId: id, line: res.line, askedInfo: true, selected: 1 });
+  }, []);
+
+  useEffect(() => {
+    if (sparkleKey === 0) return;
+    setSparkling(true);
+    const timer = setTimeout(() => setSparkling(false), 900);
+    return () => clearTimeout(timer);
+  }, [sparkleKey]);
 
   // Reset session, dialogue, train, and log on new run.
   useEffect(() => {
@@ -163,6 +213,14 @@ export default function OverGame({ game, paused, onFrame, runId, yesman }: Props
         if (e.code === "Escape") {
           e.preventDefault();
           closeDialogue();
+          return;
+        }
+        if (dlg.kind === "prop") {
+          // A prop's box steps through its lines on each E / Enter / Space press.
+          if (e.code === "Enter" || e.code === "Space" || e.code === "KeyE") {
+            e.preventDefault();
+            if (!e.repeat) pressProp(dlg.propId);
+          }
           return;
         }
         if (e.code === "ArrowUp" || e.code === "KeyW" || e.code === "ArrowDown" || e.code === "KeyS") {
@@ -229,7 +287,7 @@ export default function OverGame({ game, paused, onFrame, runId, yesman }: Props
       window.removeEventListener("keyup", onKeyUp);
       window.removeEventListener("blur", onBlur);
     };
-  }, [chooseWhatsGoingOn, closeDialogue]);
+  }, [chooseWhatsGoingOn, closeDialogue, pressProp]);
 
   // Single rAF loop per runId.
   useEffect(() => {
@@ -257,11 +315,18 @@ export default function OverGame({ game, paused, onFrame, runId, yesman }: Props
           ePressed = false;
           // Bunty has one line and no questions: the dialogue opens on Leave.
           setDialogue({
+            kind: "npc",
             npcId: npc.id,
             line: greet(npc.id),
             askedInfo: npc.id === "bunty",
             selected: npc.id === "bunty" ? 1 : 0,
           });
+        } else {
+          const spot = facedProp(sessionRef.current, yesman ? VIEW_MAPS : MAPS);
+          if (spot) {
+            ePressed = false;
+            pressProp(spot.id);
+          }
         }
       }
 
@@ -338,7 +403,7 @@ export default function OverGame({ game, paused, onFrame, runId, yesman }: Props
 
     raf = window.requestAnimationFrame(step);
     return () => window.cancelAnimationFrame(raf);
-  }, [runId]);
+  }, [runId, pressProp]);
 
   const { followers, extra: extraFollowers } = visibleFollowers(
     trainRef.current,
@@ -347,9 +412,11 @@ export default function OverGame({ game, paused, onFrame, runId, yesman }: Props
   );
 
   const helpableNpcs = (["rohan", "meera", "chotu"] as const).filter((id) => canNpcHelp(game, id));
+  const propSpot = dialogue === null && !paused ? facedProp(session, yesman ? VIEW_MAPS : MAPS) : null;
+  const propVerb = propSpot ? PROPS.find((p) => p.id === propSpot.id)?.verb ?? "" : "";
 
   return (
-    <div className={styles.wrap} data-testid="over" data-map={session.mover.map} data-x={session.mover.tile.x} data-y={session.mover.tile.y} data-facing={session.mover.facing} data-work={session.work ?? ""} data-step={session.mover.stepping ? 1 : 0}>
+    <div className={styles.wrap} style={scorched ? { boxShadow: "inset 0 0 60px rgba(255, 90, 20, 0.45)" } : undefined} data-testid="over" data-map={session.mover.map} data-x={session.mover.tile.x} data-y={session.mover.tile.y} data-facing={session.mover.facing} data-work={session.work ?? ""} data-step={session.mover.stepping ? 1 : 0}>
       <Overworld
         maps={yesman ? VIEW_MAPS : MAPS}
         mover={session.mover}
@@ -379,9 +446,21 @@ export default function OverGame({ game, paused, onFrame, runId, yesman }: Props
         </div>
       )}
 
+      {propSpot && (
+        <div role="status" data-testid="prop-prompt" style={{ position: "absolute", left: "50%", bottom: 12, transform: "translateX(-50%)", background: "rgba(0, 0, 0, 0.75)", color: "#fff", padding: "4px 10px", fontSize: 14, whiteSpace: "nowrap", pointerEvents: "none" }}>
+          E: {propVerb}
+        </div>
+      )}
+
+      {sparkling && (
+        <div aria-hidden style={{ position: "absolute", left: "50%", top: "40%", transform: "translate(-50%, -50%)", color: "#ffe98a", fontSize: 28, textShadow: "0 0 8px #fff3b0", pointerEvents: "none" }}>
+          ✦ ✧ ✦
+        </div>
+      )}
+
       {dialogue && (
-        <div className={styles.dialogue} role="dialog" aria-label={npcProfile(dialogue.npcId).name} data-testid="npc-dialogue">
-          <div className={styles.dialogueSpeaker}>{npcProfile(dialogue.npcId).name}</div>
+        <div className={styles.dialogue} role="dialog" aria-label={dialogue.kind === "npc" ? npcProfile(dialogue.npcId).name : "You"} data-testid="npc-dialogue">
+          <div className={styles.dialogueSpeaker}>{dialogue.kind === "npc" ? npcProfile(dialogue.npcId).name : "You"}</div>
           <p className={styles.dialogueLine}>{dialogue.line}</p>
           <div className={styles.dialogueChoices}>
             {!dialogue.askedInfo && (

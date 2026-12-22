@@ -11,6 +11,7 @@ import type { Task } from "../../lib/types.ts";
 import { pct as taskPct } from "../../lib/progress.ts";
 import { nextClassStart, statOf } from "../../lib/rules.ts";
 import { drawAtmosphere } from "./atmosphere.ts";
+import { DECOR, PROP_SPOTS } from "../../lib/over/maps.ts";
 import {
   drawFollower,
   drawFollowerLabel,
@@ -26,17 +27,23 @@ import {
   clamp,
   computeCamera,
   drawCampusArrow,
+  drawDecor,
   drawFastBadge,
+  drawGlow,
   drawInteractPrompt,
   drawNpc,
   drawPlayer,
   drawProgressBar,
+  drawPropSprite,
+  drawPuff,
+  drawSkirting,
   drawSpeechLabel,
   drawStation,
   drawTile,
   facingTile,
   isNearTile,
   nearestOpenDeadlineDoor,
+  outsideColor,
 } from "./sprites.ts";
 import styles from "./Overworld.module.css";
 
@@ -66,6 +73,43 @@ function clockText(minute: number): string {
 
 const BG = "#0b0b10";
 const ARROW_MARGIN = 34;
+const PUFF_MS = 360;
+const IDLE_BLINK_AFTER_MS = 2200;
+
+/** Per-canvas animation state kept between frames (a ref, so no React re-renders). */
+type AnimState = {
+  staticKey: string;
+  staticCanvas: HTMLCanvasElement | null;
+  prevStepping: boolean;
+  lastMoveAt: number;
+  puffs: { x: number; y: number; born: number }[];
+};
+
+/** Floor, walls, doors and skirting for one map at one scale: built once, then blitted each frame. */
+function buildStatic(map: TileMap, scale: number, minute: number): HTMLCanvasElement | null {
+  if (typeof document === "undefined") return null;
+  const canvas = document.createElement("canvas");
+  canvas.width = map.w * TILE_SIZE * scale;
+  canvas.height = map.h * TILE_SIZE * scale;
+  const g = canvas.getContext("2d");
+  if (!g) return null;
+  g.imageSmoothingEnabled = false;
+  g.setTransform(scale, 0, 0, scale, 0, 0);
+  const doorSet = new Set<string>();
+  for (const d of map.doors) doorSet.add(`${d.at.x},${d.at.y}`);
+  for (let y = 0; y < map.h; y++) {
+    const row = map.solid[y];
+    for (let x = 0; x < map.w; x++) {
+      drawTile(g, map.id, x, y, row ? Boolean(row[x]) : false, doorSet.has(`${x},${y}`), minute);
+    }
+  }
+  drawSkirting(g, map);
+  return canvas;
+}
+
+function solidSignature(map: TileMap): string {
+  return map.solid.map((row) => row.map((v) => (v ? "1" : "0")).join("")).join("|");
+}
 
 function findStationTask(tasks: Task[], station: Station): Task | undefined {
   return tasks.find((t) => t.id === station.taskId);
@@ -75,6 +119,7 @@ function drawFrame(
   ctx: CanvasRenderingContext2D,
   now: number,
   props: OverworldProps,
+  anim: AnimState,
 ): void {
   const {
     maps,
@@ -105,23 +150,57 @@ function drawFrame(
     y: Math.round(cam.offsetY + wy * cam.scale),
   });
 
+  // Space outside the room (or a scrolling overflow strip) takes the room's edge colour, not black.
+  ctx.fillStyle = outsideColor(map.id);
+  ctx.fillRect(0, 0, VIEW_W, VIEW_H);
+
+  // Static floor and walls: rebuilt only when map, scale, dusk or walls change.
+  const key = `${map.id}|${cam.scale}|${minute >= 1080}|${solidSignature(map)}`;
+  if (anim.staticKey !== key) {
+    anim.staticKey = key;
+    anim.staticCanvas = buildStatic(map, cam.scale, minute);
+  }
+  if (anim.staticCanvas) ctx.drawImage(anim.staticCanvas, cam.offsetX, cam.offsetY);
+
   // World pass: integer-scaled camera transform
   ctx.setTransform(cam.scale, 0, 0, cam.scale, cam.offsetX, cam.offsetY);
 
-  const doorSet = new Set<string>();
-  for (const d of map.doors) {
-    doorSet.add(`${d.at.x},${d.at.y}`);
-  }
-
-  for (let y = 0; y < map.h; y++) {
-    const row = map.solid[y];
-    for (let x = 0; x < map.w; x++) {
-      const solid = row ? Boolean(row[x]) : false;
-      drawTile(ctx, map.id, x, y, solid, doorSet.has(`${x},${y}`), minute);
-    }
-  }
-
+  // 0 by day, 1 at night: warm beams fade and lamp glow grows.
+  const night = clamp((minute - 1050) / 90, 0, 1);
   const bobPhase = now * 0.006;
+
+  for (const d of DECOR) {
+    if (d.map !== map.id) continue;
+    drawDecor(ctx, d.kind, d.at.x * TILE_SIZE, d.at.y * TILE_SIZE, d.w ?? 1, d.h ?? 1, now, 1 - night * 0.8);
+  }
+
+  // Idle blink: only after a short stillness, for a few frames at a time.
+  const stepping = mover.stepping;
+  const idleFor = now - anim.lastMoveAt;
+  const blink = !stepping && idleFor > IDLE_BLINK_AFTER_MS && now % 3600 < 130;
+  if (stepping && !anim.prevStepping && idleFor > 250) {
+    // Starting to run from a standstill kicks up a puff at the feet.
+    anim.puffs.push({ x: pos.x * TILE_SIZE + TILE_SIZE / 2, y: pos.y * TILE_SIZE + TILE_SIZE - 3, born: now });
+  }
+  if (stepping) anim.lastMoveAt = now;
+  anim.prevStepping = stepping;
+  anim.puffs = anim.puffs.filter((p) => now - p.born < PUFF_MS);
+
+  for (const p of PROP_SPOTS) {
+    if (p.map !== map.id) continue;
+    const px = p.at.x * TILE_SIZE;
+    const py = p.at.y * TILE_SIZE;
+    if (p.id === "campfire") {
+      const flicker = 0.9 + 0.1 * Math.sin(now * 0.017);
+      drawGlow(ctx, px + TILE_SIZE / 2, py + TILE_SIZE / 2, 22, "#ff9f43", (0.1 + 0.2 * night) * flicker);
+    }
+    drawPropSprite(ctx, p.id, px, py, now, blink);
+  }
+
+  for (const p of anim.puffs) {
+    drawPuff(ctx, p.x, p.y, (now - p.born) / PUFF_MS);
+  }
+
   for (const st of map.stations) {
     const task = findStationTask(tasks, st);
     drawStation(ctx, st, task, st.at.x * TILE_SIZE, st.at.y * TILE_SIZE, bobPhase);
@@ -142,6 +221,7 @@ function drawFrame(
     Math.round(pos.y * TILE_SIZE),
     mover.facing,
     walkFrame,
+    blink,
   );
 
   // Screen-space UI pass
@@ -284,6 +364,13 @@ function drawFrame(
 export default function Overworld(props: OverworldProps): ReactElement {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const propsRef = useRef<OverworldProps>(props);
+  const animRef = useRef<AnimState>({
+    staticKey: "",
+    staticCanvas: null,
+    prevStepping: false,
+    lastMoveAt: -Infinity,
+    puffs: [],
+  });
 
   useEffect(() => {
     propsRef.current = props;
@@ -298,7 +385,7 @@ export default function Overworld(props: OverworldProps): ReactElement {
 
     let raf = 0;
     const loop = (now: number): void => {
-      drawFrame(ctx, now, propsRef.current);
+      drawFrame(ctx, now, propsRef.current, animRef.current);
       raf = window.requestAnimationFrame(loop);
     };
     raf = window.requestAnimationFrame(loop);

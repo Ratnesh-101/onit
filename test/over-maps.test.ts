@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { MAPS, START } from "../lib/over/maps.ts";
+import { DECOR, MAPS, PROP_SPOTS, START, withDayStats, STAT_STATIONS } from "../lib/over/maps.ts";
+import { PROP_IDS } from "../lib/over/props.ts";
 import { makeTasks } from "../lib/content.ts";
 import type { MapId, TileMap } from "../lib/over/types.ts";
 
@@ -9,6 +10,8 @@ type Pos = { x: number; y: number };
 const INF = Number.POSITIVE_INFINITY;
 
 const INTERIORS: readonly MapId[] = ["hostel", "classroom", "cafe"];
+const ROOMS_16X11: readonly MapId[] = ["hostel", "classroom", "cafe", "gym"];
+const STATION_REACH = 6; // stations within 6 steps of the exit mat and of the entry spawn
 
 const DELTAS: ReadonlyArray<readonly [number, number]> = [
   [1, 0],
@@ -74,10 +77,10 @@ test("map dimensions and solid grids match w/h", () => {
   assert.ok(campus.w >= 18 && campus.w <= 22, `campus width ${campus.w} should be ~20`);
   assert.ok(campus.h >= 11 && campus.h <= 15, `campus height ${campus.h} should be ~13`);
 
-  for (const id of INTERIORS) {
+  for (const id of ROOMS_16X11) {
     const m = MAPS[id];
-    assert.equal(m.w, 10, `${id} width should be 10`);
-    assert.equal(m.h, 8, `${id} height should be 8`);
+    assert.equal(m.w, 16, `${id} width should be 16`);
+    assert.equal(m.h, 11, `${id} height should be 11`);
   }
 
   for (const id of Object.keys(MAPS) as MapId[]) {
@@ -174,8 +177,8 @@ test("interior BFS: stations and NPCs reachable from exit door and entry spawn",
         assert.ok(!walkable(m, st.at.x, st.at.y), `${id}: station "${st.taskId}" should sit on a solid tile`);
         const d = minWalkableNeighborDist(m, st.at, dist);
         assert.ok(
-          d <= 5,
-          `${id}: station "${st.taskId}" should have a walkable orthogonal neighbor within 5 steps (min was ${d})`,
+          d <= STATION_REACH,
+          `${id}: station "${st.taskId}" should have a walkable orthogonal neighbor within ${STATION_REACH} steps (min was ${d})`,
         );
       }
 
@@ -225,5 +228,99 @@ test("stations match makeTasks(1, 'normal') and NPCs are placed correctly", () =
     const targets = [...MAPS[id].stations.map((s) => s.at), ...MAPS[id].doors.map((d) => d.at)];
     const minDist = Math.min(...targets.map((t) => Math.abs(t.x - npc!.at.x) + Math.abs(t.y - npc!.at.y)));
     assert.ok(minDist <= 3, `${npcId} in ${id} should be within 3 tiles of a station or door, got ${minDist}`);
+  }
+});
+
+// Walkable tiles reachable from `from` (4-way BFS), as "x,y" keys.
+function reachSet(m: TileMap, from: Pos): Set<string> {
+  const seen = new Set<string>([`${from.x},${from.y}`]);
+  const queue: Pos[] = [from];
+  for (let head = 0; head < queue.length; head++) {
+    const p = queue[head]!;
+    for (const [dx, dy] of DELTAS) {
+      const x = p.x + dx;
+      const y = p.y + dy;
+      if (!walkable(m, x, y) || seen.has(`${x},${y}`)) continue;
+      seen.add(`${x},${y}`);
+      queue.push({ x, y });
+    }
+  }
+  return seen;
+}
+
+// Where a player stands when entering each map (campus side: the exit spawns; rooms: the entry spawn).
+const ENTRY: Record<MapId, Pos> = {
+  campus: { x: 4, y: 6 },
+  hostel: { x: 4, y: 4 },
+  classroom: { x: 4, y: 4 },
+  cafe: { x: 4, y: 4 },
+  gym: { x: 4, y: 5 },
+};
+
+// A solid tile counts as usable if one of its orthogonal neighbours is walkable and reachable from the entry.
+function usable(m: TileMap, at: Pos, reach: Set<string>): boolean {
+  return DELTAS.some(([dx, dy]) => reach.has(`${at.x + dx},${at.y + dy}`));
+}
+
+test("every station, door, NPC and prop is reachable from the map entry with a free neighbour", () => {
+  const view = withDayStats(MAPS);
+  for (const id of Object.keys(view) as MapId[]) {
+    const m = view[id];
+    const reach = reachSet(m, ENTRY[id]);
+    for (const door of m.doors) {
+      assert.ok(reach.has(`${door.at.x},${door.at.y}`), `${id}: door at (${door.at.x},${door.at.y}) reachable from entry`);
+    }
+    for (const st of m.stations) {
+      assert.ok(usable(m, st.at, reach), `${id}: station "${st.taskId}" has a reachable free neighbour`);
+    }
+    for (const npc of m.npcs) {
+      assert.ok(usable(m, npc.at, reach), `${id}: npc "${npc.id}" has a reachable free neighbour`);
+    }
+  }
+  for (const spot of PROP_SPOTS) {
+    const m = view[spot.map];
+    assert.ok(m, `prop ${spot.id}: map ${spot.map} exists`);
+    assert.ok(!walkable(m, spot.at.x, spot.at.y), `prop ${spot.id} sits on a solid tile`);
+    assert.ok(usable(m, spot.at, reachSet(m, ENTRY[spot.map])), `prop ${spot.id} has a reachable free neighbour`);
+  }
+});
+
+test("PROP_SPOTS: each prop id once, on its own map, and the 16 props all placed", () => {
+  const ids = PROP_SPOTS.map((p) => p.id).sort();
+  assert.deepEqual(ids, [...PROP_IDS].sort());
+  const placed = new Map<string, MapId>(PROP_SPOTS.map((p) => [p.id, p.map]));
+  assert.equal(placed.get("campfire"), "campus");
+  assert.equal(placed.get("noticeboard"), "campus");
+  assert.equal(placed.get("cat"), "campus");
+  for (const id of ["diary", "bed", "mirror", "laundry", "wardrobe"]) assert.equal(placed.get(id), "hostel", id);
+  for (const id of ["register", "notes", "clock", "chair"]) assert.equal(placed.get(id), "classroom", id);
+  for (const id of ["fridge", "menu"]) assert.equal(placed.get(id), "cafe", id);
+  for (const id of ["treadmill", "cooler"]) assert.equal(placed.get(id), "gym", id);
+});
+
+test("DECOR: in bounds, furniture is solid, only rug and string lights may be walkable", () => {
+  const floorKinds = new Set(["rug", "string lights"]);
+  for (const d of DECOR) {
+    const m = MAPS[d.map];
+    const w = d.w ?? 1;
+    const h = d.h ?? 1;
+    for (let y = d.at.y; y < d.at.y + h; y++) {
+      for (let x = d.at.x; x < d.at.x + w; x++) {
+        assert.ok(inBounds(m, x, y), `${d.map} ${d.kind} tile (${x},${y}) in bounds`);
+        if (!floorKinds.has(d.kind)) assert.ok(isSolid(m, x, y), `${d.map} ${d.kind} tile (${x},${y}) is solid`);
+      }
+    }
+  }
+});
+
+test("main paths are two tiles wide from the entry spawn to the exit mat", () => {
+  for (const id of ROOMS_16X11) {
+    const m = MAPS[id];
+    const exit = m.doors.find((d) => d.to === "campus")!;
+    const reach = reachSet(m, ENTRY[id]);
+    assert.ok(reach.has(`${exit.at.x},${exit.at.y}`), `${id}: exit mat reachable`);
+    for (let y = ENTRY[id].y; y <= exit.at.y; y++) {
+      assert.ok(walkable(m, 4, y) && walkable(m, 5, y), `${id}: path tiles (4,${y}) and (5,${y}) are walkable`);
+    }
   }
 });

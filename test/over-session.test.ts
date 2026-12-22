@@ -26,18 +26,18 @@ test("createSession starts at START in hostel and facedStation/facedNpc detect t
   assert.equal(facedStation(s, MAPS), null);
   assert.equal(facedNpc(s, MAPS), null);
 
-  // Facing report station at (6,3) from (6,4) up
-  const atDesk = createSession(MAPS, { map: "hostel", tile: { x: 6, y: 4 }, facing: "up" });
+  // Facing report station at (6,6) from (6,7) up
+  const atDesk = createSession(MAPS, { map: "hostel", tile: { x: 6, y: 7 }, facing: "up" });
   assert.equal(facedStation(atDesk, MAPS)?.taskId, "report");
 
-  // Facing Rohan at (8,4) from (7,4) right
-  const atRohan = createSession(MAPS, { map: "hostel", tile: { x: 7, y: 4 }, facing: "right" });
+  // Facing Rohan at (8,6) from (7,6) right
+  const atRohan = createSession(MAPS, { map: "hostel", tile: { x: 7, y: 6 }, facing: "right" });
   assert.equal(facedNpc(atRohan, MAPS)?.id, "rohan");
 });
 
 test("tap E once starts work without holding, and only a NEW movement key press stops work", () => {
   const game = withGame();
-  let s = createSession(MAPS, { map: "hostel", tile: { x: 6, y: 4 }, facing: "up" });
+  let s = createSession(MAPS, { map: "hostel", tile: { x: 6, y: 7 }, facing: "up" });
 
   // Tap E while holding "up" (already held before? No, let's hold "up" first, then tap E)
   let res = frame(s, MAPS, game, 16, idle({ held: ["up"], ePressed: true }));
@@ -64,9 +64,9 @@ test("tap E once starts work without holding, and only a NEW movement key press 
 
 test("E pressed mid-step is remembered for 250ms and fires on arrival", () => {
   const game = withGame();
-  // Start at (5,4) facing right, step toward (6,4), then turn/face up?
-  // Better: start at (6,5) facing up, step to (6,4) which faces report at (6,3).
-  let s = createSession(MAPS, { map: "hostel", tile: { x: 6, y: 5 }, facing: "up" });
+  // Start at (6,8) facing up, step to (6,7), which faces the report desk at (6,6).
+  // The step is what the test checks, so the start is one tile below the stand spot.
+  let s = createSession(MAPS, { map: "hostel", tile: { x: 6, y: 8 }, facing: "up" });
   // Hold up past TAP_MS to start stepping toward (6,4)
   let res = frame(s, MAPS, game, TAP_MS + 10, idle({ held: ["up"] }));
   s = res.session;
@@ -88,7 +88,7 @@ test("E pressed mid-step is remembered for 250ms and fires on arrival", () => {
 
 test("frozen preserves work with dt 0 and resumes when unfrozen", () => {
   const game = withGame();
-  let s = createSession(MAPS, { map: "hostel", tile: { x: 6, y: 4 }, facing: "up" });
+  let s = createSession(MAPS, { map: "hostel", tile: { x: 6, y: 7 }, facing: "up" });
   s = frame(s, MAPS, game, 16, idle({ ePressed: true })).session;
   assert.equal(s.work, "report");
 
@@ -105,8 +105,8 @@ test("frozen preserves work with dt 0 and resumes when unfrozen", () => {
 
 test("door triggers 250ms fade, freezes movement and dt=0, campus place is outside", () => {
   const game = withGame();
-  // Hostel exit mat is at (4,6). Start at (4,5) facing down.
-  let s = createSession(MAPS, { map: "hostel", tile: { x: 4, y: 5 }, facing: "down" });
+  // Hostel exit mat is at (4,9). Start at (4,8) facing down.
+  let s = createSession(MAPS, { map: "hostel", tile: { x: 4, y: 8 }, facing: "down" });
   let res = frame(s, MAPS, game, TAP_MS + STEP_MS, idle({ held: ["down"] }));
   s = res.session;
   assert.equal(res.place, "outside");
@@ -132,7 +132,7 @@ test("door triggers 250ms fade, freezes movement and dt=0, campus place is outsi
 });
 
 test("space gives 3x speed while working and drops to 1x on text, leak, banner, <30m deadline, or done", () => {
-  let s = createSession(MAPS, { map: "hostel", tile: { x: 6, y: 4 }, facing: "up" });
+  let s = createSession(MAPS, { map: "hostel", tile: { x: 6, y: 7 }, facing: "up" });
   const baseGame = withGame();
   s = frame(s, MAPS, baseGame, 16, idle({ ePressed: true })).session;
 

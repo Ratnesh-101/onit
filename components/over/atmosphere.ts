@@ -118,17 +118,17 @@ export function drawAtmosphere(ctx: AtmosphereCanvas, input: AtmosphereInput): v
 
       for (let i = 0; i < LAMP_SPOTS.length; i++) {
         const spot = LAMP_SPOTS[i];
-        const flicker = 0.86 + 0.14 * Math.sin(now * 0.005 + i * 1.9);
+        const flicker = 0.86 + 0.14 * nightStrength * Math.sin(now * 0.005 + i * 1.9) + (1 - nightStrength) * 0.14;
         const cx = Math.round(spot.rx * width);
         const cy = Math.round(spot.ry * height);
 
-        ctx.globalAlpha = 0.16 * nightStrength * flicker;
+        ctx.globalAlpha = 0.24 * nightStrength * flicker;
         ctx.fillStyle = "#ffcf70";
         ctx.beginPath();
         ctx.arc(cx, cy, 34, 0, Math.PI * 2);
         ctx.fill();
 
-        ctx.globalAlpha = 0.34 * nightStrength * flicker;
+        ctx.globalAlpha = 0.46 * nightStrength * flicker;
         ctx.fillStyle = "#ffe9a6";
         ctx.beginPath();
         ctx.arc(cx, cy, 10, 0, Math.PI * 2);
@@ -141,11 +141,11 @@ export function drawAtmosphere(ctx: AtmosphereCanvas, input: AtmosphereInput): v
         const wx = Math.round(win.rx * width);
         const wy = Math.round(win.ry * height);
 
-        ctx.globalAlpha = 0.18 * nightStrength * flicker;
+        ctx.globalAlpha = 0.26 * nightStrength * flicker;
         ctx.fillStyle = "#ffb84d";
         ctx.fillRect(wx - 4, wy - 4, 18, 16);
 
-        ctx.globalAlpha = 0.65 * nightStrength * flicker;
+        ctx.globalAlpha = 0.78 * nightStrength * flicker;
         ctx.fillStyle = "#ffe58f";
         ctx.fillRect(wx, wy, 10, 8);
       }
