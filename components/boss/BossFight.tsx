@@ -9,7 +9,7 @@ import { MAX_ANSWER, judgeOffline } from "../../lib/boss/judge.ts";
 import { autoInput } from "../../lib/boss/auto.ts";
 import { statusLine } from "../../lib/boss/status.ts";
 import { draw, noteEvents, resetFightFx, setFinale } from "../../lib/boss/render.ts";
-import { loadBossArt } from "../../lib/boss/art.ts";
+import { bossArtProgress, preloadBossArt } from "../../lib/boss/art.ts";
 import { startLoop, stopLoop } from "../../lib/boss/intro/loop.ts";
 import { BOSS, HZ, WEAPONS } from "../../lib/boss/contract.ts";
 import type { Fight, FightSetup, Input, LieCase } from "../../lib/boss/contract.ts";
@@ -27,6 +27,7 @@ const TOUR_TRUTH_SECONDS = 30;
 const STATUS_MS = 1000;
 const JUDGE_TIMEOUT_MS = 6000;
 const RETRY_MS = 2000;
+const PRESS_GUARD_MS = 300; // a key or tap meant for the screen before must not press a new button
 const STEP = 1 / HZ;
 const DUCK_HINT_LIFT = 105;
 
@@ -89,6 +90,10 @@ export default function BossFight({ setup, onDone, tour }: Props) {
   tourRef.current = tour;
   const submittedRef = useRef(""); // what the person actually sent in this truth break
   const tourDone = useRef(false);
+  const tourTruth = useRef<TruthDone | null>(null); // an accepted truth, held until the ending has played
+  const mainBtn = useRef<HTMLButtonElement | null>(null);
+  const armedAt = useRef(Infinity); // when the tour's current main button became pressable
+  const pressMainRef = useRef(() => {});
   const statusShown = useRef("");
   const statusAt = useRef(-STATUS_MS);
 
@@ -101,7 +106,7 @@ export default function BossFight({ setup, onDone, tour }: Props) {
   const deaths = useRef(0);
   const bonus = useRef(setup.chaiBonus);
   const retryAt = useRef(0);
-  const artReady = useRef(false); // art.ts reads its manifest only after loadBossArt resolves
+  const artReady = useRef(false); // the world waits until preloadBossArt settles
   const truthMs = useRef(0); // truth-break time left, counted in fixed steps (hidden tabs do not run it)
   const truthLeftShown = useRef(TRUTH_SECONDS);
   const truthOpenedAt = useRef(0);
@@ -130,6 +135,16 @@ export default function BossFight({ setup, onDone, tour }: Props) {
   const [copied, setCopied] = useState(false);
   const [card, setCard] = useState<{ hearts: number; seconds: number } | null>(null);
   const [status, setStatus] = useState("");
+  const [loading, setLoading] = useState(() => !bossArtProgress().ready);
+  const [loadPct, setLoadPct] = useState(0);
+  const isTour = !!tour;
+  const mainReady = isTour && ((overlay === "truth" && verdict !== null) || (overlay === "win" && winStage === "ready"));
+
+  // Tour: each new main button takes focus and starts its own short guard.
+  useEffect(() => {
+    armedAt.current = mainReady ? performance.now() : Infinity;
+    if (mainReady) mainBtn.current?.focus();
+  }, [mainReady]);
 
   useEffect(() => {
     const later = (ms: number, fn: () => void) => {
@@ -182,7 +197,19 @@ export default function BossFight({ setup, onDone, tour }: Props) {
       const target = e.target as HTMLElement | null;
       // keyup still goes through, so a key released while typing is not left held
       if (down && target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA")) return;
-      // a focused button (truth "continue") keeps Space, so the keyboard can press it
+      // tour: Space and Enter press the main button, focused or not; keyup is stopped too, so it cannot click twice
+      const mode = fightRef.current?.mode;
+      if (
+        tourRef.current &&
+        (e.code === "Space" || e.key === "Enter") &&
+        ((mode === "truth" && verdictRef.current) || (mode === "won" && !cardRef.current))
+      ) {
+        keys.current.jumpHeld = false;
+        e.preventDefault();
+        if (down && !e.repeat) pressMainRef.current();
+        return;
+      }
+      // a focused button (truth "say it") keeps Space, so the keyboard can press it
       if (e.code === "Space" && target?.tagName === "BUTTON" && tourRef.current && fightRef.current?.mode === "truth") {
         keys.current.jumpHeld = false;
         return;
@@ -325,7 +352,15 @@ export default function BossFight({ setup, onDone, tour }: Props) {
     resetFightFx();
     startLoop(); // the film's loop is the fight music; a no-op until the browser allows audio
     artReady.current = false;
-    void loadBossArt().then(() => { artReady.current = true; });
+    let gone = false;
+    const begin = () => {
+      if (gone) return;
+      edges.current = { jump: false, slash: false, dash: false, chai: false };
+      artReady.current = true;
+      setLoading(false);
+    };
+    // one retry if the manifest fails, then fight with whatever can be drawn
+    void preloadBossArt().catch(() => preloadBossArt()).catch((e) => console.warn("boss art unavailable", e)).then(begin);
     const canvas = canvasRef.current;
     let raf = 0;
     let last = -1;
@@ -333,6 +368,8 @@ export default function BossFight({ setup, onDone, tour }: Props) {
     const loop = (ms: number) => {
       // The world waits for the art: nothing may hurt a player who cannot see it yet.
       if (!artReady.current) {
+        const p = bossArtProgress();
+        setLoadPct(p.total ? Math.floor((p.loaded / p.total) * 100) : 0);
         last = -1;
         raf = requestAnimationFrame(loop);
         return;
@@ -356,6 +393,7 @@ export default function BossFight({ setup, onDone, tour }: Props) {
     raf = requestAnimationFrame(loop);
 
     return () => {
+      gone = true;
       cancelAnimationFrame(raf);
       window.removeEventListener("keydown", down);
       window.removeEventListener("keyup", up);
@@ -401,10 +439,18 @@ export default function BossFight({ setup, onDone, tour }: Props) {
     if (!f || !v) return;
     const t = tourRef.current;
     if (t) {
-      // the tour ends here: the fight stays paused and the parent takes over
       if (tourDone.current) return;
       tourDone.current = true;
-      t.onTruthDone({ answer: submittedRef.current, ok: v.ok, reason: v.reason, offline: v.offline });
+      const result = { answer: submittedRef.current, ok: v.ok, reason: v.reason, offline: v.offline };
+      if (v.ok) {
+        // the truth beats him: play the real ending, then hand over (see pressHonestly)
+        tourTruth.current = result;
+        f.boss.hp = 0;
+        resolveTruth(f, true);
+      } else {
+        // the fight stays paused and the parent takes over
+        t.onTruthDone(result);
+      }
       return;
     }
     resolveTruth(f, v.ok);
@@ -434,12 +480,26 @@ export default function BossFight({ setup, onDone, tour }: Props) {
     at(2600, () => {
       const f = fightRef.current;
       if (!f) return;
+      if (tourRef.current && tourTruth.current) {
+        const result = tourTruth.current;
+        tourTruth.current = null;
+        tourRef.current.onTruthDone(result);
+        return;
+      }
       const c = { hearts: f.player.hearts, seconds: f.time };
       cardRef.current = c;
       setCard(c);
       setOverlay("card");
     });
   }
+
+  // Tour only: Space, Enter and tap all come through here.
+  function pressMain() {
+    if (performance.now() - armedAt.current < PRESS_GUARD_MS || armedAt.current === Infinity) return;
+    if (fightRef.current?.mode === "truth") continueTruth();
+    else pressHonestly();
+  }
+  pressMainRef.current = pressMain;
 
   function copyResult() {
     const f = fightRef.current;
@@ -501,7 +561,14 @@ export default function BossFight({ setup, onDone, tour }: Props) {
           )}
         </div>
 
-        {overlay === "none" && (
+        {loading && (
+          <div className={styles.overlay} data-testid="boss-loading">
+            <p className={styles.loading}>He heard you. Loading... {loadPct}%</p>
+            <progress className={styles.loadBar} max={100} value={loadPct} aria-label="Loading the fight" />
+          </div>
+        )}
+
+        {overlay === "none" && !loading && (
           <div className={styles.controlsHint} aria-hidden="true">
             {tour ? "Slash the Yes-Man (J or slash button) · " : ""}A/D or ←/→ move · S/↓ duck · W/↑/Space jump · J/X slash · K/Shift dash · E chai
           </div>
@@ -538,12 +605,8 @@ export default function BossFight({ setup, onDone, tour }: Props) {
                   <div className={styles.btnRow}>
                     <button
                       className={styles.btn}
-                      autoFocus={!!tour}
-                      onKeyDown={(e) => {
-                        // an Enter still held from submitting must not skip the verdict
-                        if (tour && e.key === "Enter" && e.repeat) e.preventDefault();
-                      }}
-                      onClick={continueTruth}
+                      ref={mainBtn}
+                      onClick={tour ? pressMain : continueTruth}
                     >
                       {tour ? "see the story" : "continue"}
                     </button>
@@ -598,7 +661,12 @@ export default function BossFight({ setup, onDone, tour }: Props) {
               <p className={styles.text}>He kneels.</p>
               <p className={styles.bubble}>They&apos;ll be disappointed.</p>
               <div className={styles.btnRow}>
-                <button className={styles.btn} disabled={winStage !== "ready"} onClick={pressHonestly}>
+                <button
+                  className={styles.btn}
+                  ref={mainBtn}
+                  disabled={winStage !== "ready"}
+                  onClick={tour ? pressMain : pressHonestly}
+                >
                   honestly, I can&apos;t
                 </button>
               </div>

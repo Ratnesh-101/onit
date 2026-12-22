@@ -7,24 +7,18 @@ import { TOUR_PROMPT, exampleOutcome, runTour, tourSetup } from "../../lib/tour/
 import type { TourOutcome } from "../../lib/tour/tour.ts";
 import { detectClaims, mergeClaims } from "../../lib/detect.ts";
 import { offlineReply } from "../../lib/offline.ts";
-import type { ReplyRequest, ReplyResult, Verdict } from "../../lib/types.ts";
+import type { ReplyRequest, ReplyResult } from "../../lib/types.ts";
+import { preloadBossArt } from "../../lib/boss/art.ts";
 import Face from "../Avatar.tsx";
 import BossFight from "../boss/BossFight.tsx";
 import Leak from "../Leak.tsx";
 import styles from "./Tour.module.css";
 
-type Phase = "ask" | "honest" | "leak" | "busted" | "fight" | "end";
+type Phase = "ask" | "honest" | "leak" | "fight" | "end";
 type Truth = { answer: string; ok: boolean; reason: string; offline: boolean };
 type Story = { outcome: TourOutcome; example: boolean };
 
 const REPLY_MS = 6000;
-
-const HEADLINE: Record<Verdict, string> = {
-  BUSTED: "BUSTED",
-  WIFI_AGAIN: "WIFI AGAIN?",
-  CLOSE_CALL: "CLOSE CALL: nobody can prove otherwise",
-  CONTRADICTED: "CONTRADICTED",
-};
 
 // Same fallback as the phone, with a shorter wait so the leak comes quickly.
 async function ask(req: ReplyRequest): Promise<ReplyResult> {
@@ -54,7 +48,48 @@ async function ask(req: ReplyRequest): Promise<ReplyResult> {
 
 // The fight listens for Space on the window; a focused toggle must keep its own keys.
 function keepKeys(e: KeyboardEvent) {
+  if (e.repeat) e.preventDefault();
   if (e.key === " " || e.key === "Enter") e.stopPropagation();
+}
+
+// The whole message, with the part that was a lie lit up.
+function Marked({ text, part }: { text: string; part: string }) {
+  const at = part ? text.indexOf(part) : -1;
+  if (at < 0) return <>{text}</>;
+  return (
+    <>
+      {text.slice(0, at)}
+      <mark>{part}</mark>
+      {text.slice(at + part.length)}
+    </>
+  );
+}
+
+const ARM_MS = 300;
+
+// Space and Enter press buttons natively. This only drops held keys and presses that come too
+// soon after a screen appears, so one press never chains through screens.
+function useKeyGuard(screen: string) {
+  const shownAt = useRef(0);
+  const pressed = useRef(false);
+  useEffect(() => {
+    shownAt.current = performance.now();
+    pressed.current = false;
+  }, [screen]);
+  return {
+    onKeyDown(e: KeyboardEvent) {
+      const button = e.target instanceof HTMLButtonElement;
+      if (e.key !== "Enter" && !(e.key === " " && button)) return;
+      if (e.repeat || performance.now() - shownAt.current < ARM_MS) e.preventDefault();
+      else if (e.key === " ") pressed.current = true;
+    },
+    // Space clicks on release: only let it through if it was also pressed on this screen.
+    onKeyUp(e: KeyboardEvent) {
+      if (e.key !== " " || !(e.target instanceof HTMLButtonElement)) return;
+      if (!pressed.current) e.preventDefault();
+      pressed.current = false;
+    },
+  };
 }
 
 function Run({ autopilot, onAgain }: { autopilot: boolean; onAgain(): void }) {
@@ -65,6 +100,7 @@ function Run({ autopilot, onAgain }: { autopilot: boolean; onAgain(): void }) {
   const [story, setStory] = useState<Story | null>(null);
   const [truth, setTruth] = useState<Truth | null>(null);
   const sent = useRef(false);
+  const guard = useKeyGuard(phase);
 
   async function send(value: string) {
     const clean = value.trim().slice(0, 200);
@@ -120,7 +156,13 @@ function Run({ autopilot, onAgain }: { autopilot: boolean; onAgain(): void }) {
   if (phase === "leak" && story) {
     return (
       <>
-        <Leak lines={story.outcome.lines} receipts={story.outcome.receipts} onDone={() => setPhase("busted")} />
+        <Leak
+          lines={story.outcome.lines}
+          receipts={story.outcome.receipts}
+          full={story.outcome.said}
+          doneLabel="FACE THE YES-MAN"
+          onDone={() => setPhase("fight")}
+        />
         {label}
       </>
     );
@@ -140,7 +182,7 @@ function Run({ autopilot, onAgain }: { autopilot: boolean; onAgain(): void }) {
   }
 
   return (
-    <main className={styles.screen}>
+    <main className={styles.screen} {...guard}>
       {label}
       {phase === "ask" && (
         <section className={styles.panel}>
@@ -177,7 +219,7 @@ function Run({ autopilot, onAgain }: { autopilot: boolean; onAgain(): void }) {
           </form>
           <div className={styles.starters}>
             {TOUR_PROMPT.starters.map((s, i) => (
-              <button key={s} type="button" className={styles.starter} disabled={busy} onClick={() => void send(s)}>
+              <button key={s} type="button" autoFocus={i === 0} className={styles.starter} disabled={busy} onClick={() => void send(s)}>
                 <b aria-hidden>{i + 1}</b> {s}
               </button>
             ))}
@@ -188,25 +230,8 @@ function Run({ autopilot, onAgain }: { autopilot: boolean; onAgain(): void }) {
       {phase === "honest" && (
         <section className={styles.panel}>
           <h1 className={styles.ask}>Nothing to bust.</h1>
-          <button type="button" className={styles.btn} autoFocus onClick={showExample} onKeyDown={(e) => { if (e.repeat) e.preventDefault(); }}>
+          <button type="button" className={styles.btn} autoFocus onClick={showExample}>
             see an example lie leak
-          </button>
-        </section>
-      )}
-
-      {phase === "busted" && story && (
-        <section className={styles.panel}>
-          <h1
-            className={story.outcome.receipts[0].verdict === "BUSTED" ? styles.busted : styles.ask}
-          >
-            {HEADLINE[story.outcome.receipts[0].verdict]}
-          </h1>
-          <p>{story.example ? "The example lie said:" : "You said:"}</p>
-          <blockquote className={styles.quote} dir="auto">{story.example ? story.outcome.quote : said}</blockquote>
-          <p>What was true:</p>
-          <p className={styles.fact}>{story.outcome.truth}</p>
-          <button type="button" className={styles.btn} autoFocus onClick={() => setPhase("fight")} onKeyDown={(e) => { if (e.repeat) e.preventDefault(); }}>
-            face the Yes-Man (boss fight)
           </button>
         </section>
       )}
@@ -221,7 +246,9 @@ function Run({ autopilot, onAgain }: { autopilot: boolean; onAgain(): void }) {
             </>
           )}
           <p>{story.example ? "The example lie:" : "What you said:"}</p>
-          <blockquote className={styles.quote} dir="auto">{story.example ? story.outcome.quote : said}</blockquote>
+          <blockquote className={styles.quote} dir="auto">
+            <Marked text={story.outcome.said} part={story.outcome.quote} />
+          </blockquote>
           <p>What was true:</p>
           <p className={styles.fact}>{story.outcome.truth}</p>
           <p>What you admitted:</p>
@@ -240,7 +267,7 @@ function Run({ autopilot, onAgain }: { autopilot: boolean; onAgain(): void }) {
             </p>
           )}
           <div className={styles.row}>
-            <button type="button" className={styles.btn} autoFocus onClick={() => window.location.assign("/")} onKeyDown={(e) => { if (e.repeat) e.preventDefault(); }}>
+            <button type="button" className={styles.btn} autoFocus onClick={() => window.location.assign("/")}>
               Play the full day
             </button>
             <button type="button" className={styles.btn} onClick={onAgain}>
@@ -256,6 +283,10 @@ function Run({ autopilot, onAgain }: { autopilot: boolean; onAgain(): void }) {
 export default function Tour({ auto }: { auto: boolean }) {
   const [autopilot, setAutopilot] = useState(auto);
   const [run, setRun] = useState(0);
+
+  useEffect(() => {
+    void preloadBossArt().catch(() => {});
+  }, []);
 
   function toggle(e: MouseEvent<HTMLButtonElement>) {
     setAutopilot((on) => !on);

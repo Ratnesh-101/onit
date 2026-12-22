@@ -7,7 +7,14 @@ import type { ChatLine } from "../lib/leak.ts";
 import type { PersonId, Receipt, Verdict } from "../lib/types.ts";
 import styles from "./Leak.module.css";
 
-type Props = { lines: ChatLine[]; receipts: Receipt[]; title?: string; onDone(): void };
+type Props = {
+  lines: ChatLine[];
+  receipts: Receipt[];
+  title?: string;
+  doneLabel?: string;
+  full?: string; // the player's whole typed message
+  onDone(): void;
+};
 
 const STAMP: Record<Verdict, string> = {
   BUSTED: "BUSTED",
@@ -28,28 +35,34 @@ const proofIn = (line: ChatLine, receipts: Receipt[]) =>
   receipts.find((r) => r.verdict !== "CLOSE_CALL" && r.personId === line.who && r.quote.trim() && line.quote?.includes(r.quote.trim()))
     ?.quote.trim();
 
+// The text with one part of it highlighted; null when that part is not in it.
+function marked(text: string, part?: string) {
+  const at = part ? text.indexOf(part) : -1;
+  if (!part || at < 0) return null;
+  return (
+    <>
+      {text.slice(0, at)}
+      <mark>{part}</mark>
+      {text.slice(at + part.length)}
+    </>
+  );
+}
+
 // Once the reply lands, the words that gave the player away light up inside their own message.
-function Quote({ text, proof }: { text: string; proof?: string }) {
-  const at = proof ? text.indexOf(proof) : -1;
+// With the whole message to hand, it is shown in full with the caught part highlighted.
+function Quote({ text, proof, full }: { text: string; proof?: string; full?: string }) {
   return (
     <blockquote className={styles.quote} dir="auto">
       <span>You</span>
-      {proof && at >= 0 ? (
-        <>
-          {text.slice(0, at)}
-          <mark>{proof}</mark>
-          {text.slice(at + proof.length)}
-        </>
-      ) : (
-        text
-      )}
+      {(full && marked(full, text.trim())) || marked(text, proof) || text}
     </blockquote>
   );
 }
 
 const ARM_MS = 700;
+const GUARD_MS = 300; // presses this soon after CONTINUE appears are ignored
 
-export default function Leak({ lines, receipts, title = GROUP_NAME, onDone }: Props) {
+export default function Leak({ lines, receipts, title = GROUP_NAME, doneLabel, full, onDone }: Props) {
   // Messages already on screen are kept here, so late banter can only change what is still to come.
   const [seen, setSeen] = useState<ChatLine[]>([]);
   const [dots, setDots] = useState(false);
@@ -58,6 +71,7 @@ export default function Leak({ lines, receipts, title = GROUP_NAME, onDone }: Pr
   const [bustedFreeze, setBustedFreeze] = useState(false);
   const feed = useRef<HTMLDivElement>(null);
   const finished = useRef(false);
+  const readyAt = useRef(0);
   const next = lines[seen.length] as ChatLine | undefined;
   const prev = seen.at(-1);
   const total = receipts.reduce((sum, r) => sum + r.trustChange, 0);
@@ -99,7 +113,10 @@ export default function Leak({ lines, receipts, title = GROUP_NAME, onDone }: Pr
       setBustedFreeze(true);
     }
     const freezeTimer = hasBusted ? setTimeout(() => setBustedFreeze(false), 450) : null;
-    const timer = setTimeout(() => setReady(true), ARM_MS);
+    const timer = setTimeout(() => {
+      readyAt.current = performance.now();
+      setReady(true);
+    }, ARM_MS);
     return () => {
       if (freezeTimer) clearTimeout(freezeTimer);
       clearTimeout(timer);
@@ -107,21 +124,30 @@ export default function Leak({ lines, receipts, title = GROUP_NAME, onDone }: Pr
   }, [hasBusted, panel]);
 
   const done = useCallback(() => {
-    if (finished.current) return;
+    if (finished.current || performance.now() - readyAt.current < GUARD_MS) return;
     finished.current = true;
     onDone();
   }, [onDone]);
 
   useEffect(() => {
+    const ours = (e: KeyboardEvent) => e.code === "Space" || e.key === "Enter";
     const onKey = (e: KeyboardEvent) => {
-      if (e.code !== "Space" && e.key !== "Enter") return;
-      e.preventDefault();
+      if (!ours(e)) return;
+      e.preventDefault(); // the focused button must not also click itself
       if (e.repeat) return;
-      if (e.key === "Enter" && ready) done();
+      if (ready) done();
       else if (!panel) advance();
     };
+    // Some browsers click a focused button when Space is released.
+    const onKeyUp = (e: KeyboardEvent) => {
+      if (ours(e)) e.preventDefault();
+    };
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    window.addEventListener("keyup", onKeyUp);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("keyup", onKeyUp);
+    };
   }, [advance, done, panel, ready]);
 
   useEffect(() => {
@@ -157,7 +183,7 @@ export default function Leak({ lines, receipts, title = GROUP_NAME, onDone }: Pr
               <Avatar who={line.who} />
               <div className={styles.bubble}>
                 <b className={styles[`${line.who}Name`]}>{NAMES[line.who]}</b>
-                {line.quote && <Quote text={line.quote} proof={i < seen.length - 1 ? proofIn(line, receipts) : undefined} />}
+                {line.quote && <Quote text={line.quote} full={full} proof={i < seen.length - 1 ? proofIn(line, receipts) : undefined} />}
                 <p>{line.text}</p>
               </div>
             </div>
@@ -179,12 +205,13 @@ export default function Leak({ lines, receipts, title = GROUP_NAME, onDone }: Pr
             <button
               type="button"
               className={styles.button}
+              autoFocus
               onClick={(e) => {
                 e.stopPropagation();
                 done();
               }}
             >
-              CONTINUE (Enter)
+              {doneLabel ?? "CONTINUE (Enter)"}
             </button>
           ) : (
             <span>{panel && receipts.length ? "Reading the receipts" : "Click or press Space to speed up"}</span>
@@ -200,7 +227,15 @@ export default function Leak({ lines, receipts, title = GROUP_NAME, onDone }: Pr
               <li key={`${r.lieId}-${i}`} style={{ animationDelay: `${i * 0.45}s` }}>
                 <dl>
                   <dt>Your words to {NAMES[r.personId]}</dt>
-                  <dd className={styles.words} dir="auto">{r.quote.trim() ? `"${r.quote}"` : "Something too vague to quote"}</dd>
+                  <dd className={styles.words} dir="auto">
+                    {full && marked(full, r.quote.trim()) ? (
+                      <span className={styles.full}>&quot;{marked(full, r.quote.trim())}&quot;</span>
+                    ) : r.quote.trim() ? (
+                      `"${r.quote}"`
+                    ) : (
+                      "Something too vague to quote"
+                    )}
+                  </dd>
                   <dt>What you claimed</dt>
                   <dd>{r.claim}</dd>
                   <dt>What was true</dt>

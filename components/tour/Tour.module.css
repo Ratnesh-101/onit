@@ -100,18 +100,16 @@
   font-weight: 900;
 }
 
-.busted {
-  color: var(--red);
-  font-size: 42px;
-  letter-spacing: 6px;
-  text-align: center;
-}
-
 .quote {
   padding: 6px 10px;
   border-left: 5px solid var(--lime);
   background: var(--ink);
   white-space: pre-wrap;
+}
+
+.quote mark {
+  background: var(--gold);
+  color: var(--ink);
 }
 
 .fact {

@@ -21,14 +21,32 @@ export const TOUR_PROMPT: TextPrompt = {
   ],
 };
 
-export type TourOutcome = { quote: string; lines: ChatLine[]; receipts: Receipt[]; truth: string; lie: LieCase };
+// said = the whole message; quote = the part that was caught.
+export type TourOutcome = { said: string; quote: string; lines: ChatLine[]; receipts: Receipt[]; truth: string; lie: LieCase };
 
 const SEED = 1;
 const TRUTH = "Report progress: 0%. You were at the hostel.";
 const EXAMPLE = "Almost done, sir. Just formatting.";
 
+// The shared leak has lines for several lies. The tour has exactly one, so those are swapped out.
+const ONE_LIE: Record<string, string> = {
+  "hiii!! made a group so we can all compare notes :)": "hiii!! made a group so we can all watch this together :)",
+  "oh no. are we all his number one priority": "oh no. is he the whole agenda",
+  "I had assumed it was me. I see there is a queue.": "I had hoped to avoid this. Evidently not.",
+  "he gave us DIFFERENT stories. we TALK to each other!!": "he really thought nobody would check!! I CHECK",
+  "two excuses!! one guy!! pick a struggle!!": "the confidence!! where does he GET it",
+  "did he think we would never MEET": "did he think we would never LOOK",
+  "oh my god he is A/B testing us": "oh my god he shipped a mockup of progress",
+  "two narratives, zero version control. brave": "big claim, zero commits. brave",
+  "a custom pitch for every stakeholder. that is just fraud with slides": "that is not a status update. that is fraud with slides",
+  "The accounts are inconsistent. So, evidently, is he.": "The account is inaccurate. So, evidently, is the author.",
+  "Two explanations for one failure. Admirably inefficient.": "A confident answer and no work. Admirably efficient.",
+  "I shall mark the better one. Neither passes.": "I shall mark it now. It does not pass.",
+};
+
 // null = it was not a lie (honest, vague or unclear).
-export function runTour(text: string, result: ReplyResult): TourOutcome | null {
+// `n` fixes the leak's choice of lines; leave it out and each run differs.
+export function runTour(text: string, result: ReplyResult, n?: number): TourOutcome | null {
   // The same code check the game runs on top of any tagger, so "on it" counts offline too.
   const found = detectClaims(text, TOUR_PROMPT.taskId);
   const claims = mergeClaims(result.claims, found, text);
@@ -41,8 +59,9 @@ export function runTour(text: string, result: ReplyResult): TourOutcome | null {
   if (!sent.lies.length) return null;
   const { state, receipts } = reckon(sent);
   return {
+    said: text,
     quote: receipts[0].quote,
-    lines: buildLeak(receipts, state.lies),
+    lines: buildLeak(receipts, state.lies, undefined, n).map((l) => ({ ...l, text: ONE_LIE[l.text] ?? l.text })),
     receipts,
     truth: TRUTH,
     lie: casesFrom(state.lies, state.tasks)[0],

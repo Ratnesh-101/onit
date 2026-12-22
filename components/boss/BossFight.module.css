@@ -46,6 +46,19 @@
   text-align: center;
 }
 
+.loading {
+  margin: 0;
+  font-size: clamp(18px, 2.4vw, 30px);
+  font-weight: 700;
+  color: #ffe7a3;
+}
+
+.loadBar {
+  width: min(320px, 70%);
+  height: 14px;
+  accent-color: #f0b429;
+}
+
 .clear {
   background: transparent;
 }
