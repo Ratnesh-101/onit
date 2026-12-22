@@ -13,7 +13,9 @@ export type Mode = "normal" | "daily" | "nolies";
 export type Claim =
   | { type: "place"; value: Where; quote: string }
   | { type: "task_done"; value: TaskId; quote: string }
-  | { type: "reason"; value: ExcuseType; quote: string };
+  | { type: "reason"; value: ExcuseType; quote: string }
+  // "almost" = almost done / just formatting / nearly there. "started" = on it / working on it / started.
+  | { type: "progress"; value: "almost" | "started"; quote: string };
 
 // What POST /api/reply returns. quote is always an exact substring of the player's text.
 export type ReplyResult = {
@@ -63,11 +65,13 @@ export type Lie = {
   excuseType: ExcuseType | null;
   claims: Claim[];
   actualPlace: Where;
+  taskProgress?: number; // 0..1 of this lie's task when the text was sent
   doneTaskIds: TaskId[]; // tasks that were really finished at that moment
   punished: boolean;
 };
 
-export type Verdict = "BUSTED" | "WIFI_AGAIN" | "CLOSE_CALL";
+// CONTRADICTED = the earlier of two conflicting excuses: shown, no penalty.
+export type Verdict = "BUSTED" | "WIFI_AGAIN" | "CLOSE_CALL" | "CONTRADICTED";
 
 export type Receipt = {
   lieId: string;
