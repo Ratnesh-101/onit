@@ -79,11 +79,32 @@ function extractObject(raw: string): Record<string, unknown> | null {
   }
 }
 
-const UNTRUE = /\b(no|not|never|almost|nearly|zero|nahi|nahin|cannot|havent|didnt)\b|n['\u2019]?t\b/i;
+const CLAUSE_SPLIT = /[.,;!?]|\b(?:but|and|so)\b/i;
+const FINISHED_RE =
+  /\b(done|finished|submitted|sent|complete[d]?|ready|uploaded|shipped|khatam)\b|\b(ho\s*gaya|ho\s*gayi|kar\s*diya|kar\s*liya|bhej\s*diya|ban\s*gaya)\b/i;
+const NOT_DONE_RE =
+  /\b(will|shall|gonna|going to|later|soon|tomorrow|tmrw|kal|dunga|doonga|dungi|bhejunga|not|no|never|nothing|almost|nearly|half|zero|nahi|nahin|cannot|didnt|dont|isnt|wasnt|werent|havent|hasnt|wont|aint)\b|n['\u2019]t\b|['\u2019]ll\b/i;
+const BY_TIME_RE =
+  /\bby\s+(?:\d{1,2}(?::\d{2})?\s*(?:a\.?m\.?|p\.?m\.?)?|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|noon|midnight|tonight|tonite|today|tomorrow|tmrw|morning|afternoon|evening|night|shaam|subah|eod|end\s+of\s+(?:day|week|month)|next|the\s+weekend|weekend|mon|monday|tues|tuesday|wed|wednesday|thu|thurs|thursday|fri|friday|sat|saturday|sun|sunday)\b/i;
+
+function clauseAround(text: string, quote: string): string {
+  const idx = text.indexOf(quote);
+  if (idx < 0) return quote;
+  const before = text.slice(0, idx).split(CLAUSE_SPLIT).pop() ?? "";
+  const after = text.slice(idx + quote.length).split(CLAUSE_SPLIT)[0] ?? "";
+  return before + quote + after;
+}
+
+function reallyDone(text: string, quote: string): boolean {
+  const clause = clauseAround(text, quote);
+  return FINISHED_RE.test(clause) && !NOT_DONE_RE.test(clause) && !BY_TIME_RE.test(clause);
+}
+
+const UNTRUE = /\b(no|not|never|almost|nearly|zero|nahi|nahin|cannot|cant|havent|hasnt|didnt|dont|isnt|wasnt|werent|wont|aint)\b|n['\u2019]t\b/i;
 // A claim the player denied would be a false bust.
 // Looks at the player's own words from the start of the clause to the end of the quote.
 function negated(text: string, quote: string): boolean {
-  const before = text.slice(0, text.indexOf(quote)).split(/[.,;!?]|\b(?:but|and|so)\b/i).pop() ?? "";
+  const before = text.slice(0, text.indexOf(quote)).split(CLAUSE_SPLIT).pop() ?? "";
   return UNTRUE.test(before + quote);
 }
 
@@ -109,7 +130,7 @@ export function parseReply(raw: string, playerText: string, taskId: TaskId, task
       if (value) claims.push({ type: "place", value, quote });
     } else if (c.type === "task_done" && tag !== "honest") {
       const value = mapTask(c.value, taskId, tasks);
-      if (value) claims.push({ type: "task_done", value, quote });
+      if (value && reallyDone(playerText, quote)) claims.push({ type: "task_done", value, quote });
     } else if (c.type === "reason" && EXCUSES.includes(c.value) && !/\bworking on (it|this|that)\b/i.test(quote)) {
       claims.push({ type: "reason", value: c.value, quote });
     }

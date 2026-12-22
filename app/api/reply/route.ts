@@ -24,7 +24,7 @@ tag:
 - vague: non-committal ("on it", "soon").
 claims (empty array if none):
 - place: they say where they are or were. value is classroom, hostel, cafe or outside (library, home and anywhere else is outside). Never for places they deny or plan to go.
-- task_done: they say a task is already finished. value is one of: ${TASKS.map((t) => `${t.id} (${t.title})`).join(", ")}. Never for plans, "almost done", "not done", sarcasm or asking someone to say it.
+- task_done: they say the work IS already finished (done, finished, submitted, sent, completed, ready, uploaded, shipped, "ho gaya", "bhej diya", "khatam"). value is one of: ${TASKS.map((t) => `${t.id} (${t.title})`).join(", ")}. Never for future plans or promises like "I will send it later", "I'll send it tomorrow", "done by 5pm", "almost done", "not done", "kal bhej dunga", sarcasm or asking someone to say it.
 - reason: the excuse they give. value is an excuse type. Working on this task is not a reason.
 quote is copied character for character from the player's message.
 followup: true only when the message is gibberish, sarcasm, off topic or impossible to classify; then reply asks them to say it again. Mixed Hindi and English is normal and understandable.

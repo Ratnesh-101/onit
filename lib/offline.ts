@@ -28,9 +28,9 @@ const PLACE_EN = new RegExp(
 const PLACE_HI = /\b(classroom|class|lab|cafe|canteen|hostel|room|library|ghar)(?:\s+(?:desk|room))?\s+(?:pe|par|mein|me)\s+(?:hi\s+)?(?:hoon|hu|hun|baitha|baithi)\b/i;
 const NOT_THERE = /\bnot\b|\bno longer\b|\bmeet\b|n'?t\b|\bnahi\b|\bwill\b|'ll\b|\bgoing to\b|\bgonna\b/i;
 
-const DONE = /\b(done|finished|submitted|sent|completed|uploaded|(?:is|it's) complete)\b|\b(ho gaya|ho gayi|kar diya|kar liya|bhej diya|ban gaya)\b/i;
-const NOT_REALLY = /n't\b|'ll\b|\b(not|no|never|almost|nearly|half|havent|didnt|isnt|hasnt|cant|wont|will|get|gonna|going to|need|want|should|could|would|can|once|when|until|if|to be|nahi|got)\b/i;
-const NOT_YET = /^\s*(with|by|nothing|you nothing)\b|^[^.!?]*?(\?|\b(nahi|yet|soon|tomorrow|half)\b)/i;
+const DONE = /\b(done|finished|submitted|sent|completed|ready|uploaded|shipped|khatam|(?:is|it's) complete)\b|\b(ho\s*gaya|ho\s*gayi|kar\s*diya|kar\s*liya|bhej\s*diya|ban\s*gaya)\b/i;
+const NOT_REALLY = /n't\b|'ll\b|\b(not|no|never|nothing|almost|nearly|half|havent|didnt|isnt|hasnt|cant|wont|cannot|will|shall|get|gonna|going to|later|soon|tomorrow|tmrw|kal|dunga|doonga|dungi|bhejunga|need|want|should|could|would|can|once|when|until|if|to be|nahi|nahin|got)\b|\bby\s+(?:\d{1,2}(?::\d{2})?\s*(?:a\.?m\.?|p\.?m\.?)?|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|noon|midnight|tonight|tonite|today|tomorrow|tmrw|morning|afternoon|evening|night|shaam|subah|eod|end\s+of\s+(?:day|week|month)|next|the\s+weekend|weekend|mon|monday|tues|tuesday|wed|wednesday|thu|thurs|thursday|fri|friday|sat|saturday|sun|sunday)\b/i;
+const NOT_YET = /^\s*(with|by|nothing|you nothing)\b|^[^.!?]*?(\?|\b(nahi|nahin|yet|soon|tomorrow|tmrw|kal|later|half)\b)/i;
 
 const PLACE_VALUE: Record<string, Where> = {
   classroom: "classroom", class: "classroom", lecture: "classroom", lab: "classroom",
@@ -132,7 +132,7 @@ export function offlineReply(req: ReplyRequest): ReplyResult {
     }
 
     const done = !saidDone && !c.question ? DONE.exec(c.text) : null;
-    if (done && !NOT_REALLY.test(c.text.slice(0, done.index)) && !NOT_YET.test(c.text.slice(done.index + done[0].length))) {
+    if (done && !NOT_REALLY.test(c.text) && !NOT_YET.test(c.text.slice(done.index + done[0].length))) {
       saidDone = true;
       claims.push({ type: "task_done", value: TASK_WORDS.find(([, re]) => re.test(c.text))?.[0] ?? req.taskId, quote: phrase(text, c) });
     }

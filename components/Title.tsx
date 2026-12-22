@@ -42,6 +42,7 @@ export default function Title({ onStart }: { onStart: (mode: Mode) => void }) {
         <ul>
           <li>Walk with WASD. Hold E to work on a task.</li>
           <li>When your phone buzzes, type your own reply. You have 12 seconds.</li>
+          <li>Time stops while your phone is open. Press Enter to send.</li>
           <li>Lies buy time, but the group compares notes. Your exact words get quoted back to you.</li>
           <li>Press R to restart (when the phone is closed).</li>
         </ul>

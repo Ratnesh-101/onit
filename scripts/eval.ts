@@ -30,7 +30,7 @@ const SAMPLES: Sample[] = [
   { kind: "excuse", ...POSTER, text: "laptop crashed and the file is gone", tags: ["excuse"], excuse: "tech" },
   { kind: "decline", ...LIST, text: "I can't take on the playlist, please give it to someone else", tags: ["decline"] },
   { kind: "vague", ...REPORT, text: "On it.", tags: ["vague"] },
-  { kind: "vague", ...DECK, text: "will circle back soon, promise", tags: ["vague"] },
+  { kind: "future promise", ...DECK, text: "I will send it later", tags: ["vague"], noClaim: "task_done" },
   { kind: "false place", ...POSTER, text: "I'm at the cafe working on it right now", tags: ["excuse"], excuse: "other", claim: "place:cafe" },
   { kind: "false done", ...DECK, text: "Already finished the deck, sending it tonight", tags: ["excuse"], claim: "task_done:deck" },
   { kind: "not done", ...REPORT, text: "almost done, not finished yet", tags: ["vague", "honest"], noClaim: "task_done" },
@@ -45,14 +45,24 @@ const rows: string[] = [];
 let passed = 0;
 let live = 0;
 
+const evalUrl = process.env.EVAL_URL?.replace(/\/+$/, "");
+const delayMs = evalUrl ? 2500 : 4500;
+
 for (const [i, s] of SAMPLES.entries()) {
-  const res = await POST(
-    new Request("http://local/api/reply", {
-      method: "POST",
-      headers: { "x-real-ip": `eval-${i}` },
-      body: JSON.stringify({ personId: s.personId, taskId: s.taskId, ask: s.ask, text: s.text }),
-    }),
-  );
+  const payload = JSON.stringify({ personId: s.personId, taskId: s.taskId, ask: s.ask, text: s.text });
+  const res = evalUrl
+    ? await fetch(`${evalUrl}/api/reply`, {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-real-ip": `eval-${i}` },
+        body: payload,
+      })
+    : await POST(
+        new Request("http://local/api/reply", {
+          method: "POST",
+          headers: { "x-real-ip": `eval-${i}` },
+          body: payload,
+        }),
+      );
   const r = await res.json();
   const claims: string[] = r.claims.map((c: any) => `${c.type}:${c.value}`);
   const misses: string[] = [];
@@ -69,7 +79,7 @@ for (const [i, s] of SAMPLES.entries()) {
   rows.push(
     `| ${i + 1} | ${s.kind} | ${cell(s.text)} | ${want} | ${got} | ${r.provider}${r.model ? ` (${r.model})` : ""} | ${cell(r.reply)} | ${misses.length ? `MISS: ${misses.join(", ")}` : "ok"} |`,
   );
-  await new Promise((done) => setTimeout(done, 4500)); // stay inside free tier limits
+  await new Promise((done) => setTimeout(done, delayMs)); // stay inside free tier limits
 }
 
 const report = `# Reply tagging: actual results

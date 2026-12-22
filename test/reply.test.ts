@@ -275,3 +275,21 @@ test("openai: reasoning models get effort none and no temperature", async (t) =>
   assert.equal(sent.reasoning_effort, "none");
   assert.equal("temperature" in sent, false);
 });
+
+test("task_done only when the work IS already finished", () => {
+  const hasDone = (claims: { type: string }[] | undefined) => (claims ?? []).some((c) => c.type === "task_done");
+  const parsed = (text: string, quote = text, tag = "excuse") =>
+    parseReply(model({ tag, claims: [{ type: "task_done", value: "report", quote }] }), text, "report", TASKS)?.claims;
+
+  for (const t of ["I will send it later", "almost done", "kal bhej dunga"]) {
+    assert.equal(hasDone(parsed(t)), false, `parseReply should drop: ${t}`);
+    assert.equal(hasDone(offlineReply(req(t)).claims), false, `offlineReply should drop: ${t}`);
+  }
+  assert.equal(hasDone(parsed("I'll be done tomorrow", "done")), false);
+  assert.equal(hasDone(offlineReply(req("done tomorrow")).claims), false);
+
+  for (const t of ["I already sent it", "report ho gaya"]) {
+    assert.equal(hasDone(parsed(t)), true, `parseReply should keep: ${t}`);
+    assert.equal(hasDone(offlineReply(req(t)).claims), true, `offlineReply should keep: ${t}`);
+  }
+});
