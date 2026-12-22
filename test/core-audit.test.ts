@@ -61,7 +61,7 @@ test("rules: a clash outranks a match, the same person is never compared", () =>
   let s = send(newGame("normal", 1), "report", excuse("wifi"));
   s = send(s, "poster", excuse("wifi"));
   s = send(s, "deck", excuse("health"));
-  assert.deepEqual(reckon(s).receipts.map((x) => x.verdict), ["BUSTED", "BUSTED", "BUSTED"]);
+  assert.deepEqual(reckon(s).receipts.map((x) => x.verdict), ["CONTRADICTED", "CONTRADICTED", "BUSTED"]);
   const same = send(send(newGame("normal", 1), "report", excuse("wifi")), "lab", excuse("tech"));
   assert.ok(reckon(same).receipts.every((x) => x.trustChange === 0));
 });

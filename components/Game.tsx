@@ -42,23 +42,26 @@ function seedFor(mode: Mode): number {
 }
 
 async function getBanter(receipts: Receipt[]): Promise<string[] | undefined> {
-  const stop = new AbortController();
-  const timer = setTimeout(() => stop.abort(), BANTER_MS);
-  try {
-    const res = await fetch("/api/banter", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ receipts }),
-      signal: stop.signal,
-    });
-    if (!res.ok) return undefined;
-    const data = (await res.json()) as { lines?: string[] };
-    return Array.isArray(data.lines) ? data.lines : undefined;
-  } catch {
-    return undefined; // buildLeak falls back to templates
-  } finally {
-    clearTimeout(timer);
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const stop = new AbortController();
+    const timer = setTimeout(() => stop.abort(), BANTER_MS);
+    try {
+      const res = await fetch("/api/banter", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ receipts }),
+        signal: stop.signal,
+      });
+      if (!res.ok) continue;
+      const data = (await res.json()) as { lines?: string[] };
+      if (Array.isArray(data.lines)) return data.lines;
+    } catch {
+      // retry once on abort or network failure, then fall back to template
+    } finally {
+      clearTimeout(timer);
+    }
   }
+  return undefined; // buildLeak falls back to templates
 }
 
 const emptyChats = (): Chats => ({ iyer: [], kavya: [], arjun: [] });
@@ -73,6 +76,25 @@ export default function Game() {
   const [notice, setNotice] = useState("");
   const [quiet, setQuiet] = useState(false);
   const [plain, setPlain] = useState(false);
+
+  useEffect(() => {
+    const coarse = window.matchMedia("(pointer: coarse)");
+    const check = () => {
+      setPlain(
+        coarse.matches ||
+          navigator.maxTouchPoints > 0 ||
+          window.innerWidth < 700 ||
+          new URLSearchParams(window.location.search).has("rooms"),
+      );
+    };
+    check();
+    window.addEventListener("resize", check);
+    coarse.addEventListener("change", check);
+    return () => {
+      window.removeEventListener("resize", check);
+      coarse.removeEventListener("change", check);
+    };
+  }, []);
 
   const input = useRef<{ place: Where; working: boolean }>({ place: "hostel", working: false });
   const said = useRef<string[]>([]);
@@ -89,7 +111,6 @@ export default function Game() {
     before.current = null;
     openPhone.current = "";
     setRunId(run.current);
-    setPlain(new URLSearchParams(window.location.search).has("rooms"));
     setQuiet(isMuted());
     setChats(emptyChats());
     setOverlay(null);

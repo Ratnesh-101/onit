@@ -90,7 +90,7 @@ test("supplied banter is used in speaker order, bad banter falls back", () => {
 
 test("cleanBanter validates and caps model output", () => {
   assert.equal(cleanBanter("not json"), null);
-  assert.equal(cleanBanter('["a","b"]'), null);
+  assert.equal(cleanBanter('["a"]'), null);
   assert.equal(cleanBanter([1, 2, 3]), null);
   const out = cleanBanter('```json\n["Kavya: wow \u{1F600}","well \u2014 no","hmm...","you are BUSTED","' + "x".repeat(120) + '","four","five"]\n```');
   assert.deepEqual(out, ["wow", "well, no", "hmm."]);
@@ -156,7 +156,7 @@ test("a new run gets new lines, a rebuild of the same leak does not", () => {
   const first = [rc()];
   const a = buildLeak(first, [lie()]);
   assert.deepEqual(buildLeak(first, [lie({ punished: true })]), a);
-  assert.deepEqual(buildLeak(first, [lie()], ["one", "two", "three"]).slice(0, -3), a.slice(0, -4));
+  assert.deepEqual(buildLeak(first, [lie()], ["one", "two", "three"]).slice(0, -3), a.slice(0, -3));
   const b = buildLeak([rc()], [lie()]);
   assert.notEqual(all(a), all(b));
   assert.notEqual(a[0].text, b[0].text);
@@ -214,4 +214,59 @@ test("receipts from the real rules read correctly", () => {
   const second = buildLeak(later.receipts, later.state.lies);
   assert.deepEqual(second.flatMap((l) => l.quote ?? []), ["the wifi is down", "wifi died"]);
   assert.match(all(second), /wifi AGAIN\?\?/);
+});
+
+test("buildLeak caps chat at 10 messages while keeping quotes and reveals", () => {
+  const many = [
+    rc({ lieId: "l1", personId: "kavya", quote: "quote one", claim: "Said they were at the hostel", fact: "Was at the cafe", verdict: "BUSTED", trustChange: -30 }),
+    rc({ lieId: "l2", personId: "arjun", quote: "quote two", claim: "Said the project report was done", fact: "The project report was not done", verdict: "BUSTED", trustChange: -30 }),
+    rc({ lieId: "l3", personId: "iyer", quote: "quote three", claim: "Gave an excuse", fact: "Nobody can prove otherwise", verdict: "CLOSE_CALL", trustChange: 0 }),
+  ];
+  const lines = buildLeak(many, []);
+  assert.ok(lines.length <= 10, `expected <= 10 lines, got ${lines.length}`);
+  const text = all(lines);
+  assert.ok(lines.some((l) => l.quote === "quote one"));
+  assert.ok(lines.some((l) => l.quote === "quote two"));
+  assert.ok(lines.some((l) => l.quote === "quote three"));
+  assert.match(text, /at the cafe/);
+  assert.match(text, /project report was not done/i);
+});
+
+test("CONTRADICTED verdict is shown as contradicted with no penalty and not counted as a bust", () => {
+  const contradicted = rc({
+    lieId: "l1",
+    personId: "iyer",
+    quote: "wifi died",
+    claim: "Blamed wifi",
+    fact: "Told Kavya it was health",
+    verdict: "CONTRADICTED",
+    trustChange: 0,
+  });
+  const lines = buildLeak([contradicted], [lie({ id: "l1", personId: "iyer", text: "wifi died", excuseType: "wifi" })]);
+  assert.match(all(lines).toLowerCase(), /contradicted/);
+  const card = buildCard(state({ lies: [lie()], receipts: [contradicted] }));
+  assert.equal(card.caughtBy, "Nobody");
+});
+
+test("templateBanter returns 2-3 lines of max 14 words reacting to quote or fact", () => {
+  for (const verdict of ["BUSTED", "WIFI_AGAIN", "CLOSE_CALL", "CONTRADICTED"] as const) {
+    for (let i = 0; i < 4; i++) {
+      const r = rc({ verdict, quote: "im at the hostel", fact: "Was at the cafe" });
+      const lines = templateBanter([r]);
+      assert.ok(lines.length >= 2 && lines.length <= 3, `expected 2-3 lines, got ${lines.length}`);
+      for (const line of lines) {
+        const words = line.trim().split(/\s+/).filter(Boolean);
+        assert.ok(words.length <= 14, `line too long (${words.length} words): ${line}`);
+      }
+      assert.deepEqual(cleanBanter(lines), lines);
+      assert.match(lines.join(" ").toLowerCase(), /hostel|cafe/);
+    }
+  }
+});
+
+test("cleanBanter accepts 2-3 lines and rejects lines over 14 words", () => {
+  assert.deepEqual(cleanBanter(["line one", "line two"]), ["line one", "line two"]);
+  const fourteen = "one two three four five six seven eight nine ten eleven twelve thirteen fourteen";
+  assert.deepEqual(cleanBanter([fourteen, "short line"]), [fourteen, "short line"]);
+  assert.equal(cleanBanter([`${fourteen} fifteen`, "short line"]), null);
 });

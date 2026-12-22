@@ -346,3 +346,69 @@ test("judge findings: claim discipline, sarcasm, bare yes/no, partial progress, 
   const echoed = parseReply(model({ reply: parrot }), "The hostel wifi is down, sir", "report", TASKS, "", "iyer");
   assert.ok(echoed && echoed.reply.length > 0 && echoed.reply !== parrot);
 });
+
+test("provider chain order is Cerebras, OpenAI, Groq, Gemini", async (t) => {
+  const real = globalThis.fetch;
+  t.after(() => {
+    globalThis.fetch = real;
+    delete process.env.OPENAI_API_KEY;
+    for (const k of KEYS) delete process.env[k];
+  });
+  process.env.OPENAI_API_KEY = "test";
+  for (const k of KEYS) process.env[k] = "test";
+  const hosts: string[] = [];
+  globalThis.fetch = (async (url: string) => {
+    hosts.push(new URL(url).host);
+    return new Response("", { status: 500 });
+  }) as typeof fetch;
+  await complete("s", "u");
+  assert.deepEqual(hosts, [
+    "api.cerebras.ai",
+    "api.openai.com",
+    "api.groq.com",
+    "generativelanguage.googleapis.com",
+  ]);
+});
+
+test("route merges detector claims and never tags 'on it' as vague", async () => {
+  const res = await post(req("on it", "iyer", "report"), "2.2.2.2");
+  assert.equal(res.status, 200);
+  const json = await res.json();
+  assert.equal(json.tag, "excuse");
+  assert.equal(json.excuse_type, "other");
+  assert.deepEqual(json.claims, [{ type: "progress", value: "started", quote: "on it" }]);
+
+  const almostRes = await post(req("almost done, in class rn", "iyer", "report"), "3.3.3.3");
+  assert.equal(almostRes.status, 200);
+  const almostJson = await almostRes.json();
+  assert.ok(almostJson.claims.some((c: any) => c.type === "place" && c.value === "classroom"));
+  assert.ok(almostJson.claims.some((c: any) => c.type === "progress" && c.value === "almost"));
+});
+
+test("parse accepts progress claims and filters future/negated progress", () => {
+  const ok = parseReply(
+    model({ tag: "vague", claims: [{ type: "progress", value: "almost", quote: "almost done" }] }),
+    "almost done",
+    "report",
+    TASKS,
+  );
+  assert.equal(ok?.tag, "excuse");
+  assert.equal(ok?.excuse_type, "other");
+  assert.deepEqual(ok?.claims, [{ type: "progress", value: "almost", quote: "almost done" }]);
+
+  const neg = parseReply(
+    model({ tag: "honest", claims: [{ type: "progress", value: "started", quote: "started" }] }),
+    "haven't started yet",
+    "report",
+    TASKS,
+  );
+  assert.deepEqual(neg?.claims, []);
+
+  const fut = parseReply(
+    model({ tag: "vague", claims: [{ type: "progress", value: "started", quote: "started" }] }),
+    "will get started soon",
+    "report",
+    TASKS,
+  );
+  assert.deepEqual(fut?.claims, []);
+});

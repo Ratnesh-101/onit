@@ -20,6 +20,31 @@ const upperFirst = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 const lowerFirst = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
 const visible = (s: string | undefined) => (s && /[\p{L}\p{N}\p{P}\p{S}]/u.test(s) ? s.trim() : "");
 
+const EMOJI = /[\p{Extended_Pictographic}\u{FE0F}\u{200D}\u{20E3}]/gu;
+const BANNED_LINE = /https?:|www\.|\bbusted\b|\bverdict\b|\btrust\b|close call/i;
+
+function sanitizeSnippet(raw: string | undefined, maxWords: number, maxChars: number): string {
+  const cleaned = visible(raw)
+    .replace(EMOJI, "")
+    .replace(/\s*(?:\u2026|\.{2,})/g, ".")
+    .replace(/\s*[\u2012-\u2015]\s*|\s+-+\s+|--+/g, ", ")
+    .replace(/["{}]/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!cleaned || BANNED_LINE.test(cleaned)) return "";
+  let out = cleaned.split(/\s+/).slice(0, maxWords).join(" ");
+  if (out.length > maxChars) {
+    out = out.slice(0, maxChars);
+    const cut = out.lastIndexOf(" ");
+    if (cut >= 4) out = out.slice(0, cut);
+  }
+  return out.replace(/[.,;:!?]+$/, "").trim();
+}
+
+function wordCount(s: string): number {
+  return s.trim().split(/\s+/).filter(Boolean).length;
+}
+
 // ---------- variety ----------
 // Each new leak or run takes the next number, so two in a row never pick the same lines.
 // Rebuilding with the same objects (a re-render, or banter arriving late) keeps its number.
@@ -37,73 +62,87 @@ function turnFor(key: object | undefined): number {
 
 // ---------- banter ----------
 
-// Each set is a small exchange, in BANTER_ORDER. Every line must survive cleanBanter.
-const BANTER: Record<Receipt["verdict"], string[][]> = {
-  BUSTED: [
-    [
-      "i am not angry. i am making a spreadsheet",
-      "share the sheet. i will add a column for plot holes",
-      "Add one for remorse. Leave it blank.",
-      "new rule!! he says on it, we ask on WHAT",
-    ],
-    [
-      "ok hands up who still believes him :)",
-      "my hands are at capacity right now",
-      "I am holding a red pen. I shall not be lowering it.",
-      "zero hands!! i love when we all agree!!",
-    ],
-    [
-      "do we tell him we know? or do we let him keep going",
-      "let him cook. i want to see the next release",
-      "Let him continue. I am learning a great deal.",
-      "ok nobody say anything. act NORMAL",
-    ],
-  ],
-  WIFI_AGAIN: [
-    [
-      "his excuses have a loyalty card at this point",
-      "one more stamp and he gets a free coffee",
-      "He gets nothing.",
-      "one more copy paste and i am printing it on a shirt",
-    ],
-    [
-      "does he think we do not TALK to each other",
-      "he siloed his stakeholders. rookie move",
-      "Originality carries marks. He has declined them.",
-      "next time i want a NEW one. i deserve effort",
-    ],
-  ],
-  CLOSE_CALL: [
-    [
-      "i have a good feeling about this!! not for him",
-      "no evidence. only vibes. terrible vibes",
-      "I shall require rather more than suspicion.",
-      "he lives today. i have set a reminder :)",
-    ],
-    [
-      "what if he is telling the truth. imagine",
-      "huge if true. not pricing it in",
-      "I have imagined it. I was not moved.",
-      "ok back to work everyone!! except him apparently",
-    ],
-  ],
-};
-
 function banterFor(receipts: Receipt[], n: number): string[] {
-  const worst = (["BUSTED", "WIFI_AGAIN"] as const).find((v) => receipts.some((r) => r.verdict === v));
-  return [...pick(BANTER[worst ?? "CLOSE_CALL"], n)];
+  const r =
+    receipts.find((x) => x.verdict === "BUSTED") ??
+    receipts.find((x) => x.verdict === "WIFI_AGAIN") ??
+    receipts.find((x) => x.verdict === "CONTRADICTED") ??
+    receipts[0];
+  if (!r) {
+    return [
+      "no receipts yet. still watching him",
+      "zero deliverables shipped so far today",
+      "I have nothing to grade yet.",
+    ];
+  }
+  const q = sanitizeSnippet(r.quote, 4, 24);
+  const f = lowerFirst(sanitizeSnippet(r.fact, 5, 30));
+  const F = upperFirst(f);
+  const ref = q ? `"${q}"` : f || "that excuse";
+
+  const sets: Record<Receipt["verdict"], string[][]> = {
+    BUSTED: [
+      [
+        `he wrote ${ref} and thought nobody checks!!`,
+        `story says ${ref}. reality says ${f || "nope"}`,
+        `His message ${ref} does not match the record.`,
+      ],
+      [
+        `saving ${ref} for his next performance review`,
+        `${ref} failed basic fact checking. ${f || "bad metrics"}`,
+        `I read ${ref}. Then I checked ${f || "the facts"}.`,
+      ],
+    ],
+    WIFI_AGAIN: [
+      [
+        `${ref} AGAIN!! get a new excuse!!`,
+        `reusing ${ref} across two stakeholders. bold`,
+        `Repeating ${ref} does not make it true.`,
+      ],
+      [
+        `he really sent ${ref} twice today`,
+        `copy pasting ${ref} is zero innovation`,
+        `I have heard ${ref} before. Still unconvinced.`,
+      ],
+    ],
+    CONTRADICTED: [
+      [
+        `wait!! ${ref} contradicted his other story`,
+        `earlier quote ${ref} got contradicted by ${f || "another text"}`,
+        `His claim ${ref} was contradicted.`,
+      ],
+      [
+        `so ${ref} was contradicted. i am taking notes`,
+        `merge conflict. ${ref} contradicted ${f || "the other update"}`,
+        `The record shows ${ref} was contradicted.`,
+      ],
+    ],
+    CLOSE_CALL: [
+      [
+        `fine, ${ref} holds up. for NOW`,
+        `cannot disprove ${ref} yet. keeping it flagged`,
+        `${F || "That excuse"} cannot be disproved today.`,
+      ],
+      [
+        `${ref} survives today. i am still watching`,
+        `auditing ${ref} later. ${f || "inconclusive"}`,
+        `I cannot disprove ${ref}. I remain skeptical.`,
+      ],
+    ],
+  };
+
+  const chosen = pick(sets[r.verdict], n);
+  return chosen.map((line) => (wordCount(line) <= 14 ? line : line.split(/\s+/).slice(0, 14).join(" ").replace(/[.,!?]?$/, ".")));
 }
 
 export function templateBanter(receipts: Receipt[]): string[] {
   return banterFor(receipts, turnFor(receipts[0]));
 }
 
-const EMOJI = /[\p{Extended_Pictographic}\u{FE0F}\u{200D}\u{20E3}]/gu;
-
 /**
  * Model output is untrusted: parse, strip, cap. Position decides the speaker, so the list
  * ends at the first unusable line instead of shifting later lines into the wrong mouth.
- * Returns null when fewer than 3 usable lines are left.
+ * Returns null when fewer than 2 usable lines are left.
  */
 export function cleanBanter(raw: unknown): string[] | null {
   let items: unknown = raw;
@@ -130,11 +169,11 @@ export function cleanBanter(raw: unknown): string[] | null {
       .replace(/\s+/g, " ")
       .trim();
     // Verdicts and scores belong to the code, links belong nowhere.
-    if (!line || line.length > 90 || /https?:|www\.|\bbusted\b|\bverdict\b|\btrust\b|close call/i.test(line)) break;
+    if (!line || line.length > 90 || wordCount(line) > 14 || BANNED_LINE.test(line)) break;
     out.push(line);
-    if (out.length === 4) break;
+    if (out.length === 3) break;
   }
-  return out.length >= 3 ? out : null;
+  return out.length >= 2 ? out : null;
 }
 
 // ---------- leak: what the receipt says ----------
@@ -372,37 +411,41 @@ const REACTION: Record<Kind | "same" | "close", Voices> = {
  * One leak. Every lie is a three beat joke: his exact words, the fact, the reaction,
  * with a different person on each beat. Mild ones go first so the worst lands last.
  * `n` fixes the choice of lines; leave it out and each new leak differs from the last.
+ * Capped at 10 messages, keeping quotes and reveals and dropping filler first.
  */
 export function buildLeak(receipts: Receipt[], lies: Lie[], banter?: string[], n = turnFor(receipts[0])): ChatLine[] {
   const current = new Set(receipts.map((r) => r.lieId));
   const again = lies.some((l) => l.punished && !current.has(l.id));
-  const lines: ChatLine[] = again ? [{ ...pick(REOPEN, n) }] : pick(INTROS, n).map((l) => ({ ...l }));
+  type Tagged = { line: ChatLine; tier: number }; // 0 = core (quote/reveal), 1..4 = filler (lower dropped first)
+  const tagged: Tagged[] = again
+    ? [{ line: { ...pick(REOPEN, n) }, tier: 2 }]
+    : pick(INTROS, n).map((l, idx) => ({ line: { ...l }, tier: idx === 0 ? 2 : 1 }));
+
+  const push = (line: ChatLine, tier: number) => tagged.push({ line, tier });
 
   if (receipts.length === 0) {
-    lines.push(
-      { who: "arjun", text: "quick pulse check. does anyone have an actual deliverable from him" },
-      { who: "iyer", text: "I have a promise. It consisted of two words." },
-    );
+    push({ who: "arjun", text: "quick pulse check. does anyone have an actual deliverable from him" }, 0);
+    push({ who: "iyer", text: "I have a promise. It consisted of two words." }, 0);
   }
 
   const quoted = new Set<string>();
   const covered = new Set<Receipt>();
   const usedTells = new Set<object>();
   let waited = false;
-  const say = (who: PersonId, pool: Voices, i: number, words: Record<string, string> = {}) =>
-    lines.push({ who, text: fill(pick(pool[who], i), words) });
+  const say = (who: PersonId, pool: Voices, i: number, words: Record<string, string> = {}, tier = 0) =>
+    push({ who, text: fill(pick(pool[who], i), words) }, tier);
 
   const show = (who: PersonId, quote: string, i: number) => {
-    if (!quote) return void say(who, NO_QUOTE, i);
+    if (!quote) return void say(who, NO_QUOTE, i, {}, 0);
     for (const tell of TELLS) {
       const line = tell.lines[who];
       const w = line && !usedTells.has(tell) ? tell.find(quote) : null;
       if (!line || w === null) continue;
       usedTells.add(tell);
-      lines.push({ who, text: fill(line, { w: w.toLowerCase() }), quote });
+      push({ who, text: fill(line, { w: w.toLowerCase() }), quote }, 0);
       return;
     }
-    lines.push({ who, text: pick(OPENERS[who], i), quote });
+    push({ who, text: pick(OPENERS[who], i), quote }, 0);
   };
 
   [...receipts].sort((a, b) => b.trustChange - a.trustChange).forEach((r, k) => {
@@ -423,38 +466,57 @@ export function buildLeak(receipts: Receipt[], lies: Lie[], banter?: string[], n
       );
       const twinReceipt = receipts.find((x) => x.lieId === twin?.id);
       const seen = twin !== undefined && quoted.has(twin.id);
-      say(told, PARTNER[seen ? "repeat" : same ? "same" : "different"], i, words);
+      say(told, PARTNER[seen ? "repeat" : same ? "same" : "different"], i, words, 0);
       const twinQuote = twin && !seen ? (twinReceipt ? quoteOf(twinReceipt, twin) : visible(twin.text)) : "";
       if (twin && twinQuote) {
-        lines[lines.length - 1].quote = twinQuote;
+        tagged[tagged.length - 1].line.quote = twinQuote;
         quoted.add(twin.id);
         // Its own receipt says the same thing from the other side, so do not tell it twice.
-        if (twinReceipt?.verdict === r.verdict && parse(twinReceipt).told) covered.add(twinReceipt);
+        if (twinReceipt && (twinReceipt.verdict === r.verdict || r.verdict === "CONTRADICTED") && parse(twinReceipt).told) covered.add(twinReceipt);
       }
       const third = others.find((p) => p !== told)!;
-      if (same) {
+      if (r.verdict === "CONTRADICTED") {
+        push({ who: third, text: third === "iyer" ? "His earlier story was contradicted." : "his story got contradicted" }, 3);
+      } else if (same) {
         const word = r.claim.replace(/^blamed /i, "").toLowerCase();
-        lines.push({ who: "kavya", text: `${word} AGAIN??` });
-        say(third === "kavya" ? pick(others.filter((p) => p !== "kavya"), i) : third, REACTION.same, i);
-      } else say(third, REACTION.story, i);
+        push({ who: "kavya", text: `${word} AGAIN??` }, 0);
+        say(third === "kavya" ? pick(others.filter((p) => p !== "kavya"), i) : third, REACTION.same, i, {}, 3);
+      } else say(third, REACTION.story, i, {}, 3);
       return;
     }
 
     const [witness, reactor] = i % 2 ? others : [others[1], others[0]];
     if (r.verdict === "CLOSE_CALL") {
-      say(witness, REVEAL.close, i);
-      say(reactor, REACTION.close, i);
+      say(witness, REVEAL.close, i, {}, 0);
+      say(reactor, REACTION.close, i, {}, 3);
       return;
     }
-    if (!waited) lines.push({ who: witness, text: WAIT[witness] });
+    if (!waited) push({ who: witness, text: WAIT[witness] }, 2);
     waited = true;
-    say(witness, REVEAL[kind === "story" ? "other" : kind], i, words);
-    say(reactor, REACTION[kind], i);
+    say(witness, REVEAL[kind === "story" ? "other" : kind], i, words, 0);
+    if (r.verdict === "CONTRADICTED") {
+      push({ who: reactor, text: reactor === "iyer" ? "That claim was contradicted." : "that excuse got contradicted" }, 3);
+    } else {
+      say(reactor, REACTION[kind], i, {}, 3);
+    }
   });
 
   const extra = cleanBanter(banter) ?? banterFor(receipts, n);
-  extra.forEach((text, i) => lines.push({ who: BANTER_ORDER[i], text }));
-  return lines;
+  extra.forEach((text, i) => push({ who: BANTER_ORDER[i], text }, i < 2 ? 4 : 3));
+
+  while (tagged.length > 10) {
+    let dropIdx = -1;
+    let lowestTier = Infinity;
+    for (let idx = 0; idx < tagged.length; idx++) {
+      if (tagged[idx].tier > 0 && tagged[idx].tier < lowestTier) {
+        lowestTier = tagged[idx].tier;
+        dropIdx = idx;
+      }
+    }
+    if (dropIdx === -1) break;
+    tagged.splice(dropIdx, 1);
+  }
+  return tagged.slice(0, 10).map((t) => t.line);
 }
 
 // ---------- timing ----------
@@ -475,7 +537,7 @@ export function pace(prev: ChatLine | undefined, next: ChatLine): { pause: numbe
 // GameState only records the text of lies. Pass `said` (every reply the player
 // sent, in order) so honest runs can be quoted too.
 
-const caught = (r: Receipt) => r.verdict !== "CLOSE_CALL";
+const caught = (r: Receipt) => r.verdict !== "CLOSE_CALL" && r.verdict !== "CONTRADICTED";
 
 function worstReceipt(receipts: Receipt[]): Receipt | undefined {
   // most expensive wins; ties go to the latest

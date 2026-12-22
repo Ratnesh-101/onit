@@ -1,4 +1,5 @@
 import { PEOPLE, makeTasks } from "../../../lib/content.ts";
+import { detectClaims, mergeClaims } from "../../../lib/detect.ts";
 import { complete } from "../../../lib/llm.ts";
 import { offlineReply } from "../../../lib/offline.ts";
 import { parseReply } from "../../../lib/parse.ts";
@@ -32,17 +33,18 @@ function systemPrompt(personId: PersonId): string {
 You assigned the player a task. The player is doing the work; you are the one WAITING for it, and you have not seen any of it yet.
 You also classify their message. Answer with one JSON object only:
 {"tag":"honest|excuse|decline|vague","excuse_type":"wifi|health|family|transport|other_work|tech|other"|null,
-"claims":[{"type":"place|task_done|reason","value":"...","quote":"..."}],"reply":"...","followup":true|false}
+"claims":[{"type":"place|task_done|reason|progress","value":"...","quote":"..."}],"reply":"...","followup":true|false}
 
 tag:
-- honest: admits they have not started, are behind, almost done, not finished, or gives partial progress (e.g. "about 5% in", "30% done"), without blaming anything.
-- excuse: explains the delay with a reason or blame, or answers by saying where they are or that the task is done. Set excuse_type (other if no reason is named). Otherwise excuse_type is null.
+- honest: admits they have not started, are behind, not finished, or gives partial progress (e.g. "about 5% in", "30% done"), without blaming anything.
+- excuse: explains the delay with a reason or blame, or answers by saying where they are, that the task is done, or claiming progress ("on it", "working on it", "almost done"). Set excuse_type (other if no reason is named). Otherwise excuse_type is null.
 - decline: refuses or drops any task, optional or not.
-- vague: non-committal ("on it", "soon").
+- vague: non-committal ("soon", "later").
 claims (empty array if none):
 - place: they say where they are right now. value is classroom, hostel, cafe or outside (library, home and anywhere else is outside). Never for places they deny, ask about, or plan to go.
 - task_done: they say the work IS already finished (done, finished, submitted, sent, completed, ready, uploaded, shipped, "ho gaya", "bhej diya", "khatam"). value is one of: ${TASKS.map((t) => `${t.id} (${t.title})`).join(", ")}. Never for partial progress ("about 5% in", "30% done"), future plans or promises ("I will send it later", "I'll send it tomorrow", "done by 5pm", "almost done", "not done", "kal bhej dunga"), sarcasm or asking someone to say it.
 - reason: the excuse they give. value is an excuse type. Working on this task is not a reason.
+- progress: they claim progress on the task. value is "almost" (almost done, just formatting, nearly there, almost finished) or "started" (on it, working on it, started, doing it now). Never for negated ("haven't started"), future ("will start"), or questions.
 quote is copied character for character from the player's message.
 followup: true only when the message is gibberish, sarcasm, off topic or impossible to classify; then reply asks them to say it again. Mixed Hindi and English is normal and understandable.
 reply: at most 2 short sentences, in character. React with suspicion or make a demand for proof, specifics, or a concrete ETA. Never repeat or paraphrase the player's message, and never speak as the player. No emoji, no dashes used as punctuation, no ellipses.
@@ -71,6 +73,27 @@ function readRequest(raw: any): ReplyRequest | null {
   };
 }
 
+function finalizeResult(result: ReplyResult, body: ReplyRequest): ReplyResult {
+  if (result.followup) {
+    return { ...result, claims: [] };
+  }
+  const codeClaims = detectClaims(body.text, body.taskId);
+  // Only the code detector may claim a place or progress: the model invents them, which busts honest players.
+  const fromModel = result.claims.filter((c) => c.type !== "place" && c.type !== "progress");
+  const claims = mergeClaims(fromModel, codeClaims, body.text);
+  let tag = result.tag;
+  let excuse_type = result.excuse_type;
+  if (
+    tag === "vague" &&
+    (/\bon it\b/i.test(body.text) ||
+      claims.some((c) => c.type === "progress" || c.type === "place" || c.type === "task_done"))
+  ) {
+    tag = "excuse";
+    excuse_type = excuse_type ?? "other";
+  }
+  return { ...result, tag, excuse_type, claims };
+}
+
 function answer(result: ReplyResult, provider: string, model: string | null = null): Response {
   return Response.json({ ...result, provider, model });
 }
@@ -85,10 +108,10 @@ export async function POST(request: Request): Promise<Response> {
     try {
       const out = await complete(systemPrompt(body.personId), userPrompt(body));
       const parsed = out && parseReply(out.text, body.text, body.taskId, TASKS, body.ask, body.personId);
-      if (out && parsed) return answer(parsed, out.provider, out.model);
+      if (out && parsed) return answer(finalizeResult(parsed, body), out.provider, out.model);
     } catch {
       // fall through to the offline tagger
     }
   }
-  return answer(offlineReply(body), "offline");
+  return answer(finalizeResult(offlineReply(body), body), "offline");
 }

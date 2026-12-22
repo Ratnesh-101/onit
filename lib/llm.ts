@@ -1,4 +1,4 @@
-// Server side only. Provider chain: Cerebras, then Groq, then OpenAI, then Gemini.
+// Server side only. Provider chain: Cerebras, then OpenAI, then Groq, then Gemini.
 // Model ids are never written here: each provider's list is fetched and picked from by pattern.
 
 export type Completion = { text: string; provider: string; model: string };
@@ -22,16 +22,16 @@ const PROVIDERS: Provider[] = [
     prefer: [/llama.*70b/i, /qwen.*instruct/i, /gpt-oss/i, /llama/i, /qwen/i, /./],
   },
   {
-    name: "groq",
-    keyVar: "GROQ_API_KEY",
-    base: "https://api.groq.com/openai/v1",
-    prefer: [/llama.*70b.*versatile/i, /llama.*70b/i, /gpt-oss/i, /llama.*(scout|maverick)/i, /llama/i, /qwen/i, /./],
-  },
-  {
     name: "openai",
     keyVar: "OPENAI_API_KEY",
     base: "https://api.openai.com/v1",
     prefer: [/^gpt-[\d.]+-mini$/i, /^gpt-4o-mini$/i, /^gpt-[\d.]+-nano$/i],
+  },
+  {
+    name: "groq",
+    keyVar: "GROQ_API_KEY",
+    base: "https://api.groq.com/openai/v1",
+    prefer: [/llama.*70b.*versatile/i, /llama.*70b/i, /gpt-oss/i, /llama.*(scout|maverick)/i, /llama/i, /qwen/i, /./],
   },
   {
     name: "gemini",
