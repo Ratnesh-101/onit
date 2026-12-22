@@ -18,7 +18,7 @@ Open https://onit.auditready.studio/?tour=1 on a laptop with a keyboard. Add `&a
 
 **What to try and what should happen**
 
-1. **Ask Prof Iyer.** The question is "Is the report done?", and the report is at 0%. Type a reply or pick one of three starters. Your reply goes to the real reply API. If no model answers within 6 seconds, the story uses its offline tagger (this reply is not labelled; the truth verdict is).
+1. **Ask Prof Iyer.** The question is "Is the report done?", and the report is at 0%. Type a reply or pick one of three starters. Your reply goes to the real reply API. If no model answers within about 9 seconds, the story uses its offline tagger (this reply is not labelled; the truth verdict is).
 2. **The lie.** The leak screen quotes your exact words, then shows BUSTED with what was true. If your starter was honest, the tour says so and continues with a clearly labelled "example lie".
 3. **Short boss fight.** It is built from that quote: good stats, one lie, no intro film. The fight stops for a truth break when the boss drops to 60% health, and you have 30 seconds to type the truth.
 4. **Truth break.** Type the truth. The verdict and the judge's reason appear, labelled "AI" or "offline" from the real response.

@@ -18,7 +18,7 @@ type Phase = "ask" | "honest" | "leak" | "fight" | "end";
 type Truth = { answer: string; ok: boolean; reason: string; offline: boolean };
 type Story = { outcome: TourOutcome; example: boolean };
 
-const REPLY_MS = 6000;
+const REPLY_MS = 9500;
 
 // Same fallback as the phone, with a shorter wait so the leak comes quickly.
 async function ask(req: ReplyRequest): Promise<ReplyResult> {

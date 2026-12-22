@@ -54,7 +54,7 @@ function Quote({ text, proof, full }: { text: string; proof?: string; full?: str
   return (
     <blockquote className={styles.quote} dir="auto">
       <span>You</span>
-      {(full && marked(full, text.trim())) || marked(text, proof) || text}
+      {(proof && marked(full ?? text, proof)) || full || text}
     </blockquote>
   );
 }
