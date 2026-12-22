@@ -170,7 +170,7 @@ export function step(f: Fight, input: Input, dt: number = 1 / HZ): void {
       p.hearts = Math.min(p.maxHearts, p.hearts + 1);
       f.events.push({ type: "chai" });
     }
-  } else if (input.chai && p.chai > 0 && p.hearts < p.maxHearts && p.dash <= 0) {
+  } else if (input.chai && p.grounded && p.chai > 0 && p.hearts < p.maxHearts && p.dash <= 0) {
     p.chaiT = P.chaiTime;
     channeling = true;
   }
@@ -316,12 +316,12 @@ export function step(f: Fight, input: Input, dt: number = 1 / HZ): void {
   const pr = playerRect(p);
   for (const h of f.hazards) {
     if (h.warn > 0 || h.reflected || h.life <= 0) continue;
-    if (!dashingAtStart && overlaps(pr, h.rect) && hurtPlayer(f)) break;
+    if (!dashingAtStart && p.dash <= 0 && overlaps(pr, h.rect) && hurtPlayer(f)) break;
   }
 
   // boss body contact (not while staggered or kneeling)
   if (f.mode === "fight" && b.phase !== "staggered" && b.phase !== "kneel" && overlaps(pr, bossRect(b))) {
-    if (!dashingAtStart) hurtPlayer(f);
+    if (!dashingAtStart && p.dash <= 0) hurtPlayer(f);
   }
 
   sweep(f.hazards, (h) => h.life > 0);

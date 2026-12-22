@@ -1,0 +1,42 @@
+// THE YES-MAN: foresight zones. Read-only view of a fight for drawForesight (art.ts).
+// Zones are copies of the live hazard rectangles the engine collides with, so they can never drift
+// from the hitboxes. Nothing here mutates the fight, and nothing here draws or blocks anything.
+import { WARN_BY_FOCUS } from "./contract.ts";
+import type { Attack, Fight, Hazard } from "./contract.ts";
+import type { Attack as ArtAttack, Zone } from "./art.ts";
+
+export type Foresight = { attack: ArtAttack; zones: Zone[]; p: number };
+
+const ART_NAME: Record<Attack, ArtAttack> = {
+  thumb: "slam", excuses: "excuses", deadline: "deadline", notify: "notifications", replyall: "replyall",
+};
+
+// Which hazard kinds each attack owns, in draw order. Reply All: slam zones first, then the lanes.
+const KINDS: Record<Attack, Hazard["kind"][]> = {
+  thumb: ["slam", "shockwave"],
+  excuses: ["excuse"],
+  deadline: ["hand"],
+  notify: ["column"],
+  replyall: ["slam", "shockwave", "excuse"],
+};
+
+const clamp01 = (v: number): number => (v < 0 ? 0 : v > 1 ? 1 : v);
+
+/** Zones for the attack in progress, or null when no live hazard belongs to it.
+ *  p = 0..1 progress towards the hit: 0 when the attack starts, 1 once its warning has run out. */
+export function zonesFor(f: Fight): Foresight | null {
+  const attack = f.boss.attack;
+  if (!attack) return null;
+  const zones: Zone[] = [];
+  for (const kind of KINDS[attack]) {
+    for (const h of f.hazards) {
+      // the same filter the engine's collisions use for live hazards (warning ones are shown, not hidden)
+      if (h.kind !== kind || h.life <= 0 || h.reflected) continue;
+      zones.push({ x: h.rect.x, y: h.rect.y, w: h.rect.w, h: h.rect.h });
+    }
+  }
+  if (zones.length === 0) return null;
+  const warn = WARN_BY_FOCUS[f.setup.stats.focus];
+  const p = f.boss.phase === "warn" && warn > 0 ? clamp01(1 - f.boss.t / warn) : 1;
+  return { attack: ART_NAME[attack], zones, p };
+}

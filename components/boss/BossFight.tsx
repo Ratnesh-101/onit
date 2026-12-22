@@ -6,7 +6,8 @@ import styles from "./BossFight.module.css";
 import { createFight, resolveTruth, step } from "../../lib/boss/engine.ts";
 import { bossMusic, sfx } from "../../lib/boss/audio.ts";
 import { judgeOffline } from "../../lib/boss/judge.ts";
-import { draw, noteEvents, setFinale } from "../../lib/boss/render.ts";
+import { draw, noteEvents, resetFightFx, setFinale } from "../../lib/boss/render.ts";
+import { loadBossArt } from "../../lib/boss/art.ts";
 import { BOSS, HZ, WEAPONS } from "../../lib/boss/contract.ts";
 import type { Fight, FightSetup, Input, LieCase } from "../../lib/boss/contract.ts";
 
@@ -78,7 +79,8 @@ export default function BossFight({ setup, onDone }: Props) {
   const deaths = useRef(0);
   const bonus = useRef(setup.chaiBonus);
   const retryAt = useRef(0);
-  const truthEnd = useRef(0);
+  const artReady = useRef(false); // art.ts reads its manifest only after loadBossArt resolves
+  const truthMs = useRef(0); // truth-break time left, counted in fixed steps (hidden tabs do not run it)
   const truthLeftShown = useRef(TRUTH_SECONDS);
   const verdictRef = useRef<Verdict | null>(null);
   const busyRef = useRef(false);
@@ -106,7 +108,7 @@ export default function BossFight({ setup, onDone }: Props) {
 
     const onMode = (f: Fight, now: number) => {
       if (f.mode === "truth") {
-        truthEnd.current = now + TRUTH_SECONDS * 1000;
+        truthMs.current = TRUTH_SECONDS * 1000;
         truthLeftShown.current = TRUTH_SECONDS;
         setTruthIdx(f.truthIndex);
         setTruthLeft(TRUTH_SECONDS);
@@ -229,13 +231,14 @@ export default function BossFight({ setup, onDone }: Props) {
       }
 
       if (f.mode === "truth") {
-        const left = Math.max(0, Math.ceil((truthEnd.current - now) / 1000));
+        truthMs.current -= STEP * 1000;
+        const left = Math.max(0, Math.ceil(truthMs.current / 1000));
         if (left !== truthLeftShown.current) {
           truthLeftShown.current = left;
           setTruthLeft(left);
         }
         // time is up with no answer: an excuse
-        if (now >= truthEnd.current && !verdictRef.current && !busyRef.current) {
+        if (truthMs.current <= 0 && !verdictRef.current && !busyRef.current) {
           const v = { ok: false, quote: "", reason: "Time's up. That's an excuse." };
           verdictRef.current = v;
           setVerdict(v);
@@ -244,6 +247,7 @@ export default function BossFight({ setup, onDone }: Props) {
 
       if (f.mode === "dead" && now >= retryAt.current) {
         const b = bonusFor(deaths.current);
+        resetFightFx();
         fightRef.current = createFight({ ...setupRef.current, chaiBonus: b });
         bonus.current = b;
         lastMode.current = null;
@@ -251,6 +255,9 @@ export default function BossFight({ setup, onDone }: Props) {
       }
     };
 
+    resetFightFx();
+    artReady.current = false;
+    void loadBossArt().then(() => { artReady.current = true; });
     const canvas = canvasRef.current;
     let raf = 0;
     let last = -1;
@@ -269,7 +276,7 @@ export default function BossFight({ setup, onDone }: Props) {
       if (n === 6) acc = 0;
       const f = fightRef.current;
       const ctx = canvas?.getContext("2d");
-      if (ctx && f) draw(ctx, f, ms / 1000);
+      if (ctx && f && artReady.current) draw(ctx, f, ms / 1000);
       raf = requestAnimationFrame(loop);
     };
     raf = requestAnimationFrame(loop);
@@ -380,7 +387,7 @@ export default function BossFight({ setup, onDone }: Props) {
   return (
     <div className={styles.root}>
       <div className={styles.stage}>
-        <canvas ref={canvasRef} width={960} height={540} className={styles.canvas} />
+        <canvas ref={canvasRef} width={1920} height={1080} className={styles.canvas} />
 
         {overlay === "truth" && (
           <div className={styles.overlay}>

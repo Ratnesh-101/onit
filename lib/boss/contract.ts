@@ -22,13 +22,13 @@ export const RARITY_ORDER: Rarity[] = ["broken", "common", "rare", "epic", "lege
 export const HEARTS_BY_FOOD = [3, 4, 5] as const;
 export const CHAI_BY_FOOD = [0, 1, 2] as const;
 export const DAMAGE_BY_STRENGTH = [1.0, 1.5, 2.0] as const;
-export const WARN_BY_FOCUS = [0.45, 0.6, 0.8] as const; // seconds
+export const WARN_BY_FOCUS = [0.45, 0.65, 0.90] as const; // seconds
 export const PIP_COST = { food: 30, strength: 45, focus: 45 } as const; // game minutes of work
 
-export const ARENA = { w: 960, h: 540, floorY: 460, platforms: [{ x: 170, y: 340, w: 150, h: 14 }, { x: 640, y: 340, w: 150, h: 14 }] };
+export const ARENA = { w: 960, h: 540, floorY: 430, platforms: [] as { x: number; y: number; w: number; h: number }[] }; // no platform art: floor only
 export const HZ = 60;
 export const P = {
-  w: 28, h: 48,
+  w: 34, h: 64,
   run: 260, jumpV: -680, gravity: 1800, jumpCut: 0.45, // ~128 px full jump, clears the 120 px platforms
   coyote: 0.1, buffer: 0.12,
   dashDist: 160, dashTime: 0.18, dashCooldown: 0.6, // invincible while dashing
@@ -37,7 +37,7 @@ export const P = {
   waveDamage: 3, reflectDamage: 2, dashCutDamage: 2,
 };
 export const BOSS = {
-  w: 120, h: 200,
+  w: 110, h: 300,
   baseHp: 60, hpPerLie: 10, maxLies: 3,
   truthAt: [0.6, 0.25], notifyBelow: 0.6, replyAllBelow: 0.25,
   truthSeconds: 25, truthDamage: 8, excuseHeal: 4, punishWindow: 1.2,
