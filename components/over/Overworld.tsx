@@ -8,6 +8,7 @@ import { interpolated } from "../../lib/over/move.ts";
 import { trainStepMs } from "../../lib/over/train.ts";
 import type { Follower } from "../../lib/over/train.ts";
 import type { Task } from "../../lib/types.ts";
+import { pct as taskPct } from "../../lib/progress.ts";
 import { drawAtmosphere } from "./atmosphere.ts";
 import { drawFollower, drawFollowerLabel } from "./train.ts";
 import {
@@ -29,7 +30,6 @@ import {
   facingTile,
   isNearTile,
   nearestOpenDeadlineDoor,
-  taskProgressPct,
 } from "./sprites.ts";
 import styles from "./Overworld.module.css";
 
@@ -167,7 +167,7 @@ function drawFrame(
   // Facing station prompt: "E: <label> 40%"
   if (facedStation) {
     const task = findStationTask(tasks, facedStation);
-    const pct = task ? taskProgressPct(task) : 0;
+    const pct = task ? taskPct(task) : 0;
     const text = `E: ${facedStation.label} ${pct}%`;
     const s = toScreen(
       facedStation.at.x * TILE_SIZE + TILE_SIZE / 2,
@@ -181,7 +181,7 @@ function drawFrame(
     const workingTask = tasks.find((t) => t.id === workingTaskId);
     if (workingTask) {
       const p = toScreen(pos.x * TILE_SIZE + TILE_SIZE / 2, pos.y * TILE_SIZE);
-      drawProgressBar(ctx, p.x, p.y - 12, taskProgressPct(workingTask));
+      drawProgressBar(ctx, p.x, p.y - 12, taskPct(workingTask));
     }
   }
 

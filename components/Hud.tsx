@@ -1,6 +1,7 @@
 "use client";
 
 import { PEOPLE, PLACES } from "../lib/content.ts";
+import { pct } from "../lib/progress.ts";
 import type { GameState, PersonId, Task } from "../lib/types.ts";
 import Avatar from "./Avatar.tsx";
 import styles from "./Hud.module.css";
@@ -60,10 +61,10 @@ export default function Hud({ game, offline }: { game: GameState; offline: boole
             </div>
             <div className={styles.line}>
               <small>{PEOPLE[t.owner].name}, {PLACES[t.place].name}</small>
-              <small>{Math.floor((t.progress / t.workMinutes) * 100)}%</small>
+              <small>{pct(t)}%</small>
             </div>
             <div className={styles.meter}>
-              <i style={{ width: `${Math.min(100, (t.progress / t.workMinutes) * 100)}%` }} />
+              <i style={{ width: `${pct(t)}%` }} />
             </div>
           </div>
         ))}

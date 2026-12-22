@@ -144,7 +144,7 @@ export function templateBanter(receipts: Receipt[]): string[] {
  * ends at the first unusable line instead of shifting later lines into the wrong mouth.
  * Returns null when fewer than 2 usable lines are left.
  */
-export function cleanBanter(raw: unknown): string[] | null {
+export function cleanBanter(raw: unknown, receipts?: Receipt[]): string[] | null {
   let items: unknown = raw;
   if (typeof raw === "string") {
     const body = raw.replace(/```[a-z]*/gi, "").trim();
@@ -158,6 +158,15 @@ export function cleanBanter(raw: unknown): string[] | null {
   if (items && typeof items === "object" && !Array.isArray(items)) items = (items as { lines?: unknown }).lines;
   if (!Array.isArray(items)) return null;
 
+  const allowedNums = receipts
+    ? new Set(
+        receipts.flatMap((r) => [
+          ...(r.fact.match(/\d+/g) ?? []),
+          ...(r.quote.match(/\d+/g) ?? []),
+        ]),
+      )
+    : null;
+
   const out: string[] = [];
   for (const item of items) {
     if (typeof item !== "string") break;
@@ -170,6 +179,10 @@ export function cleanBanter(raw: unknown): string[] | null {
       .trim();
     // Verdicts and scores belong to the code, links belong nowhere.
     if (!line || line.length > 90 || wordCount(line) > 14 || BANNED_LINE.test(line)) break;
+    if (allowedNums) {
+      const nums = line.match(/\d+/g) ?? [];
+      if (nums.some((n) => !allowedNums.has(n))) break;
+    }
     out.push(line);
     if (out.length === 3) break;
   }
@@ -501,7 +514,7 @@ export function buildLeak(receipts: Receipt[], lies: Lie[], banter?: string[], n
     }
   });
 
-  const extra = cleanBanter(banter) ?? banterFor(receipts, n);
+  const extra = cleanBanter(banter, receipts) ?? banterFor(receipts, n);
   extra.forEach((text, i) => push({ who: BANTER_ORDER[i], text }, i < 2 ? 4 : 3));
 
   while (tagged.length > 10) {

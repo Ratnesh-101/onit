@@ -439,7 +439,7 @@ test("progress 'almost': <0.40 is BUSTED, 0.40-0.69 is CLOSE_CALL with excuse ef
     assert.equal(r.receipts[0].verdict, verdict, `verdict ${frac}`);
     assert.equal(r.receipts[0].trustChange, trustChange, `trustChange ${frac}`);
     assert.equal(r.receipts[0].claim, "Said it was almost done");
-    assert.equal(r.receipts[0].fact, `The project report was at ${Math.round(frac * 100)}%`);
+    assert.equal(r.receipts[0].fact, `Project report was at ${Math.floor(frac * 100)}% when you said this (9:00 AM)`);
     assert.equal(r.receipts[0].quote, "almost done");
   }
 
@@ -447,9 +447,9 @@ test("progress 'almost': <0.40 is BUSTED, 0.40-0.69 is CLOSE_CALL with excuse ef
     const s = send(withProgress(newGame("normal", 1), "report", frac), "report",
       excuse("other", [progress("almost", "almost done")]), "almost done");
     assert.equal(s.lies.length, 0, `no lie at ${frac}`);
-    assert.equal(task(s, "report").deadline, 720 + 60, `honest deadline at ${frac}`);
-    assert.equal(s.trust.iyer, 50, `honest trust at ${frac}`);
-    assert.equal(s.honestUsed, 1, `honestUsed at ${frac}`);
+    assert.equal(task(s, "report").deadline, 720, `no extension at ${frac}`);
+    assert.equal(s.trust.iyer, 60, `no trust penalty at ${frac}`);
+    assert.equal(s.honestUsed, 0, `no honestUsed at ${frac}`);
   }
 });
 
@@ -464,7 +464,7 @@ test("progress 'started': 0 is BUSTED, >0 is honest", () => {
   assert.equal(r0.receipts[0].verdict, "BUSTED");
   assert.equal(r0.receipts[0].trustChange, -30);
   assert.equal(r0.receipts[0].claim, "Said they were on it");
-  assert.equal(r0.receipts[0].fact, "The project report was at 0%");
+  assert.equal(r0.receipts[0].fact, "Project report was at 0% when you said this (9:00 AM)");
   assert.equal(r0.receipts[0].quote, "on it");
 
   const s1 = send(withProgress(newGame("normal", 1), "report", 1 / 30), "report",

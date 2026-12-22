@@ -10,12 +10,21 @@ export type Tag = "honest" | "excuse" | "decline" | "vague";
 export type ExcuseType = "wifi" | "health" | "family" | "transport" | "other_work" | "tech" | "other";
 export type Mode = "normal" | "daily" | "nolies";
 
+export type ClaimSnapshot = {
+  taskId: TaskId;
+  taskName: string;
+  pct: number;
+  progress: number; // 0..1
+  place: Where;
+  minute: number;
+};
+
 export type Claim =
   | { type: "place"; value: Where; quote: string }
-  | { type: "task_done"; value: TaskId; quote: string }
+  | { type: "task_done"; value: TaskId; quote: string; snapshot?: ClaimSnapshot }
   | { type: "reason"; value: ExcuseType; quote: string }
   // "almost" = almost done / just formatting / nearly there. "started" = on it / working on it / started.
-  | { type: "progress"; value: "almost" | "started"; quote: string };
+  | { type: "progress"; value: "almost" | "started"; quote: string; snapshot?: ClaimSnapshot };
 
 // What POST /api/reply returns. quote is always an exact substring of the player's text.
 export type ReplyResult = {

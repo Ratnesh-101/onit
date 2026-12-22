@@ -1,6 +1,7 @@
 import { END_MINUTE, MINUTES_PER_SECOND, PEOPLE, PLACES, START_MINUTE, START_TRUST, doneAsk, makeScript, makeTasks } from "./content.ts";
+import { formatTime, pct } from "./progress.ts";
 import type {
-  Claim, ExcuseType, GameState, Lie, Mode, PersonId, Receipt, ReplyResult, Task, TaskId, TextPrompt, Verdict, Where,
+  Claim, ClaimSnapshot, ExcuseType, GameState, Lie, Mode, PersonId, Receipt, ReplyResult, Task, TaskId, TextPrompt, Verdict, Where,
 } from "./types.ts";
 
 const EPS = 1e-6;
@@ -147,20 +148,61 @@ export function tick(
 
 type Truth = { actualPlace: Where; doneTaskIds: string[]; taskProgress?: number };
 
+const TASK_PATTERNS: [TaskId, RegExp][] = [
+  ["report", /\breport\b/i],
+  ["poster", /\bposter\b/i],
+  ["playlist", /\bplaylist\b/i],
+  ["lab", /\blab(?:\s+record)?\b/i],
+  ["deck", /\bdeck\b/i],
+];
+
+function namedTasks(s: string): TaskId[] {
+  return TASK_PATTERNS.filter(([, re]) => re.test(s)).map(([id]) => id);
+}
+
+function resolveProgressTask(text: string, quote: string, askedTaskId: TaskId): TaskId | null {
+  const clauses = text.split(/[,;.!?\n]+|\s+(?:but|so)\s+/gi).map((c) => c.trim()).filter(Boolean);
+  const qLower = quote.toLowerCase();
+  const clause = qLower ? clauses.find((c) => c.toLowerCase().includes(qLower)) : undefined;
+  if (clause) {
+    const inClause = namedTasks(clause);
+    if (inClause.length === 1) return inClause[0];
+    if (inClause.length >= 2) return null;
+  }
+  const inText = namedTasks(text);
+  if (inText.length === 1) return inText[0];
+  if (inText.length >= 2) return null;
+  return askedTaskId;
+}
+
+function makeSnapshot(task: Task, place: Where, minute: number): ClaimSnapshot {
+  const done = task.status === "done";
+  return {
+    taskId: task.id,
+    taskName: task.title,
+    pct: done ? 100 : pct(task),
+    progress: done ? 1 : task.workMinutes > 0 ? clean(task.progress / task.workMinutes) : 0,
+    place,
+    minute,
+  };
+}
+
 function isFalse(claim: Claim, lie: Truth): boolean {
   if (claim.type === "place") return claim.value !== lie.actualPlace;
-  if (claim.type === "task_done") return !lie.doneTaskIds.includes(claim.value);
+  if (claim.type === "task_done") {
+    return claim.snapshot ? claim.snapshot.pct < 100 : !lie.doneTaskIds.includes(claim.value);
+  }
   if (claim.type === "progress") {
-    const p = lie.taskProgress ?? 0;
-    return claim.value === "almost" ? p < 0.40 - EPS : p <= EPS;
+    const pPct = claim.snapshot ? claim.snapshot.pct : Math.round((lie.taskProgress ?? 0) * 100);
+    return claim.value === "almost" ? pPct < 40 : pPct <= 0;
   }
   return false;
 }
 
 function isCloseCall(claim: Claim, lie: Truth): boolean {
   if (claim.type !== "progress" || claim.value !== "almost") return false;
-  const p = lie.taskProgress ?? 0;
-  return p >= 0.40 - EPS && p < 0.70 - EPS;
+  const pPct = claim.snapshot ? claim.snapshot.pct : Math.round((lie.taskProgress ?? 0) * 100);
+  return pPct >= 40 && pPct < 70;
 }
 
 export function answer(s: GameState, text: string, result: ReplyResult): GameState {
@@ -172,9 +214,28 @@ export function answer(s: GameState, text: string, result: ReplyResult): GameSta
   }
   // A second follow up counts as vague, and unclear text is never held against the player.
   const unclear = result.followup;
-  const claims = unclear ? [] : result.claims;
+  const rawClaims = unclear ? [] : result.claims;
+  const claims: Claim[] = [];
+  for (const c of rawClaims) {
+    if (c.type === "progress") {
+      const tid = resolveProgressTask(text, c.quote, prompt.taskId);
+      if (tid === null) continue;
+      const t = s.tasks.find((x) => x.id === tid);
+      if (!t) continue;
+      claims.push({ ...c, snapshot: c.snapshot ?? makeSnapshot(t, s.place, s.minute) });
+    } else if (c.type === "task_done") {
+      const t = s.tasks.find((x) => x.id === c.value) ?? s.tasks.find((x) => x.id === prompt.taskId);
+      claims.push(t ? { ...c, snapshot: c.snapshot ?? makeSnapshot(t, s.place, s.minute) } : c);
+    } else {
+      claims.push(c);
+    }
+  }
+
   const task = s.tasks.find((t) => t.id === prompt.taskId);
-  const taskProgress = task && task.workMinutes > 0 ? clean(task.progress / task.workMinutes) : 0;
+  const snapProgress = claims.find((c): c is Extract<Claim, { snapshot?: ClaimSnapshot }> =>
+    (c.type === "progress" || c.type === "task_done") && Boolean(c.snapshot)
+  )?.snapshot?.progress;
+  const taskProgress = snapProgress ?? (task && task.workMinutes > 0 ? clean(task.progress / task.workMinutes) : 0);
   // The truth is frozen at the moment of sending.
   const truth = {
     actualPlace: s.place,
@@ -183,6 +244,13 @@ export function answer(s: GameState, text: string, result: ReplyResult): GameSta
   };
   const hasFalse = claims.some((c) => isFalse(c, truth));
   const hasCloseCall = claims.some((c) => isCloseCall(c, truth));
+  const hasReason = claims.some((c) => c.type === "reason") || (result.excuse_type != null && result.excuse_type !== "other");
+  const hasTrueAlmost = claims.some(
+    (c) => c.type === "progress" && c.value === "almost" && !isFalse(c, truth) && !isCloseCall(c, truth),
+  );
+  if (hasTrueAlmost && !hasReason && !hasFalse && !hasCloseCall) {
+    return { ...s, activeText: null, followupUsed: false };
+  }
   // Only true, checkable statements and no reason given: not an excuse, so no lie.
   const allTrue = result.tag === "excuse" && (result.excuse_type ?? "other") === "other" && claims.length > 0
     && claims.every((c) => c.type !== "reason" && !isFalse(c, truth) && !isCloseCall(c, truth));
@@ -270,8 +338,21 @@ function judge(lie: Lie, all: Lie[], tasks: Task[]): Receipt {
   const title = (id: string) => (tasks.find((t) => t.id === id)?.title ?? id).toLowerCase();
   const progressClaim = (value: "almost" | "started") =>
     value === "almost" ? "Said it was almost done" : "Said they were on it";
-  const progressFact = (id: string, p?: number) =>
-    `The ${title(id)} was at ${Math.round((p ?? 0) * 100)}%`;
+  const progressFact = (
+    snap: ClaimSnapshot | undefined,
+    fallbackId: string,
+    fallbackPct: number,
+    fallbackMinute: number,
+  ) => {
+    const id = snap?.taskId ?? fallbackId;
+    const t = tasks.find((x) => x.id === id);
+    const name = snap?.taskName ?? t?.title ?? id;
+    const atPct = snap?.pct ?? fallbackPct;
+    const atTime = formatTime(snap?.minute ?? fallbackMinute);
+    const nowPct = t ? (t.status === "done" ? 100 : pct(t)) : atPct;
+    const diff = Math.abs(nowPct - atPct);
+    return `${name} was at ${atPct}% when you said this (${atTime})${diff >= 10 ? `, now ${nowPct}%` : ""}`;
+  };
 
   const caught = lie.claims.find((c) => isFalse(c, lie));
   if (caught?.type === "place") {
@@ -279,12 +360,14 @@ function judge(lie: Lie, all: Lie[], tasks: Task[]): Receipt {
       `Was ${whereWords(lie.actualPlace)}`, caught.quote);
   }
   if (caught?.type === "task_done") {
-    return receipt("BUSTED", -30, `Said the ${title(caught.value)} was done`,
-      `The ${title(caught.value)} was not done`, caught.quote);
+    return receipt("BUSTED", -30, `Said the ${title(caught.snapshot?.taskId ?? caught.value)} was done`,
+      progressFact(caught.snapshot, caught.value, lie.doneTaskIds.includes(caught.value) ? 100 : 0, lie.at),
+      caught.quote);
   }
   if (caught?.type === "progress") {
     return receipt("BUSTED", -30, progressClaim(caught.value),
-      progressFact(lie.taskId, lie.taskProgress), caught.quote);
+      progressFact(caught.snapshot, lie.taskId, Math.round((lie.taskProgress ?? 0) * 100), lie.at),
+      caught.quote);
   }
 
   const quote = (lie.claims.find((c) => c.type === "reason") ?? lie.claims[0])?.quote;
@@ -311,7 +394,8 @@ function judge(lie: Lie, all: Lie[], tasks: Task[]): Receipt {
   const close = lie.claims.find((c) => isCloseCall(c, lie));
   if (close?.type === "progress") {
     return receipt("CLOSE_CALL", 0, progressClaim(close.value),
-      progressFact(lie.taskId, lie.taskProgress), close.quote);
+      progressFact(close.snapshot, lie.taskId, Math.round((lie.taskProgress ?? 0) * 100), lie.at),
+      close.quote);
   }
   return receipt("CLOSE_CALL", 0, said, "Nobody can prove otherwise", quote);
 }
