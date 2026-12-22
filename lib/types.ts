@@ -9,7 +9,7 @@ export type NpcId = "rohan" | "meera" | "chotu";
 export type PlaceId = "classroom" | "hostel" | "cafe";
 export type Where = PlaceId | "outside";
 export type TaskId = string;
-export type Tag = "honest" | "excuse" | "decline" | "vague";
+export type Tag = "honest" | "excuse" | "decline" | "vague" | "unclear";
 export type ExcuseType = "wifi" | "health" | "family" | "transport" | "other_work" | "tech" | "other";
 export type Mode = "normal" | "daily" | "nolies";
 
@@ -103,6 +103,12 @@ export type DoneNotice = {
   minute: number;
 };
 
+export type ReplyFeedback = {
+  text: string;
+  kind: "honest" | "lie" | "ignored" | "decline" | "vague" | "kept";
+  at: number;
+};
+
 export type GameState = {
   mode: Mode;
   seed: number;
@@ -130,6 +136,9 @@ export type GameState = {
   chaiTaskId?: TaskId | null;
   pips?: Stats; // day stats, 0..2 each: food at the cafe, strength at the gym, focus with Meera
   statWork?: Record<keyof Stats, number>; // game minutes spent toward the next pip of each stat
+  honestTasks?: TaskId[]; // tasks answered honestly
+  keptWordTasks?: TaskId[]; // tasks that already paid the +10 completion bonus
+  lastFeedback?: ReplyFeedback | null;
 };
 
 // lib/rules.ts exports (pure functions, no I/O, never mutate the input):

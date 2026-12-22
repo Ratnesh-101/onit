@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useRef } from "react";
+import { useConfirm } from "../lib/confirm.ts";
+import { FLAGS } from "../lib/flags.ts";
 import styles from "./BustedFlash.module.css";
 
 type BustedFlashProps = {
@@ -32,7 +34,7 @@ export default function BustedFlash({ quote, onDone }: BustedFlashProps) {
     };
 
     window.addEventListener("pointerdown", handlePointerDown);
-    window.addEventListener("keydown", handleKeyDown);
+    if (!FLAGS.confirmEverywhere) window.addEventListener("keydown", handleKeyDown);
 
     const timer = window.setTimeout(finish, TOTAL_DURATION_MS);
 
@@ -42,6 +44,12 @@ export default function BustedFlash({ quote, onDone }: BustedFlashProps) {
       window.removeEventListener("keydown", handleKeyDown);
     };
   }, []);
+
+  useConfirm(() => {
+    if (firedRef.current) return;
+    firedRef.current = true;
+    onDoneRef.current();
+  }, { enabled: FLAGS.confirmEverywhere });
 
   return (
     <div

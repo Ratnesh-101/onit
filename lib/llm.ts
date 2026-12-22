@@ -48,8 +48,27 @@ const PROVIDERS: Provider[] = [
   },
 ];
 
+// One line per AI call. Never add player text, model text, headers, URLs or keys to it.
+export function logAi(route: string, provider: string, ms: number, outcome: string): void {
+  console.log(`[ai] route=${route} provider=${provider} ms=${ms} outcome=${outcome}`);
+}
+
+// A short fixed word for why a call failed; error messages are never logged.
+function reason(err: unknown, signal: AbortSignal): string {
+  if (signal.aborted) return "timeout";
+  if (err instanceof HttpError) {
+    if (err.status === 429) return err.daily ? "rate_limit_daily" : "rate_limit";
+    return err.status === 422 ? "bad_json" : `http_${err.status}`;
+  }
+  if (err instanceof BadAnswer) return err.message;
+  return err instanceof SyntaxError ? "bad_json" : "network";
+}
+
+class BadAnswer extends Error {}
+
 const listCache = new Map<string, string[]>();
 const blockedUntil = new Map<string, number>(); // models that refused a request, so another is picked
+const slowUntil = new Map<string, number>(); // providers that used up a full budget: tried last, never skipped
 
 export function pickModel(ids: string[], prefer: RegExp[], skip: (id: string) => boolean = () => false): string | null {
   const usable = ids.filter((id) => !NOT_CHAT.test(id) && !skip(id));
@@ -84,6 +103,12 @@ function cooldown(err: unknown, signal: AbortSignal): number {
 const refused = (err: unknown): err is HttpError =>
   err instanceof HttpError && [400, 403, 404, 429, 503].includes(err.status);
 
+// Worth one more try when no other provider is left: the answer was unusable or the call broke.
+function transient(err: unknown): boolean {
+  if (err instanceof HttpError) return err.status === 422 || err.status >= 500;
+  return !(err instanceof BadAnswer && err.message === "no_model");
+}
+
 function headers(p: Provider, key: string): Record<string, string> {
   const auth: Record<string, string> =
     p.name === "gemini" ? { "x-goog-api-key": key } : { authorization: `Bearer ${key}` };
@@ -115,64 +140,65 @@ async function listModels(p: Provider, key: string, signal: AbortSignal): Promis
   return ids;
 }
 
-async function ask(p: Provider, key: string, system: string, user: string, signal: AbortSignal): Promise<Completion> {
-  const attemptStart = Date.now();
-  let model: string | null = null;
+async function ask(
+  p: Provider,
+  key: string,
+  system: string,
+  user: string,
+  signal: AbortSignal,
+  fullBudget: boolean,
+): Promise<Completion> {
+  const ids = await listModels(p, key, signal);
+  const model = pickModel(ids, p.prefer, (id) => (blockedUntil.get(`${p.name}:${id}`) ?? 0) > Date.now());
+  if (!model) throw new BadAnswer("no_model");
+  let text: unknown;
   try {
-    const ids = await listModels(p, key, signal);
-    model = pickModel(ids, p.prefer, (id) => (blockedUntil.get(`${p.name}:${id}`) ?? 0) > Date.now());
-    if (!model) throw new Error("no usable model");
-    let text: unknown;
-    try {
-      if (p.name === "gemini") {
-        const body = await getJson(`${p.base}/models/${model}:generateContent`, {
-          method: "POST",
-          headers: headers(p, key),
-          signal,
-          body: JSON.stringify({
-            systemInstruction: { parts: [{ text: system }] },
-            contents: [{ role: "user", parts: [{ text: user }] }],
-            generationConfig: {
-              responseMimeType: "application/json",
-              temperature: 0.4,
-              maxOutputTokens: 2048,
-              // Full flash models think for seconds unless asked not to.
-              ...(/^gemini-3[\d.]*-flash(?!-lite)/i.test(model) ? { thinkingConfig: { thinkingLevel: "minimal" } } : {}),
-            },
-          }),
-        });
-        text = body.candidates?.[0]?.content?.parts?.map((x: any) => (x.thought ? "" : x.text ?? "")).join("");
-      } else {
-        const body = await getJson(`${p.base}/chat/completions`, {
-          method: "POST",
-          headers: headers(p, key),
-          signal,
-          body: JSON.stringify({
-            model,
-            messages: [
-              { role: "system", content: system },
-              { role: "user", content: user },
-            ],
-            response_format: { type: "json_object" },
-            // OpenAI reasoning models reject temperature; effort none keeps them inside the timeout.
-            ...(p.name === "openai" && /^gpt-5/.test(model) ? { reasoning_effort: "none" } : { temperature: 0.4 }),
-            max_completion_tokens: 2048,
-            ...(/gpt-oss/i.test(model) ? { reasoning_effort: "low" } : {}),
-          }),
-        });
-        text = body.choices?.[0]?.message?.content;
-      }
-    } catch (err) {
-      const wait = cooldown(err, signal);
-      if (wait) blockedUntil.set(`${p.name}:${model}`, Date.now() + wait);
-      throw err;
+    if (p.name === "gemini") {
+      const body = await getJson(`${p.base}/models/${model}:generateContent`, {
+        method: "POST",
+        headers: headers(p, key),
+        signal,
+        body: JSON.stringify({
+          systemInstruction: { parts: [{ text: system }] },
+          contents: [{ role: "user", parts: [{ text: user }] }],
+          generationConfig: {
+            responseMimeType: "application/json",
+            temperature: 0.4,
+            maxOutputTokens: 2048,
+            // Full flash models think for seconds unless asked not to.
+            ...(/^gemini-3[\d.]*-flash(?!-lite)/i.test(model) ? { thinkingConfig: { thinkingLevel: "minimal" } } : {}),
+          },
+        }),
+      });
+      text = body.candidates?.[0]?.content?.parts?.map((x: any) => (x.thought ? "" : x.text ?? "")).join("");
+    } else {
+      const body = await getJson(`${p.base}/chat/completions`, {
+        method: "POST",
+        headers: headers(p, key),
+        signal,
+        body: JSON.stringify({
+          model,
+          messages: [
+            { role: "system", content: system },
+            { role: "user", content: user },
+          ],
+          response_format: { type: "json_object" },
+          // OpenAI reasoning models reject temperature; effort none keeps them inside the timeout.
+          ...(p.name === "openai" && /^gpt-5/.test(model) ? { reasoning_effort: "none" } : { temperature: 0.4 }),
+          max_completion_tokens: 2048,
+          ...(/gpt-oss/i.test(model) ? { reasoning_effort: "low" } : {}),
+        }),
+      });
+      text = body.choices?.[0]?.message?.content;
     }
-    if (typeof text !== "string" || !text.includes("{")) throw new Error("no JSON in answer");
-    return { text, provider: p.name, model };
   } catch (err) {
-    console.warn(`[llm] attempt failed: provider=${p.name} model=${model ?? "unknown"} elapsedMs=${Date.now() - attemptStart}`);
+    // A provider that got only the tail of the chain budget was not proven slow.
+    const wait = signal.aborted && !fullBudget ? 0 : cooldown(err, signal);
+    if (wait) blockedUntil.set(`${p.name}:${model}`, Date.now() + wait);
     throw err;
   }
+  if (typeof text !== "string" || !text.includes("{")) throw new BadAnswer("bad_json");
+  return { text, provider: p.name, model };
 }
 
 const DEFAULT_DAILY_CAP = 500;
@@ -217,29 +243,51 @@ export function resetDailyUsage(day: string = utcToday(), count = 0): void {
   daily = { day, count };
 }
 
-export async function complete(system: string, user: string): Promise<Completion | null> {
+// accept: the route's own parser. An answer it refuses moves on to the next provider.
+export async function complete(
+  system: string,
+  user: string,
+  route = "other",
+  accept: (text: string) => boolean = () => true,
+): Promise<Completion | null> {
   const deadline = Date.now() + CHAIN_MS;
   const keyed = PROVIDERS.filter((p) => process.env[p.keyVar]);
-  if (keyed.length === 0) return null;
-  if (!tryConsumeQuota()) return null;
+  if (keyed.length === 0) {
+    logAi(route, "none", 0, "no_key");
+    return null;
+  }
+  if (!tryConsumeQuota()) {
+    logAi(route, "none", 0, "daily_cap");
+    return null;
+  }
+  const slow = (p: Provider) => Number((slowUntil.get(p.name) ?? 0) > Date.now());
+  keyed.sort((a, b) => slow(a) - slow(b)); // stable, so the usual order holds otherwise
   for (const [i, p] of keyed.entries()) {
     const key = process.env[p.keyVar]!;
     const budget = Math.min(PROVIDER_MS, deadline - Date.now());
     if (budget < 300) break;
     const ctl = new AbortController();
     const timer = setTimeout(() => ctl.abort(), budget);
+    const fullBudget = budget >= PROVIDER_MS - 1000;
     // With nothing left to fall back to, a quick refusal may try another model in the same budget.
     const attempts = i === keyed.length - 1 ? 5 : 1;
     try {
       for (let n = 1; ; n++) {
+        const start = Date.now();
         try {
-          return await ask(p, key, system, user, ctl.signal);
+          const out = await ask(p, key, system, user, ctl.signal, fullBudget);
+          if (!accept(out.text)) throw new BadAnswer("bad_answer");
+          logAi(route, p.name, Date.now() - start, "ok");
+          return out;
         } catch (err) {
-          if (n >= attempts || !refused(err)) throw err;
+          logAi(route, p.name, Date.now() - start, reason(err, ctl.signal));
+          const again = refused(err) ? n < attempts : i === keyed.length - 1 && n < 2 && transient(err);
+          if (!again || ctl.signal.aborted) throw err;
         }
       }
     } catch {
-      // move on to the next provider
+      // A hang while listing models counts too: no model gets benched for that.
+      if (ctl.signal.aborted && fullBudget) slowUntil.set(p.name, Date.now() + 120_000);
     } finally {
       clearTimeout(timer);
     }

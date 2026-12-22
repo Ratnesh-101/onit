@@ -3,15 +3,18 @@
 import { useEffect, useRef, useState } from "react";
 import type { PointerEvent as ReactPointerEvent } from "react";
 import styles from "./BossFight.module.css";
-import { createFight, resolveTruth, step } from "../../lib/boss/engine.ts";
+import { createFight, resolveTruth, step, withCheckpoint } from "../../lib/boss/engine.ts";
 import { sfx } from "../../lib/boss/audio.ts";
 import { MAX_ANSWER, judgeOffline } from "../../lib/boss/judge.ts";
 import { autoInput } from "../../lib/boss/auto.ts";
 import { statusLine } from "../../lib/boss/status.ts";
 import { draw, noteEvents, resetFightFx, setFinale } from "../../lib/boss/render.ts";
-import { bossArtProgress, preloadBossArt } from "../../lib/boss/art.ts";
+import { bossArtComplete, bossArtProgress, bossArtVisible, pauseArt, preloadBossArt, resumeArt } from "../../lib/boss/art.ts";
+import { BOSS_GUARD_MS, isConfirmKey, useConfirm } from "../../lib/confirm.ts";
+import { FLAGS } from "../../lib/flags.ts";
+import { BOSS_FLAGS } from "../../lib/boss/flags.ts";
 import { startLoop, stopLoop } from "../../lib/boss/intro/loop.ts";
-import { BOSS, HZ, WEAPONS } from "../../lib/boss/contract.ts";
+import { BOSS, CHECKPOINT_TEXT, HZ, WEAPONS } from "../../lib/boss/contract.ts";
 import type { Fight, FightSetup, Input, LieCase } from "../../lib/boss/contract.ts";
 
 type Result = { won: boolean; hearts: number; seconds: number };
@@ -28,6 +31,9 @@ const STATUS_MS = 1000;
 const JUDGE_TIMEOUT_MS = 9500; // longer than the server's 8.5 s provider chain
 const RETRY_MS = 2000;
 const PRESS_GUARD_MS = 300; // a key or tap meant for the screen before must not press a new button
+const ART_HOLD_MS = 12000; // the fight starts by now, whatever is still downloading
+const ART_RETRY_MS = 3000; // before the fight starts
+const ART_HEAL_MS = [3000, 6000, 12000, 30000]; // during it
 const STEP = 1 / HZ;
 const DUCK_HINT_LIFT = 105;
 
@@ -60,6 +66,7 @@ function mmss(seconds: number): string {
 async function askJudge(answer: string, lie: LieCase | null): Promise<Verdict> {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), JUDGE_TIMEOUT_MS);
+  pauseArt(); // the answer goes before background art
   try {
     const res = await fetch("/api/truth", {
       method: "POST",
@@ -74,6 +81,7 @@ async function askJudge(answer: string, lie: LieCase | null): Promise<Verdict> {
     const off = judgeOffline(answer, lie);
     return { ok: off.ok !== false, quote: lie?.quote ?? "", reason: off.reason ?? "", offline: true };
   } finally {
+    resumeArt();
     clearTimeout(timer);
   }
 }
@@ -94,6 +102,8 @@ export default function BossFight({ setup, onDone, tour }: Props) {
   const mainBtn = useRef<HTMLButtonElement | null>(null);
   const armedAt = useRef(Infinity); // when the tour's current main button became pressable
   const pressMainRef = useRef(() => {});
+  const confirmOpen = useRef(false); // an overlay button owns Space/Enter/E
+  const copyBtn = useRef<HTMLButtonElement | null>(null);
   const statusShown = useRef("");
   const statusAt = useRef(-STATUS_MS);
 
@@ -135,10 +145,44 @@ export default function BossFight({ setup, onDone, tour }: Props) {
   const [copied, setCopied] = useState(false);
   const [card, setCard] = useState<{ hearts: number; seconds: number } | null>(null);
   const [status, setStatus] = useState("");
-  const [loading, setLoading] = useState(() => !bossArtProgress().ready);
+  const [loading, setLoading] = useState(() => !bossArtProgress(setup.weapon).ready);
   const [loadPct, setLoadPct] = useState(0);
+  const [portrait, setPortrait] = useState(false);
+  const [rotateDismissed, setRotateDismissed] = useState(false);
+  // the fight waits while the "turn your phone" prompt is up
+  const rotatePrompt = useRef(false);
+  rotatePrompt.current = BOSS_FLAGS.phoneLayout && portrait && !rotateDismissed;
+  const [compact, setCompact] = useState(false);
+  const compactRef = useRef(false);
+  const [domHud, setDomHud] = useState(() => ({
+    hearts: fightRef.current?.player.hearts ?? 3,
+    maxHearts: fightRef.current?.player.maxHearts ?? 3,
+    chai: fightRef.current?.player.chai ?? 0,
+    bossHp: fightRef.current?.boss.hp ?? 120,
+    bossMax: fightRef.current?.boss.maxHp ?? 120,
+  }));
   const isTour = !!tour;
   const mainReady = isTour && ((overlay === "truth" && verdict !== null) || (overlay === "win" && winStage === "ready"));
+
+  useEffect(() => {
+    if (!BOSS_FLAGS.phoneLayout) return;
+    const syncViewport = () => {
+      const w = window.innerWidth;
+      const h = window.innerHeight;
+      const isPhone = w <= 920 || window.matchMedia("(pointer: coarse)").matches;
+      setPortrait(isPhone && h > w);
+      const isCompact = w < 1024 || h < 600;
+      compactRef.current = isCompact;
+      setCompact(isCompact);
+    };
+    syncViewport();
+    window.addEventListener("resize", syncViewport);
+    window.addEventListener("orientationchange", syncViewport);
+    return () => {
+      window.removeEventListener("resize", syncViewport);
+      window.removeEventListener("orientationchange", syncViewport);
+    };
+  }, []);
 
   // Tour: each new main button takes focus and starts its own short guard.
   useEffect(() => {
@@ -182,7 +226,9 @@ export default function BossFight({ setup, onDone, tour }: Props) {
       } else if (f.mode === "dead") {
         deaths.current += 1;
         const next = bonusFor(deaths.current);
-        setDeathNote(next > bonus.current ? "Rohan slides in a chai. +1 heart." : "");
+        const cpNote = BOSS_FLAGS.checkpoints && f.boss.truthDone > 0 ? CHECKPOINT_TEXT : "";
+        const chaiNote = next > bonus.current ? "Rohan slides in a chai. +1 heart." : "";
+        setDeathNote([cpNote, chaiNote].filter(Boolean).join(" "));
         bonus.current = next;
         retryAt.current = now + RETRY_MS;
         setRetryLeft(2);
@@ -197,9 +243,12 @@ export default function BossFight({ setup, onDone, tour }: Props) {
       const target = e.target as HTMLElement | null;
       // keyup still goes through, so a key released while typing is not left held
       if (down && target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA")) return;
+      // the confirm hook handles these; they must not also jump or drink when the fight resumes
+      if (down && confirmOpen.current && isConfirmKey(e)) return;
       // tour: Space and Enter press the main button, focused or not; keyup is stopped too, so it cannot click twice
       const mode = fightRef.current?.mode;
       if (
+        !FLAGS.confirmEverywhere &&
         tourRef.current &&
         (e.code === "Space" || e.key === "Enter") &&
         ((mode === "truth" && verdictRef.current) || (mode === "won" && !cardRef.current))
@@ -210,7 +259,7 @@ export default function BossFight({ setup, onDone, tour }: Props) {
         return;
       }
       // a focused button (truth "say it") keeps Space, so the keyboard can press it
-      if (e.code === "Space" && target?.tagName === "BUTTON" && tourRef.current && fightRef.current?.mode === "truth") {
+      if (e.code === "Space" && target?.tagName === "BUTTON" && (tourRef.current || FLAGS.confirmEverywhere) && fightRef.current?.mode === "truth") {
         keys.current.jumpHeld = false;
         return;
       }
@@ -313,7 +362,7 @@ export default function BossFight({ setup, onDone, tour }: Props) {
         onMode(f, now);
       }
 
-      if (f.mode === "truth") {
+      if (f.mode === "truth" && !verdictRef.current) {
         truthMs.current -= STEP * 1000;
         const left = Math.max(0, Math.ceil(truthMs.current / 1000));
         if (left !== truthLeftShown.current) {
@@ -338,10 +387,30 @@ export default function BossFight({ setup, onDone, tour }: Props) {
         }
       }
 
+      if (compactRef.current) {
+        setDomHud((prev) =>
+          prev.hearts === f.player.hearts &&
+          prev.maxHearts === f.player.maxHearts &&
+          prev.chai === f.player.chai &&
+          prev.bossHp === f.boss.hp &&
+          prev.bossMax === f.boss.maxHp
+            ? prev
+            : {
+                hearts: f.player.hearts,
+                maxHearts: f.player.maxHearts,
+                chai: f.player.chai,
+                bossHp: f.boss.hp,
+                bossMax: f.boss.maxHp,
+              },
+        );
+      }
+
       if (f.mode === "dead" && now >= retryAt.current) {
         const b = bonusFor(deaths.current);
         resetFightFx();
-        fightRef.current = createFight({ ...setupRef.current, chaiBonus: b });
+        const nextSetup = withCheckpoint(setupRef.current, f.boss);
+        setupRef.current = nextSetup;
+        fightRef.current = createFight({ ...nextSetup, chaiBonus: b });
         bonus.current = b;
         lastMode.current = null;
         startLoop();
@@ -354,24 +423,42 @@ export default function BossFight({ setup, onDone, tour }: Props) {
     artReady.current = false;
     let gone = false;
     const begin = () => {
-      if (gone) return;
+      if (gone || artReady.current) return;
       edges.current = { jump: false, slash: false, dash: false, chai: false };
       artReady.current = true;
       setLoading(false);
     };
-    // one retry if the manifest fails, then fight with whatever can be drawn
-    void preloadBossArt().catch(() => preloadBossArt()).catch((e) => console.warn("boss art unavailable", e)).then(begin);
+    const preload = () => preloadBossArt(setupRef.current.weapon);
+    if (FLAGS.priorityArt) {
+      // Starts when the art is in, or at 12 s with plain shapes. Missing art is asked for again until it arrives.
+      later(ART_HOLD_MS, begin);
+      resumeArt(); // a pause left over from the screen before must not hold the fight
+      let heals = 0;
+      const load = () => {
+        void preload().catch((e) => console.warn("boss art unavailable", e)).then(() => {
+          if (gone) return;
+          if (bossArtVisible()) begin();
+          if (bossArtComplete()) return;
+          later(artReady.current ? ART_HEAL_MS[Math.min(heals++, ART_HEAL_MS.length - 1)] : ART_RETRY_MS, load);
+        });
+      };
+      load();
+    } else {
+      // one retry if the manifest fails, then fight with whatever can be drawn
+      void preload().catch(preload).catch((e) => console.warn("boss art unavailable", e)).then(begin);
+    }
     const canvas = canvasRef.current;
     let raf = 0;
     let last = -1;
     let acc = 0;
+    let drawFailed = false;
     const loop = (ms: number) => {
+      raf = requestAnimationFrame(loop); // first, so an error below cannot end the loop
       // The world waits for the art: nothing may hurt a player who cannot see it yet.
-      if (!artReady.current) {
-        const p = bossArtProgress();
+      if (!artReady.current || rotatePrompt.current) {
+        const p = bossArtProgress(setupRef.current.weapon);
         setLoadPct(p.total ? Math.floor((p.loaded / p.total) * 100) : 0);
         last = -1;
-        raf = requestAnimationFrame(loop);
         return;
       }
       if (last < 0) last = ms;
@@ -387,8 +474,16 @@ export default function BossFight({ setup, onDone, tour }: Props) {
       if (n === 6) acc = 0;
       const f = fightRef.current;
       const ctx = canvas?.getContext("2d");
-      if (ctx && f && artReady.current) draw(ctx, f, ms / 1000);
-      raf = requestAnimationFrame(loop);
+      if (ctx && f && artReady.current) {
+        try {
+          draw(ctx, f, ms / 1000, { compact: compactRef.current });
+        } catch (e) {
+          // one bad frame must not stop the loop: undo half-finished canvas state and go on
+          for (let i = 0; i < 8; i++) ctx.restore();
+          if (!drawFailed) console.warn("boss frame", e);
+          drawFailed = true;
+        }
+      }
     };
     raf = requestAnimationFrame(loop);
 
@@ -493,6 +588,11 @@ export default function BossFight({ setup, onDone, tour }: Props) {
     });
   }
 
+  function finish() {
+    const c = cardRef.current;
+    if (c) onDoneRef.current({ won: true, hearts: c.hearts, seconds: c.seconds });
+  }
+
   // Tour only: Space, Enter and tap all come through here.
   function pressMain() {
     if (performance.now() - armedAt.current < PRESS_GUARD_MS || armedAt.current === Infinity) return;
@@ -507,6 +607,29 @@ export default function BossFight({ setup, onDone, tour }: Props) {
     const text = `THE YES-MAN: ${WEAPONS[setup.weapon].name}, ${f.player.hearts} hearts, ${mmss(f.time)}, ${setup.lies.length} lies`;
     void navigator.clipboard?.writeText(text).then(() => setCopied(true), () => setCopied(false));
   }
+
+  // ---- Space / Enter on the overlay buttons ----
+  const confirmTarget = !FLAGS.confirmEverywhere
+    ? null
+    : overlay === "truth" && verdict
+      ? "truth"
+      : overlay === "win" && winStage === "ready"
+        ? "win"
+        : overlay === "card"
+          ? "card"
+          : null;
+  confirmOpen.current = confirmTarget !== null;
+  useConfirm(
+    () => {
+      if (confirmTarget === "card") {
+        if (document.activeElement === copyBtn.current) copyResult(); // tabbed to "copy"
+        else finish();
+      } else if (tour) pressMain();
+      else if (confirmTarget === "truth") continueTruth();
+      else pressHonestly();
+    },
+    { enabled: confirmTarget !== null, guardMs: BOSS_GUARD_MS, screenKey: confirmTarget ?? "" },
+  );
 
   // ---- touch ----
   const holdBtn = (k: "left" | "right" | "down" | "jumpHeld", on: boolean) => {
@@ -571,6 +694,28 @@ export default function BossFight({ setup, onDone, tour }: Props) {
         {overlay === "none" && !loading && (
           <div className={styles.controlsHint} aria-hidden="true">
             {tour ? "Slash the Yes-Man (J or slash button) · " : ""}A/D or ←/→ move · S/↓ duck · W/↑/Space jump · J/X slash · K/Shift dash · E chai
+          </div>
+        )}
+
+        {BOSS_FLAGS.phoneLayout && compact && !loading && (
+          <div className={styles.phoneHud} data-testid="phone-hud">
+            <span>♥ {domHud.hearts}/{domHud.maxHearts} · chai {domHud.chai}</span>
+            <span>THE YES-MAN {Math.ceil(domHud.bossHp)}/{domHud.bossMax}</span>
+          </div>
+        )}
+
+        {BOSS_FLAGS.phoneLayout && portrait && !rotateDismissed && (
+          <div className={styles.rotateOverlay} data-testid="rotate-overlay">
+            <div className={styles.panel}>
+              <p className={styles.rotateText}>Turn your phone sideways for the fight</p>
+              <button
+                type="button"
+                className={styles.rotateAnyway}
+                onClick={() => setRotateDismissed(true)}
+              >
+                play anyway
+              </button>
+            </div>
           </div>
         )}
 
@@ -697,13 +842,10 @@ export default function BossFight({ setup, onDone, tour }: Props) {
                 <span>{setup.lies.length}</span>
               </div>
               <div className={styles.btnRow}>
-                <button className={styles.btn} onClick={copyResult}>
+                <button className={styles.btn} ref={copyBtn} onClick={copyResult}>
                   {copied ? "copied" : "copy"}
                 </button>
-                <button
-                  className={styles.btn}
-                  onClick={() => onDoneRef.current({ won: true, hearts: finalCard.hearts, seconds: finalCard.seconds })}
-                >
+                <button className={styles.btn} onClick={finish}>
                   continue
                 </button>
               </div>
@@ -717,36 +859,40 @@ export default function BossFight({ setup, onDone, tour }: Props) {
       </p>
 
       <div className={styles.touch}>
-        <button className={styles.key} {...btnProps(() => holdBtn("left", true), () => holdBtn("left", false))}>
-          ←
-        </button>
-        <button className={styles.key} {...btnProps(() => holdBtn("right", true), () => holdBtn("right", false))}>
-          →
-        </button>
-        <button className={styles.key} {...btnProps(() => holdBtn("down", true), () => holdBtn("down", false))}>
-          ↓ duck
-        </button>
-        <button
-          className={styles.key}
-          {...btnProps(
-            () => {
-              tapBtn("jump");
-              holdBtn("jumpHeld", true);
-            },
-            () => holdBtn("jumpHeld", false),
-          )}
-        >
-          jump
-        </button>
-        <button className={styles.key} {...btnProps(() => tapBtn("slash"), () => undefined)}>
-          slash
-        </button>
-        <button className={styles.key} {...btnProps(() => tapBtn("dash"), () => undefined)}>
-          dash
-        </button>
-        <button className={styles.key} {...btnProps(() => tapBtn("chai"), () => undefined)}>
-          chai
-        </button>
+        <div className={styles.touchLeft}>
+          <button className={styles.key} {...btnProps(() => holdBtn("left", true), () => holdBtn("left", false))}>
+            ←
+          </button>
+          <button className={styles.key} {...btnProps(() => holdBtn("right", true), () => holdBtn("right", false))}>
+            →
+          </button>
+          <button className={styles.key} {...btnProps(() => holdBtn("down", true), () => holdBtn("down", false))}>
+            ↓ duck
+          </button>
+        </div>
+        <div className={styles.touchRight}>
+          <button
+            className={styles.key}
+            {...btnProps(
+              () => {
+                tapBtn("jump");
+                holdBtn("jumpHeld", true);
+              },
+              () => holdBtn("jumpHeld", false),
+            )}
+          >
+            jump
+          </button>
+          <button className={styles.key} {...btnProps(() => tapBtn("slash"), () => undefined)}>
+            slash
+          </button>
+          <button className={styles.key} {...btnProps(() => tapBtn("dash"), () => undefined)}>
+            dash
+          </button>
+          <button className={styles.key} {...btnProps(() => tapBtn("chai"), () => undefined)}>
+            chai
+          </button>
+        </div>
       </div>
     </div>
   );

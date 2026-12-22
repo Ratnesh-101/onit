@@ -6,7 +6,7 @@ import {
   parseMeetingResponse,
   type MeetingLie,
 } from "../../../lib/finale.ts";
-import { complete } from "../../../lib/llm.ts";
+import { complete, logAi } from "../../../lib/llm.ts";
 import { allowReply, clientIp, readJsonBody } from "../../../lib/ratelimit.ts";
 import type { ExcuseType, PersonId } from "../../../lib/types.ts";
 
@@ -14,6 +14,7 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 const MAX_MESSAGE_LENGTH = 240;
+const MAX_BODY_BYTES = 8192; // a full day of long Hindi replies is over the default 4096
 const MAX_LIES = 20;
 const MAX_LIE_TEXT_LENGTH = 240;
 const VALID_EXCUSES = new Set<string>(["wifi", "health", "family", "transport", "other_work", "tech", "other"]);
@@ -29,7 +30,7 @@ function parseLies(raw: unknown): MeetingLie[] | null {
   for (const item of raw) {
     if (typeof item !== "object" || item === null) return null;
     const entry = item as Record<string, unknown>;
-    if (typeof entry.id !== "string" || !entry.id) return null;
+    if (typeof entry.id !== "string" || !/^[\w-]{1,40}$/.test(entry.id)) return null;
     if (typeof entry.personId !== "string" || !Object.hasOwn(PEOPLE, entry.personId)) return null;
     if (typeof entry.text !== "string") return null;
     if (entry.excuseType !== null && entry.excuseType !== undefined) {
@@ -48,7 +49,7 @@ function parseLies(raw: unknown): MeetingLie[] | null {
 }
 
 export async function POST(request: Request): Promise<Response> {
-  const rawBody = await readJsonBody(request);
+  const rawBody = await readJsonBody(request, MAX_BODY_BYTES);
   if (!rawBody.ok) {
     return Response.json(
       { error: rawBody.status === 413 ? "payload too large" : "bad request" },
@@ -76,13 +77,16 @@ export async function POST(request: Request): Promise<Response> {
   }
 
   if (!allowReply(clientIp(request))) {
+    logAi("meeting", "none", 0, "rate_limit_ip");
     return Response.json(offlineMeeting(message, validatedLies));
   }
 
   try {
     // Keep player-supplied lie text inside <data>...</data> in the user prompt only.
     const maskedLies = validatedLies.map((l) => ({ ...l, text: "(see <data>)" }));
-    const out = await complete(meetingSystemPrompt(maskedLies), meetingUserPrompt(message, validatedLies));
+    const out = await complete(meetingSystemPrompt(maskedLies), meetingUserPrompt(message, validatedLies), "meeting", (text) =>
+      Boolean(parseMeetingResponse(text, message, validatedLies)),
+    );
     if (out) {
       const parsed = parseMeetingResponse(out.text, message, validatedLies);
       if (parsed) {

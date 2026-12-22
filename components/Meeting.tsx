@@ -3,6 +3,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties, FormEvent } from "react";
 import type { OwnedLie } from "../lib/finale.ts";
+import { useConfirm } from "../lib/confirm.ts";
+import { FLAGS } from "../lib/flags.ts";
 import { play } from "../lib/sound.ts";
 import type { Lie, PersonId } from "../lib/types.ts";
 import Avatar from "./Avatar.tsx";
@@ -225,6 +227,9 @@ export default function Meeting({ lies, onResolve }: Props) {
     resolved.current = true;
     onResolve(ownedIds);
   }, [onResolve, ownedIds]);
+
+  // Continue only: while the text box is up, SPACE types and ENTER sends.
+  useConfirm(handleContinue, { enabled: FLAGS.confirmEverywhere && (zeroLies || phase === "resolved"), screenKey: phase });
 
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();

@@ -1,9 +1,11 @@
 "use client";
 
 // Film (public/boss/film/intro.mp4), forging scene, title film, then the loop. Esc / Skip moves one step on.
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
+import { BOSS_GUARD_MS, useConfirm } from "../../confirm.ts";
+import { FLAGS } from "../../flags.ts";
 import type { FightSetup, Pips } from "../contract.ts";
-import { loadBossArt } from "../art.ts";
+import { preloadBossArt } from "../art.ts";
 import { bossMusic, forgeNote } from "../audio.ts";
 import { stopVoice } from "../voice.ts";
 import { stopMusic } from "../../music.ts";
@@ -30,6 +32,7 @@ type Props = {
 type Step = "film" | "forge" | "title" | "done";
 
 const SHORT_TITLE = 2; // seconds of the title film on a retry
+const WAIT_NOTE = 0.7; // after this long without a moving picture, say so instead of showing black
 const STALL = 4; // a film that does not move for this long is skipped
 
 export default function Intro(props: Props) {
@@ -39,6 +42,9 @@ export default function Intro(props: Props) {
   const latest = useRef(props);
   latest.current = props;
   const skip = useRef<() => void>(() => {});
+  // A new step is a new screen: the guard starts again and a held key must be released.
+  const [screen, setScreen] = useState(0);
+  useConfirm(() => skip.current(), { enabled: FLAGS.confirmEverywhere, guardMs: BOSS_GUARD_MS, screenKey: screen });
 
   useEffect(() => {
     const c = canvasRef.current?.getContext("2d");
@@ -59,7 +65,7 @@ export default function Intro(props: Props) {
     } catch {
       // music is optional
     }
-    loadBossArt().catch(() => {});
+    preloadBossArt(setup.weapon).catch(() => {});
     loadLoop();
 
     let step: Step = "film";
@@ -68,6 +74,7 @@ export default function Intro(props: Props) {
     let clock = 0; // seconds in this step
     let still = 0; // seconds the current film has not moved
     let seen = -1;
+    let noted = false; // "Loading..." is on the canvas
     let last = performance.now();
     let cut = () => {};
     let cues: { at: number; run(): void }[] = [];
@@ -98,6 +105,7 @@ export default function Intro(props: Props) {
 
     const enter = (next: Step) => {
       step = next;
+      setScreen((n) => n + 1);
       clock = 0;
       still = 0;
       seen = -1;
@@ -146,6 +154,14 @@ export default function Intro(props: Props) {
     title.onended = () => step === "title" && advance();
 
     const frame = (now: number) => {
+      try {
+        paint(now);
+      } catch (e) {
+        console.warn("intro frame", e); // one bad frame must not stop the sequence on black
+      }
+      if (!dead) raf = requestAnimationFrame(frame);
+    };
+    const paint = (now: number) => {
       // a hidden tab pauses the sequence instead of jumping through it
       const dt = Math.min(0.1, Math.max(0, (now - last) / 1000));
       last = now;
@@ -170,9 +186,16 @@ export default function Intro(props: Props) {
             }
           }
         }
+        if (FLAGS.priorityArt && c && still > WAIT_NOTE) {
+          if (step === "title") c.clearRect(0, 0, 960, 540);
+          noted = true;
+          drawSubtitle(c, "Loading...");
+        } else if (noted) {
+          noted = false;
+          if (step === "title") c?.clearRect(0, 0, 960, 540);
+        }
         if (still > STALL || (short && step === "title" && t >= SHORT_TITLE)) advance();
       }
-      if (!dead) raf = requestAnimationFrame(frame);
     };
 
     // the first gesture unlocks sound if the browser held it back
@@ -182,7 +205,7 @@ export default function Intro(props: Props) {
     };
     const onKey = (e: KeyboardEvent) => {
       unlock();
-      if (e.key !== "Escape" && e.key !== "Enter" && e.key !== " ") return;
+      if (e.key !== "Escape" && (FLAGS.confirmEverywhere || (e.key !== "Enter" && e.key !== " "))) return;
       e.preventDefault();
       if (!e.repeat && clock >= 0.3) advance();
     };

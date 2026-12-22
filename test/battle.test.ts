@@ -29,11 +29,11 @@ function move(g: GameState, text: string, r: ReplyResult) {
 
 const wifi = reply({ tag: "excuse", excuse_type: "wifi", claims: [{ type: "reason", value: "wifi", quote: "wifi died" }] });
 
-test("honest: trust -10, deadline +60", () => {
+test("honest: trust -4, deadline +60", () => {
   const r = move(openText(1), "not started", reply({ tag: "honest" }));
   assert.equal(r.fx, "honest");
   assert.equal(r.line1, "You used HONESTY.");
-  assert.equal(r.line2, "Trust -10. Deadline +60.");
+  assert.equal(r.line2, "Trust -4. Deadline +60.");
   assert.equal(r.honestUsed, 1);
 });
 
@@ -41,7 +41,7 @@ test("a third honest answer gets no more time", () => {
   const g = { ...openText(1), honestUsed: 2 };
   const r = move(g, "not started", reply({ tag: "honest" }));
   assert.equal(r.fx, "honest");
-  assert.equal(r.line2, "Trust -10.");
+  assert.equal(r.line2, "Trust -6.");
 });
 
 test("excuse: deadline +90 and something follows", () => {

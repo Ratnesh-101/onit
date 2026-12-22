@@ -1,6 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useConfirm } from "../lib/confirm.ts";
+import { FLAGS } from "../lib/flags.ts";
 import Face from "./Avatar.tsx";
 import { GROUP_NAME, NAMES, pace } from "../lib/leak.ts";
 import type { ChatLine } from "../lib/leak.ts";
@@ -72,10 +74,15 @@ export default function Leak({ lines, receipts, title = GROUP_NAME, doneLabel, f
   const feed = useRef<HTMLDivElement>(null);
   const finished = useRef(false);
   const readyAt = useRef(0);
+  const mountedAt = useRef(0);
   const next = lines[seen.length] as ChatLine | undefined;
   const prev = seen.at(-1);
   const total = receipts.reduce((sum, r) => sum + r.trustChange, 0);
   const hasBusted = receipts.some((r) => r.verdict === "BUSTED");
+
+  useEffect(() => {
+    mountedAt.current = performance.now();
+  }, []);
 
   const advance = useCallback(() => {
     setDots(false);
@@ -83,12 +90,10 @@ export default function Leak({ lines, receipts, title = GROUP_NAME, doneLabel, f
     else setPanel(true);
   }, [next, seen]);
 
-  const skip = useCallback(() => {
-    if (panel) return;
-    setSeen(lines);
-    setDots(false);
-    setPanel(true);
-  }, [lines, panel]);
+  const onOverlayClick = useCallback(() => {
+    if (panel || performance.now() - mountedAt.current < GUARD_MS) return;
+    advance();
+  }, [advance, panel]);
 
   // Silence to read the last message, then dots, then the next one. The receipts open after a beat.
   useEffect(() => {
@@ -114,7 +119,6 @@ export default function Leak({ lines, receipts, title = GROUP_NAME, doneLabel, f
     }
     const freezeTimer = hasBusted ? setTimeout(() => setBustedFreeze(false), 450) : null;
     const timer = setTimeout(() => {
-      readyAt.current = performance.now();
       setReady(true);
     }, ARM_MS);
     return () => {
@@ -123,13 +127,24 @@ export default function Leak({ lines, receipts, title = GROUP_NAME, doneLabel, f
     };
   }, [hasBusted, panel]);
 
+  useEffect(() => {
+    if (ready) readyAt.current = performance.now();
+  }, [ready]);
+
   const done = useCallback(() => {
-    if (finished.current || performance.now() - readyAt.current < GUARD_MS) return;
+    if (finished.current || readyAt.current === 0 || performance.now() - readyAt.current < GUARD_MS) return;
     finished.current = true;
     onDone();
   }, [onDone]);
 
+  // One press: the next message while the chat runs, Continue once the button is up.
+  useConfirm(() => {
+    if (ready) done();
+    else if (!panel) advance();
+  }, { enabled: FLAGS.confirmEverywhere, guardMs: GUARD_MS, screenKey: ready ? "ready" : panel ? "receipts" : "chat" });
+
   useEffect(() => {
+    if (FLAGS.confirmEverywhere) return;
     const ours = (e: KeyboardEvent) => e.code === "Space" || e.key === "Enter";
     const onKey = (e: KeyboardEvent) => {
       if (!ours(e)) return;
@@ -158,7 +173,7 @@ export default function Leak({ lines, receipts, title = GROUP_NAME, doneLabel, f
   return (
     <div
       className={`${styles.overlay} ${bustedFreeze ? styles.bustedZoom : ""}`}
-      onClick={panel ? undefined : skip}
+      onClick={panel ? undefined : onOverlayClick}
       role="dialog"
       aria-modal="true"
       aria-label={title}
@@ -211,10 +226,10 @@ export default function Leak({ lines, receipts, title = GROUP_NAME, doneLabel, f
                 done();
               }}
             >
-              {doneLabel ?? "CONTINUE (Enter)"}
+              {doneLabel ?? (FLAGS.confirmEverywhere ? "CONTINUE (SPACE)" : "CONTINUE (Enter)")}
             </button>
           ) : (
-            <span>{panel && receipts.length ? "Reading the receipts" : "Click or press Space to speed up"}</span>
+            <span>{panel && receipts.length ? "Reading the receipts" : `Click or press ${FLAGS.confirmEverywhere ? "SPACE" : "Space"} to speed up`}</span>
           )}
         </footer>
       </section>

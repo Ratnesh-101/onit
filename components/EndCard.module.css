@@ -11,6 +11,7 @@
 .buttons { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; }
 .buttons button { min-height: 44px; padding: 10px 18px; background: var(--panel-2); border: 3px solid var(--line); box-shadow: 4px 4px 0 var(--line); cursor: pointer; touch-action: manipulation; }
 .buttons button:hover { background: var(--ink); }
+.buttons button:focus { outline: 3px solid var(--gold); outline-offset: 3px; }
 .buttons .face { flex-basis: 100%; color: var(--gold); font-weight: bold; }
 .status { min-height: 1em; font-size: 13px; color: var(--mist); }
 .manual { text-align: left; white-space: pre-wrap; user-select: all; font-size: 13px; }

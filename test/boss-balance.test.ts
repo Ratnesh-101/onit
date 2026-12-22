@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { BOSS_FLAGS } from "../lib/boss/flags.ts";
 import { bossRect, createFight, resolveTruth, finalDamage, step } from "../lib/boss/engine.ts";
 import { YESMAN, P, BOSS } from "../lib/boss/contract.ts";
 import { BossBot, overlaps, playFight, playerRect, setupFor, makeLies, DT, type Snap } from "../scripts/bossbot.ts";
@@ -84,7 +85,7 @@ test("BROKEN with zero stats is beatable on every seed, even with 3 lies", () =>
   for (const seed of [1, 2, 3, 4, 5]) {
     const r = playFight(setupFor(ZERO, "broken", { lies: 3, seed }));
     assert.equal(r.won, true, `seed ${seed} did not win (deaths ${r.deaths}, timedOut ${r.timedOut})`);
-    assert.ok(r.totalSeconds <= 180, `seed ${seed} took ${r.totalSeconds.toFixed(1)} s`);
+    assert.ok(r.totalSeconds <= 150, `seed ${seed} took ${r.totalSeconds.toFixed(1)} s`);
   }
 });
 
@@ -144,6 +145,38 @@ test("offline: a full fight makes no network calls", () => {
 });
 
 test("contract sanity: boss hp scales with lies and the bot hitbox fits the arena", () => {
-  assert.equal(BOSS.baseHp + BOSS.hpPerLie * BOSS.maxLies, 270);
+  assert.equal(BOSS.baseHp + BOSS.hpPerLie * BOSS.maxLies, 156);
   assert.equal(makeLies(3).length, 3);
+});
+
+test("fairWeakBuild: weak needs at most ~2.2x hits of strong, and rarity/strength matter above floor", () => {
+  const prev = BOSS_FLAGS.fairWeakBuild;
+  BOSS_FLAGS.fairWeakBuild = true;
+  try {
+    const weakSetup = setupFor(ZERO, "broken", { lies: 3 });
+    const strongSetup = setupFor(MAX, "mythical", { lies: 0 });
+    const weakDmg = finalDamage(weakSetup);
+    const strongDmg = finalDamage(strongSetup);
+    assert.equal(weakDmg, P.minHitDamage);
+    assert.equal(strongDmg, 3);
+
+    const weakHp = createFight(weakSetup).boss.maxHp;
+    const strongHp = createFight(strongSetup).boss.maxHp;
+    const weakHits = Math.ceil(weakHp / weakDmg);
+    const strongHits = Math.ceil(strongHp / strongDmg);
+    assert.ok(weakHits <= strongHits * 2.2, `weakHits=${weakHits} vs strongHits=${strongHits} (ratio ${(weakHits / strongHits).toFixed(2)}x)`);
+
+    // Weapon rarity and strength still matter above the 1.8 floor
+    const rare = finalDamage(setupFor(MAX, "rare"));
+    const epic = finalDamage(setupFor(MAX, "epic"));
+    const legendary = finalDamage(setupFor(MAX, "legendary"));
+    const mythical = finalDamage(setupFor(MAX, "mythical"));
+    assert.ok(rare < epic && epic < legendary && legendary < mythical, `${rare} < ${epic} < ${legendary} < ${mythical}`);
+
+    const str1Mythical = finalDamage(setupFor(MID, "mythical"));
+    const str0Mythical = finalDamage(setupFor(ZERO, "mythical"));
+    assert.ok(str1Mythical > str0Mythical, `str1=${str1Mythical} > str0=${str0Mythical}`);
+  } finally {
+    BOSS_FLAGS.fairWeakBuild = prev;
+  }
 });

@@ -165,14 +165,14 @@
   font-weight: 900;
 }
 
-/* keep the dock off the fight HUD (top right) and the leak title */
-.dock { top: auto; bottom: max(4px, env(safe-area-inset-bottom)); }
-@media (max-width: 800px), (max-height: 500px) {
-  .dock { top: max(4px, env(safe-area-inset-top)); bottom: auto; }
+/* The dock must not cover the receipt total (bottom right) or the fight's stats (top right).
+   Large screens: bottom left. Narrow: top right. Short landscape: top centre. */
+.dock { top: auto; right: auto; bottom: max(4px, env(safe-area-inset-bottom)); left: max(4px, env(safe-area-inset-left)); flex-direction: column; align-items: flex-start; }
+@media (max-width: 800px) {
+  .dock { top: max(4px, env(safe-area-inset-top)); bottom: auto; left: auto; right: 4px; flex-direction: row; align-items: center; }
 }
-/* short landscape: stack it, clear of the fight HUD */
 @media (max-height: 500px) {
-  .dock { flex-direction: column; align-items: flex-end; }
+  .dock { top: max(4px, env(safe-area-inset-top)); bottom: auto; right: auto; left: 50%; transform: translateX(-50%); flex-direction: row; align-items: center; white-space: nowrap; }
 }
 /* an empty bar must look empty */
 .meter progress { appearance: none; -webkit-appearance: none; border: 2px solid var(--line); background: var(--ink); }

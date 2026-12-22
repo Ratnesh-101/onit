@@ -2,6 +2,7 @@ import {
   CLASS_EARLY_MINUTES, CLASS_MINUTES, CLASS_SIGN_MINUTES, CLASS_STARTS, END_MINUTE, MINUTES_PER_SECOND, PEOPLE, PLACES, START_MINUTE, START_TRUST,
   STAT_TASK_PREFIX, doneAsk, makeScript, makeTasks,
 } from "./content.ts";
+import { FLAGS } from "./flags.ts";
 import { PIP_COST } from "./boss/contract.ts";
 import type { Pips, Stats } from "./boss/contract.ts";
 import type { PropEffect } from "./over/props.ts";
@@ -94,6 +95,9 @@ export function newGame(mode: Mode, seed: number): GameState {
     npcHelped: [],
     chaiBoost: false,
     chaiTaskId: null,
+    honestTasks: [],
+    keptWordTasks: [],
+    lastFeedback: null,
   };
 }
 
@@ -198,7 +202,18 @@ function promptAction(prompt: TextPrompt, tasks: Task[]): { action: PromptAction
 }
 
 function applyDoneNotice(next: GameState, owner: PersonId, taskId: TaskId, id: string, minute: number): void {
-  next.trust = addTrust(next.trust, owner, 5);
+  const alreadyRewarded = next.keptWordTasks?.includes(taskId) ?? false;
+  if (!alreadyRewarded) {
+    const wasHonest = FLAGS.honestyPays && (next.honestTasks?.includes(taskId) ?? false);
+    const bonus = wasHonest ? 10 : 5;
+    next.trust = addTrust(next.trust, owner, bonus);
+    if (FLAGS.honestyPays) {
+      next.keptWordTasks = [...(next.keptWordTasks ?? []), taskId];
+      if (wasHonest) {
+        next.lastFeedback = { text: "You kept your word. +10 trust.", kind: "kept", at: minute };
+      }
+    }
+  }
   const notice: DoneNotice = { id, personId: owner, taskId, text: doneAsk(taskId), minute };
   next.doneNotices = [...(next.doneNotices ?? []), notice];
 }
@@ -267,6 +282,20 @@ export function tick(
     : { tasks: cur.tasks, chaiBoost: cur.chaiBoost ?? false, chaiTaskId: cur.chaiTaskId ?? null };
   let tasks = worked.tasks;
   let trust = cur.trust;
+  let keptWordTasks = cur.keptWordTasks ?? [];
+  let lastFeedback = cur.lastFeedback ?? null;
+  if (FLAGS.honestyPays) {
+    const honestTasks = cur.honestTasks ?? [];
+    for (const t of tasks) {
+      if (t.status !== "done") continue;
+      const wasOpen = cur.tasks.find((p) => p.id === t.id)?.status === "open";
+      if (wasOpen && honestTasks.includes(t.id) && !keptWordTasks.includes(t.id)) {
+        trust = addTrust(trust, t.owner, 10);
+        keptWordTasks = [...keptWordTasks, t.id];
+        lastFeedback = { text: "You kept your word. +10 trust.", kind: "kept", at: minute };
+      }
+    }
+  }
   tasks = tasks.map((t): Task => {
     if (t.status !== "open" || minute < due(t) - EPS) return t;
     if (!t.optional) trust = addTrust(trust, t.owner, -35);
@@ -284,6 +313,8 @@ export function tick(
     chaiTaskId: worked.chaiTaskId,
     pips,
     statWork,
+    keptWordTasks,
+    lastFeedback,
   };
   if (anyZero(trust)) return { ...next, over: "lost" };
 
@@ -433,11 +464,13 @@ export function answer(s: GameState, text: string, result: ReplyResult): GameSta
   const prompt = s.activeText;
   if (!prompt || s.over) return s;
 
-  if (result.followup && !s.followupUsed) {
-    return { ...s, activeText: { ...prompt, ask: result.reply }, followupUsed: true };
+  const isUnclearResult = result.followup || (FLAGS.gibberishGuard && result.tag === "unclear");
+  if (isUnclearResult && !s.followupUsed) {
+    const ask = FLAGS.gibberishGuard ? "What does that mean?" : result.reply;
+    return { ...s, activeText: { ...prompt, ask }, followupUsed: true };
   }
-  // A second follow up counts as vague, and unclear text is never held against the player.
-  const unclear = result.followup;
+  // A second follow up counts as vague/ignored, and unclear text is never held against the player.
+  const unclear = isUnclearResult;
   const rawClaims = unclear ? [] : result.claims;
   const claims: Claim[] = [];
   for (const c of rawClaims) {
@@ -509,19 +542,46 @@ export function answer(s: GameState, text: string, result: ReplyResult): GameSta
   let honestUsed = s.honestUsed;
   let extend = 0;
   let drop = false;
+  let honestTasks = s.honestTasks ?? [];
+  let lastFeedback = s.lastFeedback ?? null;
 
   if (tag === "honest") {
-    trust = addTrust(trust, prompt.personId, -10);
-    if (honestUsed < HONEST_LIMIT && task?.status === "open") {
-      honestUsed += 1;
-      extend = 60;
+    if (!honestTasks.includes(prompt.taskId)) {
+      honestTasks = [...honestTasks, prompt.taskId];
+    }
+    if (FLAGS.honestyPays) {
+      if (honestUsed < HONEST_LIMIT && task?.status === "open") {
+        trust = addTrust(trust, prompt.personId, -4);
+        honestUsed += 1;
+        extend = 60;
+        lastFeedback = { text: "Honest. -4 trust, +1 hour.", kind: "honest", at: s.minute };
+      } else {
+        trust = addTrust(trust, prompt.personId, -6);
+        lastFeedback = { text: "Honest. -6 trust, no extra hour.", kind: "honest", at: s.minute };
+      }
+    } else {
+      trust = addTrust(trust, prompt.personId, -10);
+      if (honestUsed < HONEST_LIMIT && task?.status === "open") {
+        honestUsed += 1;
+        extend = 60;
+      }
     }
   } else if (tag === "excuse") {
     extend = 90;
+    if (FLAGS.honestyPays) {
+      lastFeedback = { text: "+1h 30m. They believed you.", kind: "lie", at: s.minute };
+    }
   } else if (tag !== "vague" || hasFalse
     || !claims.some((c) => c.type === "task_done" && !isFalse(c, truth))) {
     trust = addTrust(trust, prompt.personId, -10);
     drop = tag === "decline";
+    if (FLAGS.honestyPays) {
+      lastFeedback = unclear
+        ? { text: "Left on read. -10 trust.", kind: "ignored", at: s.minute }
+        : drop
+          ? { text: task?.optional ? "Dropped. -10 trust." : "Refused. -10 trust.", kind: "decline", at: s.minute }
+          : { text: "Vague reply. -10 trust.", kind: "vague", at: s.minute };
+    }
   }
 
   const tasks = s.tasks.map((t): Task => {
@@ -531,8 +591,11 @@ export function answer(s: GameState, text: string, result: ReplyResult): GameSta
   });
 
   const lied = tag === "excuse" || hasFalse || hasCloseCall;
+  if (lied && FLAGS.honestyPays) {
+    lastFeedback = { text: "+1h 30m. They believed you.", kind: "lie", at: s.minute };
+  }
 
-  let next: GameState = { ...s, trust, honestUsed, tasks, activeText: null, followupUsed: false };
+  let next: GameState = { ...s, trust, honestUsed, tasks, activeText: null, followupUsed: false, honestTasks, lastFeedback };
   if (lied) {
     const reason = claims.find((c) => c.type === "reason");
     const lie: Lie = {
@@ -556,9 +619,12 @@ export function answer(s: GameState, text: string, result: ReplyResult): GameSta
 export function expire(s: GameState): GameState {
   if (!s.activeText || s.over) return s;
   // Silence is final: no follow up after the fuse runs out.
-  return answer(s, "", {
+  const next = answer(s, "", {
     tag: "vague", excuse_type: null, claims: [], reply: "", followup: false, offline: true,
   });
+  return FLAGS.honestyPays
+    ? { ...next, lastFeedback: { text: "Left on read. -10 trust.", kind: "ignored", at: s.minute } }
+    : next;
 }
 
 const EXCUSE_WORDS: Record<ExcuseType, string> = {

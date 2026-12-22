@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { createGate, isConfirmKey, isTyping } from "../lib/confirm.ts";
+import { FLAGS } from "../lib/flags.ts";
 import { PIP_COST } from "../lib/boss/contract.ts";
 import type { Stats } from "../lib/boss/contract.ts";
 import {
@@ -172,6 +174,7 @@ export default function Rooms({ tasks, paused, onState, minute, pips, statWork }
   defaultWorkRef.current = activeId ?? defaultWorkId;
 
   useEffect(() => {
+    if (FLAGS.confirmEverywhere) return;
     const down = (e: KeyboardEvent) => {
       if (e.code !== "KeyE" || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
@@ -231,6 +234,62 @@ export default function Rooms({ tasks, paused, onState, minute, pips, statWork }
       setHeldId(null);
     }
   };
+
+  // SPACE or ENTER is the first work button: hold to work, tap to start or stop.
+  const keyRef = useRef({ down: () => {}, up: () => {}, paused, room });
+  const keyIdRef = useRef<TaskId | null>(null);
+  keyRef.current = {
+    paused,
+    room,
+    down: () => {
+      const id = activeId ?? defaultWorkId;
+      if (!id) return;
+      keyIdRef.current = id;
+      handleActionDown(id, station && station.taskId === id ? isStationBlocked(station) : null);
+    },
+    up: () => {
+      if (keyIdRef.current) handleActionUp(keyIdRef.current);
+      keyIdRef.current = null;
+    },
+  };
+
+  useEffect(() => {
+    if (!FLAGS.confirmEverywhere) return;
+    const gate = createGate(performance.now());
+    // A focused button that is not a work button or this room keeps its own Space / Enter.
+    const native = (target: EventTarget | null) => {
+      const el = target as HTMLElement | null;
+      if (el?.tagName !== "BUTTON") return false;
+      const id = el.dataset.testid ?? "";
+      return !id.startsWith("work-") && id !== `room-${keyRef.current.room}`;
+    };
+    const down = (e: KeyboardEvent) => {
+      if (!isConfirmKey(e) || e.ctrlKey || e.metaKey || e.altKey || isTyping(e.target)) return;
+      if (keyRef.current.paused || native(e.target)) return;
+      e.preventDefault(); // no scroll, and no second click on a focused button
+      if (gate.down(e, performance.now())) keyRef.current.down();
+    };
+    const up = (e: KeyboardEvent) => {
+      gate.up(e);
+      // Release even if focus moved into a text box while the key was held.
+      if (!isConfirmKey(e)) return;
+      if (!isTyping(e.target) && !keyRef.current.paused && !native(e.target)) e.preventDefault();
+      keyRef.current.up();
+    };
+    const release = () => {
+      setHeldId(null);
+      downRef.current = null;
+      keyIdRef.current = null;
+    };
+    window.addEventListener("keydown", down);
+    window.addEventListener("keyup", up);
+    window.addEventListener("blur", release);
+    return () => {
+      window.removeEventListener("keydown", down);
+      window.removeEventListener("keyup", up);
+      window.removeEventListener("blur", release);
+    };
+  }, []);
 
   const statusText = feedback || (activeStat ? STAT_IN_USE[activeStat] : "");
 
@@ -294,7 +353,11 @@ export default function Rooms({ tasks, paused, onState, minute, pips, statWork }
                   ? `Working: ${t.title} (${pct}%)${tappedId === t.id ? " — tap to stop" : ""}`
                   : touchOrNarrow
                     ? `Hold or tap: ${t.title} (${pct}%)`
-                    : `Hold E or tap: ${t.title} (${pct}%)`}
+                    : !FLAGS.confirmEverywhere
+                      ? `Hold E or tap: ${t.title} (${pct}%)`
+                      : t.id === defaultWorkId
+                        ? `Hold SPACE or tap: ${t.title} (${pct}%)`
+                        : `Hold or tap: ${t.title} (${pct}%)`}
               </span>
               <span className={styles.progress} aria-hidden="true">
                 <i className={styles.progressFill} style={{ width: `${pct}%` }} />

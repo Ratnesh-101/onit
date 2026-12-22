@@ -1,8 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { ARENA, BOSS, P } from "../lib/boss/contract.ts";
+import { BOSS_FLAGS } from "../lib/boss/flags.ts";
+import { ARENA, BOSS, DAMAGE_BY_STRENGTH, P, WEAPONS } from "../lib/boss/contract.ts";
 import type { Fight, FightSetup, Hazard, Input } from "../lib/boss/contract.ts";
-import { createFight, finalDamage, resolveTruth, step } from "../lib/boss/engine.ts";
+import { checkpointHp, createFight, finalDamage, resolveTruth, step, withCheckpoint } from "../lib/boss/engine.ts";
 
 const DT = 1 / 60;
 const none: Input = { left: false, right: false, down: false, jump: false, jumpHeld: false, slash: false, dash: false, chai: false };
@@ -41,9 +42,52 @@ test("createFight: hearts, chai and boss HP come from the setup", () => {
   assert.equal(g.mode, "fight");
 });
 
-test("finalDamage is strength times weapon multiplier", () => {
-  assert.equal(finalDamage(setup({ stats: { food: 0, strength: 2, focus: 0 }, weapon: "mythical" })), 3);
-  assert.equal(finalDamage(setup({ stats: { food: 0, strength: 0, focus: 0 }, weapon: "broken" })), 0.8);
+test("finalDamage is strength times weapon multiplier with a fair floor when enabled", () => {
+  const prev = BOSS_FLAGS.fairWeakBuild;
+  try {
+    BOSS_FLAGS.fairWeakBuild = true;
+    assert.equal(finalDamage(setup({ stats: { food: 0, strength: 2, focus: 0 }, weapon: "mythical" })), 3);
+    assert.equal(finalDamage(setup({ stats: { food: 0, strength: 0, focus: 0 }, weapon: "broken" })), 1.8);
+
+    BOSS_FLAGS.fairWeakBuild = false;
+    assert.equal(finalDamage(setup({ stats: { food: 0, strength: 2, focus: 0 }, weapon: "mythical" })), 3);
+    assert.ok(Math.abs(finalDamage(setup({ stats: { food: 0, strength: 0, focus: 0 }, weapon: "broken" })) - 1.26) < 1e-9);
+  } finally {
+    BOSS_FLAGS.fairWeakBuild = prev;
+  }
+});
+
+test("90-second story keeps its own bossHp override", () => {
+  assert.equal(BOSS.baseHp, 120);
+  assert.equal(BOSS.hpPerLie, 12);
+  assert.deepEqual([...DAMAGE_BY_STRENGTH], [1.4, 1.7, 2.0]);
+  assert.equal(WEAPONS.broken.mult, 0.9);
+  const f = createFight(setup({ bossHp: 42, lies: [{ id: "x", personId: "iyer", quote: "q", question: "q", fact: "f" }] }));
+  assert.equal(f.boss.maxHp, 42);
+  assert.equal(f.boss.hp, 42);
+});
+
+test("checkpoints: restart at 100%, 60%, or 25% HP with full hearts and answered truths preserved", () => {
+  const base = setup({ stats: { food: 1, strength: 1, focus: 1 }, lies: [{ id: "x", personId: "iyer", quote: "q", question: "q", fact: "f" }] });
+  const f0 = createFight(base);
+  assert.equal(f0.boss.hp, 132);
+  assert.equal(f0.boss.truthDone, 0);
+
+  // Simulate passing 1st truth break (60%)
+  f0.boss.truthDone = 1;
+  const f1 = createFight(withCheckpoint(base, f0.boss));
+  assert.equal(f1.boss.hp, checkpointHp(132, 1));
+  assert.equal(f1.boss.hp, Math.ceil(132 * 0.6));
+  assert.equal(f1.boss.truthDone, 1);
+  assert.equal(f1.player.hearts, f1.player.maxHearts);
+
+  // Simulate passing 2nd truth break (25%)
+  f1.boss.truthDone = 2;
+  const f2 = createFight(withCheckpoint(base, f1.boss));
+  assert.equal(f2.boss.hp, checkpointHp(132, 2));
+  assert.equal(f2.boss.hp, Math.ceil(132 * 0.25));
+  assert.equal(f2.boss.truthDone, 2);
+  assert.equal(f2.player.hearts, f2.player.maxHearts);
 });
 
 test("running covers 260 px per second", () => {
@@ -209,9 +253,9 @@ test("a slash damages the boss once per slashId", () => {
   run(f, none, 0.05);
   assert.equal(f.boss.hp, hp0 - dmg, "same slash never hits twice");
   // a new slash hits again once cooldown is done
-  run(f, none, 0.35);
+  run(f, none, P.slashEvery);
   step(f, hold({ slash: true }), DT);
-  assert.equal(f.boss.hp, hp0 - 2 * dmg, "new slash hits");
+  assert.equal(f.boss.hp, hp0 - dmg - dmg, "new slash hits");
 });
 
 test("a landed hit triggers hit-stop", () => {

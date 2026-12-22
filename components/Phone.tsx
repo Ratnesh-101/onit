@@ -5,6 +5,8 @@ import { Fragment, useEffect, useRef, useState } from "react";
 import { PEOPLE, earlierTodayIndex } from "../lib/content.ts";
 import { detectClaims, mergeClaims } from "../lib/detect.ts";
 import { offlineReply } from "../lib/offline.ts";
+import { useConfirm } from "../lib/confirm.ts";
+import { FLAGS } from "../lib/flags.ts";
 import { play } from "../lib/sound.ts";
 import type { PersonId, ReplyRequest, ReplyResult, TextPrompt } from "../lib/types.ts";
 import Avatar from "./Avatar.tsx";
@@ -128,6 +130,8 @@ export default function Phone({ prompt, followupUsed, minute, chats, onMessage, 
     done?.();
   }
 
+  useConfirm(close, { enabled: FLAGS.confirmEverywhere && stage === "closing" });
+
   useEffect(() => {
     const log = logRef.current;
     if (log) log.scrollTop = log.scrollHeight;
@@ -143,11 +147,13 @@ export default function Phone({ prompt, followupUsed, minute, chats, onMessage, 
     onMessage(person, { from: "me", text: body, minute });
     const result = await getReply({ personId: person, taskId: prompt.taskId, text: body, ask: prompt.ask });
     if (!alive.current) return;
-    onMessage(person, { from: "them", text: result.reply, minute, offline: result.offline });
+    const isUnclear = result.followup || (FLAGS.gibberishGuard && result.tag === "unclear");
+    const replyText = isUnclear && !followupUsed && FLAGS.gibberishGuard ? "What does that mean?" : result.reply;
+    onMessage(person, { from: "them", text: replyText, minute, offline: result.offline });
     play("message");
-    if (result.followup && !followupUsed) {
+    if (isUnclear && !followupUsed) {
       // The character asks again: nothing is judged and the fuse starts over.
-      onAnswer(body, result);
+      onAnswer(body, { ...result, reply: replyText });
       setStage("compose");
     } else {
       finish.current = () => onAnswer(body, result);

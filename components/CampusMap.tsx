@@ -601,7 +601,7 @@ export default function CampusMap({ tasks, paused, onState, minute }: Props) {
       className={styles.map}
       width={WIDTH}
       height={HEIGHT}
-      aria-label="Campus map. Move with WASD or arrow keys, hold E to work."
+      aria-label="Campus map. Move with WASD or arrow keys, press SPACE to work."
     />
   );
 }

@@ -414,6 +414,11 @@
   }
 }
 
+/* short landscape: the tour's autopilot button sits at the top centre */
+@media (max-height: 500px) {
+  .overlay { padding-top: 54px; }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .row,
   .receipts,

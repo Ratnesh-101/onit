@@ -73,11 +73,11 @@ test("rules: other is never compared, in either direction", () => {
   }
 });
 
-test("rules: the honest limit is shared by everyone, the third still costs 10", () => {
+test("rules: the honest limit is shared by everyone, the third still costs 6", () => {
   let s = newGame("normal", 1);
   for (const id of ["report", "poster", "deck"]) s = send(s, id, result({ tag: "honest" }));
   assert.deepEqual(["report", "poster", "deck"].map((id) => task(s, id).deadline), [780, 855, 1230]);
-  assert.deepEqual(s.trust, { iyer: 50, kavya: 50, arjun: 50 });
+  assert.deepEqual(s.trust, { iyer: 56, kavya: 56, arjun: 54 });
 });
 
 test("rules: decline drops the optional task only, and a mandatory one can still be missed", () => {
@@ -310,7 +310,7 @@ test("providers: each gets its own 4 seconds, then the chain gives up at 8.5s", 
   assert.equal(ended, 8500);
 });
 
-test("providers: one bad JSON generation does not ban the model", async (t) => {
+test("providers: a lone provider gets one more try after one bad JSON generation", async (t) => {
   const { complete } = await freshLlm("badjson");
   let calls = 0;
   withFetch(t, ["GROQ_API_KEY"], async (url) => {
@@ -320,8 +320,8 @@ test("providers: one bad JSON generation does not ban the model", async (t) => {
     }
     return chat(raw({}));
   });
-  assert.equal(await complete("s", "u"), null);
   assert.equal((await complete("s", "u"))?.model, "openai/gpt-oss-120b");
+  assert.equal(calls, 2);
 });
 
 test("providers: gpt-oss is asked for low reasoning effort, other models get no such field", async (t) => {

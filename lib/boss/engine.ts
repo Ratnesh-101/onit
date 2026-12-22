@@ -2,6 +2,7 @@
 // All numbers come from contract.ts. Fixed step; step() is a no-op unless mode === "fight".
 // Boss position convention: boss.x = centre x, boss.y = feet y (same as the player).
 
+import { BOSS_FLAGS } from "./flags.ts";
 import { ARENA, BOSS, CHAI_BY_FOOD, DAMAGE_BY_STRENGTH, HEARTS_BY_FOOD, HZ, P, WEAPONS } from "./contract.ts";
 import type { Boss, Fight, FightSetup, Hazard, Input, Player, Rect } from "./contract.ts";
 import { bossStep } from "./ai.ts";
@@ -64,7 +65,20 @@ function sweep<T>(arr: T[], keep: (v: T) => boolean): void {
 }
 
 export function finalDamage(setup: FightSetup): number {
-  return DAMAGE_BY_STRENGTH[setup.stats.strength] * WEAPONS[setup.weapon].mult;
+  const raw = DAMAGE_BY_STRENGTH[setup.stats.strength] * WEAPONS[setup.weapon].mult;
+  return BOSS_FLAGS.fairWeakBuild ? Math.max(P.minHitDamage, raw) : raw;
+}
+
+/** Boss HP restored at a checkpoint: 0 -> 100%, 1 -> 60%, 2 -> 25% of maxHp. */
+export function checkpointHp(maxHp: number, truthDone: number): number {
+  const frac = truthDone <= 0 ? 1 : BOSS.truthAt[Math.min(truthDone, BOSS.truthAt.length) - 1];
+  return Math.ceil(maxHp * frac);
+}
+
+/** Returns a setup that preserves the highest truth-break checkpoint reached. */
+export function withCheckpoint(setup: FightSetup, prev: Boss): FightSetup {
+  if (!BOSS_FLAGS.checkpoints) return setup;
+  return { ...setup, restartTruthDone: Math.max(setup.restartTruthDone ?? 0, prev.truthDone) };
 }
 
 export function createFight(setup: FightSetup): Fight {
@@ -72,14 +86,16 @@ export function createFight(setup: FightSetup): Fight {
   const maxHearts = HEARTS_BY_FOOD[food] + Math.min(2, Math.max(0, setup.chaiBonus));
   const lieCount = Math.min(setup.lies.length, BOSS.maxLies);
   const maxHp = setup.bossHp ?? BOSS.baseHp + BOSS.hpPerLie * lieCount;
+  const truthDone = BOSS_FLAGS.checkpoints ? Math.max(0, Math.min(BOSS.truthAt.length, setup.restartTruthDone ?? 0)) : 0;
+  const hp = checkpointHp(maxHp, truthDone);
   const player: Player = {
     x: 200, y: ARENA.floorY, vx: 0, vy: 0, face: 1, grounded: true, duck: false, coyote: 0, buffer: 0,
     dash: 0, dashCd: 0, slash: 0, slashCd: 0, slashId: 0, iframes: 0, chaiT: 0,
     hearts: maxHearts, maxHearts, chai: CHAI_BY_FOOD[food], hits: 0,
   };
   const boss: Boss = {
-    x: 760, y: ARENA.floorY, face: -1, hp: maxHp, maxHp, attack: null, phase: "idle",
-    t: 0, history: [], truthDone: 0, hitBy: -1,
+    x: 760, y: ARENA.floorY, face: -1, hp, maxHp, attack: null, phase: "idle",
+    t: 0, history: [], truthDone, hitBy: -1,
   };
   return {
     setup, mode: "fight", time: 0, freeze: 0, rng: (setup.seed >>> 0) || 1, nextId: 1,

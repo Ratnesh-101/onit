@@ -1,6 +1,8 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { useConfirm } from "../lib/confirm.ts";
+import { FLAGS } from "../lib/flags.ts";
 import type { Card } from "../lib/leak.ts";
 import { endCardLine, loadBestSecrets, saveBestSecrets } from "../lib/over/props.ts";
 import styles from "./EndCard.module.css";
@@ -48,6 +50,28 @@ export default function EndCard({
     }
   }
 
+  // Press the focused button; "Again" has the focus to begin with. Arrows move it.
+  const row = useRef<HTMLDivElement>(null);
+  const again = useRef<HTMLButtonElement>(null);
+  useConfirm(() => {
+    const at = [...(row.current?.querySelectorAll("button") ?? [])].find((b) => b === document.activeElement);
+    (at ?? again.current)?.click();
+  }, { enabled: FLAGS.confirmEverywhere });
+  useEffect(() => {
+    if (!FLAGS.confirmEverywhere) return;
+    again.current?.focus({ preventScroll: true });
+    const onArrow = (e: KeyboardEvent) => {
+      const step = e.code === "ArrowRight" || e.code === "ArrowDown" ? 1 : e.code === "ArrowLeft" || e.code === "ArrowUp" ? -1 : 0;
+      const buttons = [...(row.current?.querySelectorAll("button") ?? [])];
+      if (!step || e.ctrlKey || e.metaKey || e.altKey || !buttons.length) return;
+      e.preventDefault();
+      const from = buttons.indexOf(document.activeElement as HTMLButtonElement);
+      buttons[from < 0 ? 0 : (from + step + buttons.length) % buttons.length].focus();
+    };
+    window.addEventListener("keydown", onArrow);
+    return () => window.removeEventListener("keydown", onArrow);
+  }, []);
+
   return (
     <div className={liarEnding ? `${styles.screen} ${styles.liarScreen}` : styles.screen}>
       <div className={liarEnding ? `${styles.card} ${styles.liar}` : styles.card}>
@@ -62,12 +86,12 @@ export default function EndCard({
           <dt>Score</dt>
           <dd>{card.score}</dd>
         </dl>
-        <div className={styles.buttons}>
+        <div className={styles.buttons} ref={row}>
           {onFaceHim && (
             <button type="button" className={styles.face} onClick={onFaceHim}>FACE HIM ANYWAY</button>
           )}
           <button type="button" onClick={copy}>{copied === "yes" ? "Copied" : "Copy result"}</button>
-          <button type="button" onClick={onRestart}>Again</button>
+          <button type="button" ref={again} onClick={onRestart}>Again</button>
           <button type="button" onClick={onWatchIntro}>Watch intro</button>
           <button type="button" onClick={onTitle}>Title</button>
         </div>

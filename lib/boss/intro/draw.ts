@@ -28,9 +28,13 @@ function blade(c: Ctx, weapon: Rarity, grow: number) {
   c.save();
   c.shadowColor = color;
   c.shadowBlur = 24;
+  let shown = false;
   try {
-    drawBlade(c, weapon, CURSOR.x, CURSOR.y, -Math.PI / 2, ((CURSOR.h * 2) / WIDTH[weapon]) * grow);
+    shown = drawBlade(c, weapon, CURSOR.x, CURSOR.y, -Math.PI / 2, ((CURSOR.h * 2) / WIDTH[weapon]) * grow);
   } catch {
+    // drawn below
+  }
+  if (!shown) {
     // art not loaded: keep the cursor
     c.fillStyle = "#fff";
     c.fillRect(CURSOR.x - 5, CURSOR.y - CURSOR.h / 2, 10, CURSOR.h);
