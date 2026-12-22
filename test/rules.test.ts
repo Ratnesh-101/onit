@@ -166,15 +166,18 @@ test("deadline: nothing can be pushed past the end of the day", () => {
   assert.equal(s.over, "won");
 });
 
-test("honest: -10 and +60, two per run total, then no extension", () => {
+test("honest: -4 and +60, two per run total, then -6 and no extension", () => {
   let s = send(newGame("normal", 1), "report", reply({ tag: "honest" }));
-  assert.equal(s.trust.iyer, 50);
+  assert.equal(s.trust.iyer, 56);
   assert.equal(task(s, "report").deadline, 780);
+  assert.equal(s.lastFeedback?.text, "Honest. -4 trust, +1 hour.");
   s = send(s, "poster", reply({ tag: "honest" }));
+  assert.equal(s.trust.kavya, 56);
   assert.equal(task(s, "poster").deadline, 855);
   s = send(s, "deck", reply({ tag: "honest" }));
-  assert.equal(s.trust.arjun, 50);
+  assert.equal(s.trust.arjun, 54);
   assert.equal(task(s, "deck").deadline, 1230);
+  assert.equal(s.lastFeedback?.text, "Honest. -6 trust, no extra hour.");
   assert.equal(s.honestUsed, 2);
   assert.equal(s.lies.length, 0);
 });
@@ -247,11 +250,11 @@ test("decline with true task_done: still -10 and drops the optional task", () =>
   assert.equal(task(after, "playlist").status, "dropped");
 });
 
-test("follow up: asks again for free once, then counts as vague", () => {
+test("follow up: asks again for free once, then counts as vague/ignored", () => {
   const first = open({ ...newGame("normal", 1), place: "cafe" }, "report");
-  const unclear = reply({ tag: "excuse", followup: true, reply: "Meaning what?", claims: [at("hostel")] });
+  const unclear = reply({ tag: "unclear", followup: true, reply: "Meaning what?", claims: [at("hostel")] });
   const again = answer(first, "hm", unclear);
-  assert.equal(again.activeText?.ask, "Meaning what?");
+  assert.equal(again.activeText?.ask, "What does that mean?");
   assert.equal(again.followupUsed, true);
   assert.equal(again.trust.iyer, 60);
   assert.equal(again.lies.length, 0);
@@ -259,6 +262,7 @@ test("follow up: asks again for free once, then counts as vague", () => {
   assert.equal(second.activeText, null);
   assert.equal(second.trust.iyer, 50);
   assert.equal(second.lies.length, 0);
+  assert.equal(second.lastFeedback?.text, "Left on read. -10 trust.");
 });
 
 test("trust clamps at 0 and any 0 loses", () => {
@@ -385,7 +389,7 @@ test("functions never mutate their input", () => {
 test("all-true excuse on an unfinished task counts as honest; truthful done stays free; no claims stays excuse", () => {
   let s = { ...newGame("normal", 1), place: "hostel" as Where };
   s = send(s, "report", excuse("other", [at("hostel")]));
-  assert.equal(s.trust.iyer, 50);
+  assert.equal(s.trust.iyer, 56);
   assert.equal(task(s, "report").deadline, 780);
   assert.equal(s.honestUsed, 1);
   assert.equal(s.lies.length, 0);
@@ -519,7 +523,7 @@ test("progress 'started': 0 is BUSTED, >0 is honest", () => {
     excuse("other", [progress("started", "on it")]), "on it");
   assert.equal(s1.lies.length, 0);
   assert.equal(task(s1, "report").deadline, 780);
-  assert.equal(s1.trust.iyer, 50);
+  assert.equal(s1.trust.iyer, 56);
   assert.equal(s1.honestUsed, 1);
 });
 
@@ -646,4 +650,29 @@ test("npc help: applies once per NPC, caps at 90%, never finished, chotu 1.5x, r
   assert.equal(canNpcHelp(fresh, "meera"), true);
   assert.equal(canNpcHelp(fresh, "chotu"), true);
   assert.equal(fresh.chaiBoost, false);
+});
+
+test("honestyPays: finishing a task after being honest gives +10 trust once per task, and lies never reveal early", () => {
+  let s = quiet(newGame("normal", 1));
+  s = send(s, "deck", reply({ tag: "honest" }));
+  assert.equal(s.trust.arjun, 56);
+  assert.equal(s.lastFeedback?.text, "Honest. -4 trust, +1 hour.");
+
+  // Finish the deck via work() in tick()
+  const remain = task(s, "deck").workMinutes / MINUTES_PER_SECOND;
+  s = tick(s, remain, { place: "cafe", working: true, taskId: "deck" });
+  assert.equal(task(s, "deck").status, "done");
+  assert.equal(s.trust.arjun, 66); // +10 instead of +5
+  assert.equal(s.lastFeedback?.text, "You kept your word. +10 trust.");
+
+  // Second text for deck (doneNotice) must NOT double-pay +10 or +5
+  const deckSecondIdx = s.script.findIndex((p, idx) => idx > 0 && p.taskId === "deck");
+  assert.ok(deckSecondIdx >= 0);
+  s = { ...s, minute: s.script[deckSecondIdx].at - 1, nextText: deckSecondIdx };
+  s = tick(s, 5, idle);
+  assert.equal(s.trust.arjun, 66);
+
+  // Lie feedback never reveals it was a lie
+  const lied = send(newGame("normal", 1), "report", excuse("wifi"));
+  assert.equal(lied.lastFeedback?.text, "+1h 30m. They believed you.");
 });

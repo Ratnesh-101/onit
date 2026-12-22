@@ -86,7 +86,7 @@ What a reply does:
 
 | Your reply | Trust now | What you get | Later |
 |---|---|---|---|
-| Honest | minus 10 | 60 more minutes, twice per day | nothing |
+| Honest | minus 4 (first two), then minus 6 | 60 more minutes (first two); +10 trust when finished later | nothing |
 | Excuse | no change | 90 more minutes | saved as a lie and checked |
 | Saying no | minus 10 | drops the task if it is the optional one | nothing |
 | Vague or silent | minus 10 | nothing | nothing |

@@ -1,10 +1,11 @@
 // Turns a model's JSON into a safe ReplyResult. null means "use the offline tagger".
-import { BARE_NO, BARE_YES, FINISH_ASK, NOT_THERE, PARTIAL_PCT, PLACE_EN, PLACE_HI, SARCASM, templateReply } from "./offline.ts";
+import { FLAGS } from "./flags.ts";
+import { BARE_NO, BARE_YES, CLEAR_SHORT_VAGUE, FINISH_ASK, NOT_THERE, PARTIAL_PCT, PLACE_EN, PLACE_HI, SARCASM, isClearShortAnswer, templateReply } from "./offline.ts";
 import type { Claim, ExcuseType, PersonId, ReplyResult, Tag, TaskId, Where } from "./types.ts";
 
 export type TaskRef = { id: TaskId; title?: string };
 
-const TAGS: readonly Tag[] = ["honest", "excuse", "decline", "vague"];
+const TAGS: readonly Tag[] = ["honest", "excuse", "decline", "vague", "unclear"];
 export const EXCUSES: readonly ExcuseType[] = ["wifi", "health", "family", "transport", "other_work", "tech", "other"];
 
 const PLACE_WORDS: [Where, RegExp][] = [
@@ -165,7 +166,10 @@ export function parseReply(
   const plainPlayer = playerText.replace(/\u2019/g, "'");
   const sarcastic = SARCASM.test(plainPlayer);
   const partial = PARTIAL_PCT.test(plainPlayer);
-  const followup = o.followup === true || sarcastic;
+  let followup = o.followup === true || sarcastic || (FLAGS.gibberishGuard && tag === "unclear");
+  if (FLAGS.gibberishGuard && isClearShortAnswer(playerText)) {
+    followup = false;
+  }
 
   let claims: Claim[] = [];
   for (const c of !followup && Array.isArray(o.claims) ? o.claims : []) {
@@ -215,6 +219,22 @@ export function parseReply(
       excuseType = null;
       claims = [];
     }
+  } else if (FLAGS.gibberishGuard && !followup) {
+    if (BARE_NO.test(trimmedPlayer)) {
+      finalTag = "honest";
+      excuseType = null;
+      claims = [];
+    } else if (CLEAR_SHORT_VAGUE.test(trimmedPlayer) || (BARE_YES.test(trimmedPlayer) && finalTag === "unclear")) {
+      finalTag = "vague";
+      excuseType = null;
+      claims = [];
+    }
+  }
+
+  if (FLAGS.gibberishGuard && followup) {
+    finalTag = "unclear";
+    excuseType = null;
+    claims = [];
   }
 
   const rw = words(reply);

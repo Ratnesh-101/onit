@@ -104,6 +104,9 @@ function Run({ autopilot, onAgain }: { autopilot: boolean; onAgain(): void }) {
   const [busy, setBusy] = useState(false);
   const [story, setStory] = useState<Story | null>(null);
   const [truth, setTruth] = useState<Truth | null>(null);
+  const [retried, setRetried] = useState(false);
+  const [askText, setAskText] = useState(TOUR_PROMPT.ask);
+  const [unclearFallback, setUnclearFallback] = useState(false);
   const sent = useRef(false);
   const guard = useKeyGuard(phase);
   const screen = useRef<HTMLElement>(null);
@@ -129,7 +132,21 @@ function Run({ autopilot, onAgain }: { autopilot: boolean; onAgain(): void }) {
       ask: TOUR_PROMPT.ask,
     });
     const outcome = runTour(clean, result);
+    const isUnclear = FLAGS.gibberishGuard && !outcome && (result.followup || result.tag === "unclear");
     setBusy(false);
+    if (isUnclear) {
+      if (!retried) {
+        setRetried(true);
+        setAskText("I don't understand. Is the report done?");
+        setText("");
+        sent.current = false;
+        return;
+      }
+      setUnclearFallback(true);
+      setStory({ outcome: exampleOutcome(), example: true });
+      setPhase("leak");
+      return;
+    }
     if (outcome) {
       setStory({ outcome, example: false });
       setPhase("leak");
@@ -164,7 +181,9 @@ function Run({ autopilot, onAgain }: { autopilot: boolean; onAgain(): void }) {
     setPhase("end");
   }
 
-  const label = story?.example ? <p className={styles.example}>EXAMPLE LIE</p> : null;
+  const label = story?.example ? (
+    <p className={styles.example}>{unclearFallback ? "Let's say you told him this: EXAMPLE LIE" : "EXAMPLE LIE"}</p>
+  ) : null;
 
   if (phase === "leak" && story) {
     return (
@@ -205,7 +224,7 @@ function Run({ autopilot, onAgain }: { autopilot: boolean; onAgain(): void }) {
             </span>
             <b>Prof Iyer</b>
           </header>
-          <h1 className={styles.ask}>&ldquo;{TOUR_PROMPT.ask}&rdquo;</h1>
+          <h1 className={styles.ask}>&ldquo;{askText}&rdquo;</h1>
           <div className={styles.meter}>
             <span>Your report: 0%</span>
             <progress max={100} value={0} aria-label="Report progress" />
@@ -242,7 +261,9 @@ function Run({ autopilot, onAgain }: { autopilot: boolean; onAgain(): void }) {
 
       {phase === "honest" && (
         <section className={styles.panel}>
-          <h1 className={styles.ask}>Nothing to bust.</h1>
+          <h1 className={styles.ask}>
+            {FLAGS.honestyPays ? "You told the truth. Nobody made a group chat about you." : "Nothing to bust."}
+          </h1>
           <button type="button" className={styles.btn} autoFocus data-primary onClick={showExample}>
             see an example lie leak
           </button>

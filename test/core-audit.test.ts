@@ -73,11 +73,11 @@ test("rules: other is never compared, in either direction", () => {
   }
 });
 
-test("rules: the honest limit is shared by everyone, the third still costs 10", () => {
+test("rules: the honest limit is shared by everyone, the third still costs 6", () => {
   let s = newGame("normal", 1);
   for (const id of ["report", "poster", "deck"]) s = send(s, id, result({ tag: "honest" }));
   assert.deepEqual(["report", "poster", "deck"].map((id) => task(s, id).deadline), [780, 855, 1230]);
-  assert.deepEqual(s.trust, { iyer: 50, kavya: 50, arjun: 50 });
+  assert.deepEqual(s.trust, { iyer: 56, kavya: 56, arjun: 54 });
 });
 
 test("rules: decline drops the optional task only, and a mandatory one can still be missed", () => {

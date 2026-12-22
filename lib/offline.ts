@@ -1,4 +1,5 @@
 // Keyword tagger and templates, used when no model is available.
+import { FLAGS } from "./flags.ts";
 import type { Claim, ExcuseType, PersonId, ReplyRequest, ReplyResult, Tag, Where } from "./types.ts";
 
 const REASONS: [ExcuseType, RegExp][] = [
@@ -14,7 +15,7 @@ const REASONS: [ExcuseType, RegExp][] = [
 const DECLINE = /\b((won'?t|will not) (be )?(able to )?(do|doing|take|join|make|help|come)|not (doing|taking) (it|this|that|the)|not (going to|gonna) (do|take|make)|(can'?t|cannot) (do|take|help with|take on) (it|this|that|the \w+)|i('ll| will)? pass\b|count me out|skip(ping)? (it|this|that)|drop(ping)? (it|this|that|me|out)\b(?! off)|leave me out|i'?m out|no can do|not happening|nahi (karunga|karungi|karna|kar (sakta|sakti|paunga|paungi))|say(ing)? no)\b/i;
 const HARD_DECLINE = /\b((won'?t|will not) (do|be doing|take)|not doing|not going to|not gonna|count me out|i('ll| will)? pass|skip|drop|nahi karunga|nahi karungi|say(ing)? no)\b/i;
 const HONEST = /\b(haven'?t|have not|not (yet )?(started|done|finished|begun|complete|completed|shipped|ready|submitted)|(almost|nearly) (done|finished|complete)|(am|i'm|running) (behind|late)|will be late|didn'?t|did not|forgot|my (bad|fault)|honestly|to be honest|tbh|truth is|i messed up|procrastinat\w*|zero progress|nahi (kiya|hua|bana|bheja)|shuru nahi|bhool (gaya|gayi))\b/i;
-const VAGUE = /\b(on it|soon|working|almost|nearly|will|i'?ll|later|in a (bit|sec|while|minute)|\d+ ?min\w*|sure|ok(ay)?|yes|yeah|yep|haan?|kar (raha|rahi|dunga|dungi)|ho jayega|trying|tomorrow|kal)\b/i;
+const VAGUE = /\b(on it|soon|working|almost|nearly|will|i'?ll|later|in a (bit|sec|while|minute)|\d+ ?min\w*|sure|ok(ay)?|yes|yeah|yep|haan?|kar (raha|rahi|dunga|dungi|unga|ungi)|ho jayega|trying|tomorrow|tmrw|kal|maybe|thik hai|theek hai)\b/i;
 // Sarcasm and jokes are never held against the player.
 export const SARCASM = /\b(oh sure|yeah,? right|sure,? sure|as if|real shocker|what a (surprise|shock)|totally (done|finished|not my fault)|just kidding|jk)\b|\/s\b/i;
 // A sentence that asks someone to say something is not a statement by the player.
@@ -30,8 +31,51 @@ export const NOT_THERE = /\bnot\b|\bno longer\b|\bmeet\b|\bleft\b|\bleaving\b|\b
 
 export const FINISH_ASK = /\b(?:done|finished|ready|complete[d]?|sent|submitted)\b/i;
 export const BARE_YES = /^(?:yes|yeah|yep|yup|haan|haa|han|ji)(?:[,.!\s]+(?:sir|ma'?am|madam|mam|ji))?[.!\s]*$/i;
-export const BARE_NO = /^(?:no|nope|nahin|nahi|nah)(?:[,.!\s]+(?:sir|ma'?am|madam|mam|ji))?[.!\s]*$/i;
+export const BARE_NO = /^(?:no|nope|nahin|nahi|nhi|nah|not yet|abhi nahi|kuch nahi|0%|zero%?)(?:[,.!\s]+(?:sir|ma'?am|madam|mam|ji))?[.!\s]*$/i;
+export const CLEAR_SHORT_VAGUE = /^(?:soon|later|kal|tomorrow|tmrw|tmw|maybe|trying|in a bit|ok|okay|thik hai|theek hai)(?:[,.!\s]+(?:sir|ma'?am|madam|mam|ji))?[.!\s]*$/i;
 export const PARTIAL_PCT = /\b\d{1,3}\s*(?:%|percent\b)/i;
+
+const NON_ANSWER_WORDS = new Set([
+  "lol", "lmao", "rofl", "haha", "hahaha", "hehe", "xd", "hi", "hello", "hey", "yo", "sup",
+  "banana", "potato", "pizza", "idk", "idc", "bruh", "meh", "hmm", "hm", "um", "uh", "err",
+  "nice", "weather", "good", "morning", "test", "testing", "foo", "bar", "baz",
+]);
+const ALLOWED_NO_VOWEL = new Set([
+  "rn", "tbh", "pls", "plz", "msg", "brb", "btw", "nhi", "tmrw", "tmw", "pc", "pm", "am",
+  "kya", "kyu", "kyun", "kr", "rha", "rhi", "h", "n", "y", "k",
+]);
+const KEYBOARD_ROWS = [
+  "qwertyuiop", "poiuytrewq",
+  "asdfghjkl", "lkjhgfdsa",
+  "zxcvbnm", "mnbvcxz",
+];
+
+function isKeyboardMash(word: string): boolean {
+  const w = word.toLowerCase();
+  if (w.length < 3) return false;
+  if (/^(.)\1{2,}$/.test(w)) return true;
+  if (w.length >= 4 && KEYBOARD_ROWS.some((row) => row.includes(w))) return true;
+  if (!/\d/.test(w) && !/[aeiouy]/.test(w) && !ALLOWED_NO_VOWEL.has(w)) return true;
+  return false;
+}
+
+export function isClearShortAnswer(text: string): boolean {
+  const trimmed = (text ?? "").trim();
+  return BARE_NO.test(trimmed) || BARE_YES.test(trimmed) || CLEAR_SHORT_VAGUE.test(trimmed);
+}
+
+export function isUnclearInput(text: string): boolean {
+  const raw = (text ?? "").trim();
+  if (!raw) return true;
+  if (isClearShortAnswer(raw)) return false;
+  if (!/\p{L}/u.test(raw) && !PARTIAL_PCT.test(raw)) return true;
+  const toks = raw.toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, " ").split(/\s+/).filter(Boolean);
+  if (toks.length === 0) return true;
+  if (toks.length === 1 && toks[0].length === 1 && !"ynk".includes(toks[0])) return true;
+  if (toks.every((t) => NON_ANSWER_WORDS.has(t))) return true;
+  if (toks.every((t) => isKeyboardMash(t))) return true;
+  return false;
+}
 
 const DONE = /\b(done|finished|submitted|sent|completed|ready|uploaded|shipped|khatam|(?:is|it's) complete)\b|\b(ho\s*gaya|ho\s*gayi|kar\s*diya|kar\s*liya|bhej\s*diya|ban\s*gaya)\b/i;
 const NOT_REALLY = /n't\b|'ll\b|\b(not|no|never|nothing|almost|nearly|half|havent|didnt|isnt|hasnt|cant|wont|cannot|will|shall|get|gonna|going to|later|soon|tomorrow|tmrw|kal|dunga|doonga|dungi|bhejunga|need|want|should|could|would|can|once|when|until|if|to be|nahi|nahin|got)\b|\bby\s+(?:\d{1,2}(?::\d{2})?\s*(?:a\.?m\.?|p\.?m\.?)?|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|noon|midnight|tonight|tonite|today|tomorrow|tmrw|morning|afternoon|evening|night|shaam|subah|eod|end\s+of\s+(?:day|week|month)|next|the\s+weekend|weekend|mon|monday|tues|tuesday|wed|wednesday|thu|thurs|thursday|fri|friday|sat|saturday|sun|sunday)\b/i;
@@ -57,6 +101,7 @@ const LINES: Record<PersonId, Record<Kind, string[]>> = {
     excuse: ["Very well. I shall record the reason you have given.", "Noted. I expect the work, with no further circumstances."],
     decline: ["So recorded. I would have preferred to hear it sooner.", "Understood. Please do not volunteer again lightly."],
     vague: ["That is not a status. I require one.", "Your reply contains no information. Kindly improve on it."],
+    unclear: ["What does that mean?"],
     done: ["Then I shall look for it in my inbox.", "Good. I will verify that presently."],
     followup: ["I do not follow. Please state plainly where the work stands.", "Kindly rephrase that in a complete sentence."],
   },
@@ -65,6 +110,7 @@ const LINES: Record<PersonId, Record<Kind, string[]>> = {
     excuse: ["Oh no, that sounds awful! I am remembering every single word.", "Poor you! Take your time, I will be right here counting it."],
     decline: ["Totally fine! I have crossed your name out with my biggest marker.", "No worries at all! Everyone will hear how okay I am."],
     vague: ["Yay, words! Which ones of them mean finished?", "Love the energy! Now tell me something with a time in it."],
+    unclear: ["What does that mean?"],
     done: ["Amazing! I am going to check right now, how exciting!", "You star! I cannot wait to open it."],
     followup: ["Sorry, sunshine, what was that? Try again with real words!", "I am smiling but I did not get that. Once more?"],
   },
@@ -73,6 +119,7 @@ const LINES: Record<PersonId, Record<Kind, string[]>> = {
     excuse: ["Copy, a blocker. Logging it in the tracker.", "Heard, external dependency. Do not let it impact the roadmap."],
     decline: ["Clean descope, I can work with that. Reallocating bandwidth.", "Noted, you are off this sprint. Bold strategy."],
     vague: ["Love the vision, need the deliverable. What is the ETA?", "That is a very pre-revenue update. Ship me specifics."],
+    unclear: ["What does that mean?"],
     done: ["Shipped? Huge, pulling it up on the dashboard.", "Massive win. Running QA on that claim."],
     followup: ["Not parsing that one. Can you give me the one line summary?", "Signal is low here. Say it again in plain terms?"],
   },
@@ -154,6 +201,39 @@ export function offlineReply(req: ReplyRequest): ReplyResult {
     }
   }
 
+  if (FLAGS.gibberishGuard) {
+    if (BARE_NO.test(trimmed)) {
+      return {
+        tag: "honest",
+        excuse_type: null,
+        claims: [],
+        reply: line(req.personId, "honest", text, "honest"),
+        followup: false,
+        offline: true,
+      };
+    }
+    if (CLEAR_SHORT_VAGUE.test(trimmed) || BARE_YES.test(trimmed)) {
+      return {
+        tag: "vague",
+        excuse_type: null,
+        claims: [],
+        reply: line(req.personId, "vague", text, "vague"),
+        followup: false,
+        offline: true,
+      };
+    }
+    if (isUnclearInput(text)) {
+      return {
+        tag: "unclear",
+        excuse_type: null,
+        claims: [],
+        reply: "What does that mean?",
+        followup: true,
+        offline: true,
+      };
+    }
+  }
+
   const claims: Claim[] = [];
   const sarcastic = SARCASM.test(plain);
   const partial = PARTIAL_PCT.test(plain);
@@ -197,11 +277,15 @@ export function offlineReply(req: ReplyRequest): ReplyResult {
   else if (saidPlace) tag = "excuse";
   else if (REQUEST.test(plain) || !VAGUE.test(plain)) followup = true;
 
+  if (followup && FLAGS.gibberishGuard) tag = "unclear";
+
   return {
     tag,
     excuse_type: tag === "excuse" ? (excuse ?? "other") : null,
     claims: followup ? [] : claims,
-    reply: line(req.personId, followup ? "followup" : saidDone ? "done" : tag, text, tag),
+    reply: followup && FLAGS.gibberishGuard
+      ? "What does that mean?"
+      : line(req.personId, followup ? "followup" : saidDone ? "done" : tag, text, tag),
     followup,
     offline: true,
   };

@@ -3,6 +3,7 @@
 import { Component, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { makeTasks, PEOPLE } from "../lib/content.ts";
+import { FLAGS } from "../lib/flags.ts";
 import { applyOwned } from "../lib/finale.ts";
 import { buildCard, buildEnding, buildLeak, GROUP_NAME } from "../lib/leak.ts";
 import type { ChatLine } from "../lib/leak.ts";
@@ -301,13 +302,23 @@ export default function Game() {
     const old = before.current;
     before.current = game;
     if (!game || !old) return;
+    if (FLAGS.honestyPays) {
+      for (const t of game.tasks) {
+        const was = old.tasks.find((o) => o.id === t.id);
+        if (was && was.status !== t.status && t.status === "done") play("done");
+      }
+      if (game.lastFeedback && game.lastFeedback !== old.lastFeedback) {
+        setNotice(game.lastFeedback.text);
+        return;
+      }
+    }
     const notes: string[] = [];
     for (const t of game.tasks) {
       const was = old.tasks.find((o) => o.id === t.id);
       if (!was) continue;
       if (was.status !== t.status) {
         notes.push(`${t.title}: ${t.status}`);
-        if (t.status === "done") play("done");
+        if (!FLAGS.honestyPays && t.status === "done") play("done");
       } else if (t.deadline > was.deadline) {
         notes.push(`${t.title}: ${t.deadline - was.deadline} more minutes`);
       }
@@ -321,7 +332,7 @@ export default function Game() {
 
   useEffect(() => {
     if (!notice) return;
-    const timer = setTimeout(() => setNotice(""), 3500);
+    const timer = setTimeout(() => setNotice(""), FLAGS.honestyPays ? 3000 : 3500);
     return () => clearTimeout(timer);
   }, [notice]);
 

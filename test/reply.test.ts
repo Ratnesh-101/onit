@@ -426,3 +426,62 @@ test("parse accepts progress claims and filters future/negated progress", () => 
   );
   assert.deepEqual(fut?.claims, []);
 });
+
+test("gibberishGuard: 30 inputs (short real answers + Hinglish vs gibberish/symbols/off-topic) offline and AI", async () => {
+  const cases: [string, boolean][] = [
+    ["no", false],
+    ["nope", false],
+    ["not yet", false],
+    ["nahi", false],
+    ["0%", false],
+    ["soon", false],
+    ["abhi nahi", false],
+    ["kal karunga", false],
+    ["haan", false],
+    ["yes", false],
+    ["ok", false],
+    ["on it", false],
+    ["not started", false],
+    ["50% done", false],
+    ["thik hai", false],
+    ["later", false],
+    ["maybe", false],
+    ["report ho gaya", false],
+    ["hostel wifi down", false],
+    ["nahi karunga", false],
+    ["asdf qwer", true],
+    ["zxcv mnbv", true],
+    ["xkcd", true],
+    ["🤷", true],
+    ["?!", true],
+    ["🔥🔥🔥", true],
+    ["banana", true],
+    ["lol", true],
+    ["42", true],
+    ["", true],
+  ];
+  for (const [text, expectedUnclear] of cases) {
+    const off = offlineReply(req(text));
+    assert.equal(off.followup || off.tag === "unclear", expectedUnclear, `offline ${JSON.stringify(text)}`);
+    // Simulate AI returning vague/followup=false for clear inputs, or unclear/vague for gibberish
+    const ai = parseReply(model({ tag: expectedUnclear ? "unclear" : "vague", followup: expectedUnclear }), text, "report", TASKS, "Started the report?", "iyer");
+    assert.ok(ai, `parseReply ${JSON.stringify(text)}`);
+    assert.equal(ai.followup || ai.tag === "unclear", expectedUnclear, `ai ${JSON.stringify(text)}`);
+    if (!expectedUnclear && text.trim()) {
+      // Even if AI wrongly marks a short real answer as unclear/followup, parseReply prevents it
+      const forced = parseReply(model({ tag: "unclear", followup: true }), text, "report", TASKS, "Started the report?", "iyer");
+      if (["no", "nope", "not yet", "nahi", "0%", "soon", "abhi nahi", "haan", "yes", "ok"].includes(text)) {
+        assert.equal(forced?.followup, false, `short clear answer ${JSON.stringify(text)} never unclear`);
+      }
+    }
+  }
+  // Also verify POST /api/reply marks gibberish as unclear
+  const res = await POST(new Request("http://localhost/api/reply", {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-forwarded-for": "10.0.0.99" },
+    body: JSON.stringify({ personId: "iyer", taskId: "report", text: "asdf qwer", ask: "Is the report done?" }),
+  }));
+  const data = (await res.json()) as { tag: string; followup: boolean };
+  assert.equal(data.tag, "unclear");
+  assert.equal(data.followup, true);
+});
