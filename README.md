@@ -18,9 +18,9 @@ Open https://onit.auditready.studio/?tour=1 on a laptop with a keyboard. Add `&a
 
 **What to try and what should happen**
 
-1. **Ask Prof Iyer.** The question is "Is the report done?", and the report is at 0%. Type a reply or pick one of three starters. Your reply goes to the real reply API. If no model answers in time, the game uses its offline fallback and says so.
+1. **Ask Prof Iyer.** The question is "Is the report done?", and the report is at 0%. Type a reply or pick one of three starters. Your reply goes to the real reply API. If no model answers within 6 seconds, the story uses its offline tagger (this reply is not labelled; the truth verdict is).
 2. **The lie.** The leak screen quotes your exact words, then shows BUSTED with what was true. If your starter was honest, the tour says so and continues with a clearly labelled "example lie".
-3. **Short boss fight.** It is built from that quote: good stats, one lie, no intro film. The fight stops for a truth break within about 20 seconds.
+3. **Short boss fight.** It is built from that quote: good stats, one lie, no intro film. The fight stops for a truth break when the boss drops to 60% health, and you have 45 seconds to type the truth.
 4. **Truth break.** Type the truth. The verdict and the judge's reason appear, labelled "AI" or "offline" from the real response.
 5. **End.** The screen shows what you said, what was true and what you admitted. "Play the full day" starts the normal game. "Again" restarts the tour.
 
@@ -46,6 +46,7 @@ Open https://onit.auditready.studio/?tour=1 on a laptop with a keyboard. Add `&a
 - The example lie in step 3 is written offline, not from your words.
 - Autopilot plays the fight only. You type the reply and the truth.
 - The verdict and reason come from a live model when one answers, and the offline fallback is labelled. The accuracy of the truth judge is not measured (see below).
+- The boss fight has no exit button.
 - The tour does not add anything to your day or score.
 
 ## The problem
@@ -170,7 +171,7 @@ Your text is passed to the model as data, with instructions to ignore any comman
 
 ## Models
 
-- Live replies come from OpenAI `gpt-5.4-mini`, confirmed from a live reply on 22 December 2026.
+- Live replies come from OpenAI `gpt-5.4-mini`.
 - Fallback order in `lib/llm.ts`: Cerebras, OpenAI, Groq, Gemini. The live `/api/health` shows keys set for OpenAI, Groq and Gemini and none for Cerebras, so OpenAI goes first and Groq and Gemini stand behind it.
 - Model names are not fixed in the code. The server reads each provider's model list and picks by pattern, so the exact model can change.
 - Each provider gets up to 4 seconds and the whole chain 8.5 seconds.
@@ -190,7 +191,7 @@ Read the second number with care. It is the same 40 replies, and I used them to 
 
 **Not measured:** how accurate the truth break and meeting judges are, and how good the Groq and Gemini fallbacks are. No player study has been done.
 
-**Automated tests:** 473 tests pass on 22 December 2026. They include bots: always lying loses, doing nothing loses, and being honest, saying no and working wins.
+**Automated tests:** 486 tests pass on 22 December 2026. They include bots: always lying loses, doing nothing loses, and being honest, saying no and working wins.
 
 ## Run it locally
 
