@@ -1,0 +1,162 @@
+// Draws THE YES-MAN art. All positions are logical units on a 960x540 stage; floor is y = 430.
+export type Rarity = "broken" | "common" | "rare" | "epic" | "legendary" | "mythical";
+type Anim = { file: string; frames: number; fps: number; loop: boolean; cell?: number[]; anchor?: number[]; hand?: number[][] };
+type Manifest = {
+  boss: { pxPerUnit: number; anims: Record<string, Anim> };
+  player: { pxPerUnit: number; cell: number[]; anchor: number[]; anims: Record<string, Anim> };
+  blades: Record<string, { file: string; size: number[]; grip: number[] }>;
+  fx: Record<string, { file?: string }>;
+};
+export const FLOOR = 430;
+const BASE = "/boss/";
+const LAYERS = ["bg_far", "windows", "clock", "columns", "chairs", "floor", "foreground"];
+const PARALLAX: Record<string, number> = { bg_far: 0.05, windows: 0.12, clock: 0.12, columns: 0.3, chairs: 0.6, floor: 1, foreground: 1.25 };
+const SHARED = new Set(["columns", "chairs", "foreground"]);
+const img = new Map<string, HTMLImageElement>();
+let man: Manifest;
+
+const load = (file: string) =>
+  img.has(file) ? Promise.resolve() :
+  new Promise<void>((ok) => {
+    const i = new Image();
+    i.onload = () => { img.set(file, i); ok(); };
+    i.onerror = () => { console.warn("boss art missing", file); ok(); };
+    i.src = BASE + file;
+  });
+
+export async function loadBossArt() {
+  man = await (await fetch(BASE + "manifest.json")).json();
+  const files = [
+    ...Object.values(man.boss.anims).map((a) => a.file),
+    ...Object.values(man.player.anims).map((a) => a.file),
+    ...Object.values(man.blades).map((b) => b.file),
+    ...Object.values(man.fx).flatMap((f) => (f.file ? [f.file] : [])),
+    ...Object.keys(man.blades).map((r) => `fx/slash_${r}.webp`),
+    ...LAYERS.flatMap((l) => (SHARED.has(l) ? [`arena/${l}_a.webp`] : [`arena/${l}_a.webp`, `arena/${l}_c.webp`])),
+    "arena/rays_a.webp", "arena/rays_c.webp",
+  ];
+  await Promise.all(files.map(load));
+}
+
+const frameOf = (a: Anim, t: number) => {
+  const f = Math.max(0, Math.floor(t * a.fps));
+  return a.loop ? f % a.frames : Math.min(f, a.frames - 1);
+};
+
+function layer(c: CanvasRenderingContext2D, l: string, phase3: boolean, cam: number) {
+  const i = img.get(`arena/${l}_${phase3 && !SHARED.has(l) ? "c" : "a"}.webp`);
+  if (!i) return;
+  const s = 1.04;
+  // scaled about the floor line so every layer still meets the ground
+  c.drawImage(i, -960 * (s - 1) / 2 - cam * PARALLAX[l], FLOOR * (1 - s), 960 * s, 540 * s);
+}
+/** cam: -12..12, follow the player slightly */
+export function drawArenaBack(c: CanvasRenderingContext2D, phase3 = false, cam = 0) {
+  for (const l of LAYERS.slice(0, 6)) layer(c, l, phase3, cam);
+  const r = img.get(`arena/rays_${phase3 ? "c" : "a"}.webp`);
+  if (r) { c.save(); c.globalCompositeOperation = "lighter"; c.drawImage(r, 0, 0, 960, 540); c.restore(); }
+}
+export function drawArenaFront(c: CanvasRenderingContext2D, cam = 0) { layer(c, "foreground", false, cam); }
+
+export function drawShadow(c: CanvasRenderingContext2D, x: number, w: number, y = FLOOR + 3) {
+  c.save(); c.fillStyle = "rgba(0,0,0,.45)";
+  c.beginPath(); c.ellipse(x, y, w / 2, w * 0.05 + 2, 0, 0, 7); c.fill(); c.restore();
+}
+/** t = seconds since this animation started. face -1 = looking left. Never mirrors the text on his suit. */
+export function drawBoss(c: CanvasRenderingContext2D, anim: string, t: number, x: number, y: number, face: 1 | -1, phase3 = false, flash = 0, scale = 0.86) {
+  const A = man.boss.anims;
+  const base = phase3 && A[anim + "_p3"] ? anim + "_p3" : anim;
+  const a = A[face < 0 && A[base + "_L"] ? base + "_L" : base];
+  const i = a && img.get(a.file);
+  if (!i || !a.cell || !a.anchor) return;
+  const k = man.boss.pxPerUnit / scale, [w, h] = a.cell;
+  c.save();
+  if (flash > 0) c.filter = `brightness(${1 + flash * 2.5})`;
+  c.drawImage(i, frameOf(a, t) * w, 0, w, h, x - a.anchor[0] / k, y - a.anchor[1] / k, w / k, h / k);
+  c.restore();
+}
+export function drawPlayer(c: CanvasRenderingContext2D, anim: string, t: number, x: number, y: number, face: 1 | -1, weapon: Rarity | null) {
+  const a = man.player.anims[anim], i = a && img.get(a.file);
+  if (!i) return;
+  const k = man.player.pxPerUnit, [w, h] = man.player.cell, [ax, ay] = man.player.anchor, f = frameOf(a, t);
+  c.save(); c.translate(x, y); c.scale(face / k, 1 / k);
+  const b = weapon && anim !== "drink" ? man.blades[weapon] : null, bi = b && img.get(b.file), hand = a.hand?.[f];
+  if (b && bi && hand) {
+    c.save(); c.translate(hand[0] - ax, hand[1] - ay); c.rotate((hand[2] * Math.PI) / 180);
+    c.drawImage(bi, -b.grip[0], -b.grip[1]); c.restore();
+  }
+  c.drawImage(i, f * w, 0, w, h, -ax, -ay, w, h);
+  c.restore();
+}
+/** f = 0,1,2 across the swing; draw at the player's chest */
+export function drawSlash(c: CanvasRenderingContext2D, weapon: Rarity, f: number, x: number, y: number, face: 1 | -1) {
+  const i = img.get(`fx/slash_${weapon}.webp`);
+  if (!i) return;
+  const w = i.width / 3;
+  c.save(); c.translate(x, y); c.scale(face / 2, 0.5); c.drawImage(i, f * w, 0, w, i.height, -149, -207, w, i.height); c.restore();
+}
+/** anchor is 0..1 of the image; art is 2x so scale 1 = intended size */
+export function drawFx(c: CanvasRenderingContext2D, name: string, x: number, y: number, o: { rot?: number; scale?: number; alpha?: number; frame?: number; frames?: number; anchor?: [number, number] } = {}) {
+  const i = img.get(`fx/${name}.webp`);
+  if (!i) return;
+  const n = o.frames ?? 1, w = i.width / n, s = (o.scale ?? 1) / 2, [u, v] = o.anchor ?? [0.5, 0.5];
+  c.save(); c.globalAlpha *= o.alpha ?? 1; c.translate(x, y); c.rotate(o.rot ?? 0); c.scale(s, s);
+  c.drawImage(i, (o.frame ?? 0) * w, 0, w, i.height, -w * u, -i.height * v, w, i.height); c.restore();
+}
+/** the player's real quote in the bubble style */
+export function drawQuote(c: CanvasRenderingContext2D, text: string, x: number, y: number) {
+  const s = text.length > 22 ? text.slice(0, 21) + "..." : text;
+  c.save(); c.font = "700 14px 'JetBrains Mono', monospace"; c.textAlign = "center"; c.textBaseline = "middle";
+  const w = c.measureText(s).width + 28;
+  c.shadowColor = "rgba(255,80,60,.95)"; c.shadowBlur = 14; c.fillStyle = "#0e0d1a"; c.strokeStyle = "#ffdbb3"; c.lineWidth = 1.6;
+  c.beginPath(); c.roundRect(x - w / 2, y - 14, w, 28, 9); c.fill(); c.stroke();
+  c.beginPath(); c.moveTo(x - w * 0.22, y + 14); c.lineTo(x - w * 0.27, y + 24); c.lineTo(x - w * 0.12, y + 14); c.fill(); c.stroke();
+  c.shadowBlur = 0; c.fillRect(x - w * 0.22 + 1, y + 10, w * 0.1 - 2, 5); c.fillStyle = "#ffedd1"; c.fillText(s, x, y + 1); c.restore();
+}
+
+export type Attack = "slam" | "excuses" | "deadline" | "notifications" | "replyall";
+export type Zone = { x: number; y: number; w: number; h: number };
+/** FORESIGHT. p = 0..1 progress towards the hit. level 0 draws nothing, 1 the danger zone, 2 also the icon over his head. */
+export function drawForesight(c: CanvasRenderingContext2D, level: number, attack: Attack, zones: Zone[], p: number, bossX: number, headY = 112) {
+  if (level < 1) return;
+  c.save();
+  for (const z of zones) {
+    const a = 0.1 + 0.16 * p + 0.05 * Math.sin(p * 40);
+    const g = c.createLinearGradient(0, z.y, 0, z.y + z.h);
+    g.addColorStop(0, `rgba(120,215,255,${a * 0.25})`); g.addColorStop(1, `rgba(120,215,255,${a * 1.6})`);
+    c.fillStyle = g; c.fillRect(z.x, z.y, z.w, z.h);
+    c.strokeStyle = `rgba(170,235,255,${0.45 + 0.5 * p})`; c.lineWidth = 1.5; c.setLineDash([7, 5]); c.lineDashOffset = -p * 40;
+    c.strokeRect(z.x, z.y, z.w, z.h);
+    c.setLineDash([]); c.fillStyle = "rgba(200,245,255,.95)"; c.fillRect(z.x, z.y + z.h - 2, z.w * p, 2);
+  }
+  c.restore();
+  if (level > 1) drawFx(c, "icon_foresee_" + attack, bossX, headY - 26, { scale: 1.1 + 0.15 * Math.sin(p * 20) });
+}
+export type Hud = { hearts: number; maxHearts: number; chai: number; strength: number; mind: number; weapon: Rarity; weaponName: string; bossHp: number; bossMax: number; marks?: number[] };
+const RCOL: Record<Rarity, string> = { broken: "#9ea8bd", common: "#c7ccd6", rare: "#4d9eff", epic: "#b85cff", legendary: "#ffb329", mythical: "#fff2cc" };
+export function drawHud(c: CanvasRenderingContext2D, h: Hud) {
+  c.save();
+  for (let i = 0; i < h.maxHearts; i++) drawFx(c, i < h.hearts ? "icon_heart" : "icon_heart_empty", 34 + i * 34, 34, { scale: 0.72 });
+  for (let i = 0; i < h.chai; i++) drawFx(c, "icon_chai", 30 + i * 24, 66, { scale: 0.52 });
+  const stat = (name: string, label: string, v: number, x: number, col: string) => {
+    drawFx(c, "icon_" + name, x, 34, { scale: 0.7 });
+    c.font = "700 9px 'JetBrains Mono', monospace"; c.fillStyle = "#cfc6b4"; c.textAlign = "left"; c.fillText(label, x + 22, 30);
+    for (let i = 0; i < 2; i++) { c.fillStyle = i < v ? col : "rgba(255,255,255,.14)"; c.fillRect(x + 22 + i * 17, 36, 14, 5); }
+  };
+  stat("strength", "STRENGTH", h.strength, 770, "#ffb359"); stat("mind", "FORESIGHT", h.mind, 866, "#73d9ff");
+  c.textAlign = "right"; c.font = "700 12px 'JetBrains Mono', monospace"; c.fillStyle = RCOL[h.weapon]; c.shadowColor = RCOL[h.weapon]; c.shadowBlur = 8;
+  c.fillText(`${h.weapon.toUpperCase()}  ${h.weaponName}`, 940, 70); c.shadowBlur = 0;
+  const x = 250, w = 460, y = 508;
+  c.textAlign = "center"; c.font = "700 15px 'Bodoni Moda', Georgia, serif"; c.fillStyle = "#f2e9d6"; c.fillText("THE YES-MAN", 480, y - 8);
+  c.fillStyle = "rgba(5,6,14,.8)"; c.fillRect(x - 2, y - 2, w + 4, 11);
+  c.fillStyle = "#c21a24"; c.fillRect(x, y, w * Math.max(0, h.bossHp / h.bossMax), 7);
+  c.fillStyle = "#f2e9d6"; for (const m of h.marks ?? [0.6, 0.25]) c.fillRect(x + w * m - 1, y - 3, 2, 13);
+  c.strokeStyle = "rgba(242,233,214,.6)"; c.lineWidth = 1; c.strokeRect(x - 2.5, y - 2.5, w + 5, 12);
+  c.restore();
+}
+/** blade pointing up at rot = -PI/2. Used by the forging scene: starts where the film's cursor ends (480, 247). */
+export function drawBlade(c: CanvasRenderingContext2D, weapon: Rarity, x: number, y: number, rot = -Math.PI / 2, scale = 1, alpha = 1) {
+  const b = man.blades[weapon], i = b && img.get(b.file);
+  if (!i) return;
+  c.save(); c.globalAlpha *= alpha; c.translate(x, y); c.rotate(rot); c.scale(scale / 2, scale / 2); c.drawImage(i, -i.width / 2, -i.height / 2); c.restore();
+}

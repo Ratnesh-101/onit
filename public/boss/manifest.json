@@ -1,0 +1,821 @@
+{
+ "logical": [
+  960,
+  540
+ ],
+ "boss": {
+  "pxPerUnit": 1.5,
+  "anims": {
+   "idle": {
+    "file": "boss/idle.webp",
+    "frames": 6,
+    "fps": 7,
+    "loop": true,
+    "cell": [
+     533,
+     565
+    ],
+    "anchor": [
+     273,
+     562
+    ]
+   },
+   "idle_p3": {
+    "file": "boss/idle_p3.webp",
+    "frames": 6,
+    "fps": 7,
+    "loop": true,
+    "cell": [
+     533,
+     565
+    ],
+    "anchor": [
+     273,
+     562
+    ]
+   },
+   "walk": {
+    "file": "boss/walk.webp",
+    "frames": 6,
+    "fps": 9,
+    "loop": true,
+    "cell": [
+     585,
+     563
+    ],
+    "anchor": [
+     280,
+     560
+    ]
+   },
+   "walk_L": {
+    "file": "boss/walk_L.webp",
+    "frames": 6,
+    "fps": 9,
+    "loop": true,
+    "cell": [
+     585,
+     563
+    ],
+    "anchor": [
+     305,
+     560
+    ]
+   },
+   "walk_p3": {
+    "file": "boss/walk_p3.webp",
+    "frames": 6,
+    "fps": 9,
+    "loop": true,
+    "cell": [
+     585,
+     563
+    ],
+    "anchor": [
+     280,
+     560
+    ]
+   },
+   "walk_p3_L": {
+    "file": "boss/walk_p3_L.webp",
+    "frames": 6,
+    "fps": 9,
+    "loop": true,
+    "cell": [
+     585,
+     563
+    ],
+    "anchor": [
+     305,
+     560
+    ]
+   },
+   "slam_windup": {
+    "file": "boss/slam_windup.webp",
+    "frames": 4,
+    "fps": 12,
+    "loop": false,
+    "cell": [
+     646,
+     770
+    ],
+    "anchor": [
+     370,
+     767
+    ]
+   },
+   "slam_windup_L": {
+    "file": "boss/slam_windup_L.webp",
+    "frames": 4,
+    "fps": 12,
+    "loop": false,
+    "cell": [
+     646,
+     770
+    ],
+    "anchor": [
+     276,
+     767
+    ]
+   },
+   "slam_windup_p3": {
+    "file": "boss/slam_windup_p3.webp",
+    "frames": 4,
+    "fps": 12,
+    "loop": false,
+    "cell": [
+     646,
+     770
+    ],
+    "anchor": [
+     370,
+     767
+    ]
+   },
+   "slam_windup_p3_L": {
+    "file": "boss/slam_windup_p3_L.webp",
+    "frames": 4,
+    "fps": 12,
+    "loop": false,
+    "cell": [
+     646,
+     770
+    ],
+    "anchor": [
+     276,
+     767
+    ]
+   },
+   "slam": {
+    "file": "boss/slam.webp",
+    "frames": 3,
+    "fps": 20,
+    "loop": false,
+    "cell": [
+     546,
+     543
+    ],
+    "anchor": [
+     158,
+     540
+    ]
+   },
+   "slam_L": {
+    "file": "boss/slam_L.webp",
+    "frames": 3,
+    "fps": 20,
+    "loop": false,
+    "cell": [
+     563,
+     542
+    ],
+    "anchor": [
+     388,
+     539
+    ]
+   },
+   "slam_p3": {
+    "file": "boss/slam_p3.webp",
+    "frames": 3,
+    "fps": 20,
+    "loop": false,
+    "cell": [
+     546,
+     543
+    ],
+    "anchor": [
+     158,
+     540
+    ]
+   },
+   "slam_p3_L": {
+    "file": "boss/slam_p3_L.webp",
+    "frames": 3,
+    "fps": 20,
+    "loop": false,
+    "cell": [
+     563,
+     542
+    ],
+    "anchor": [
+     388,
+     539
+    ]
+   },
+   "cast": {
+    "file": "boss/cast.webp",
+    "frames": 4,
+    "fps": 12,
+    "loop": false,
+    "cell": [
+     758,
+     624
+    ],
+    "anchor": [
+     385,
+     621
+    ]
+   },
+   "cast_p3": {
+    "file": "boss/cast_p3.webp",
+    "frames": 4,
+    "fps": 12,
+    "loop": false,
+    "cell": [
+     758,
+     624
+    ],
+    "anchor": [
+     385,
+     621
+    ]
+   },
+   "deadline": {
+    "file": "boss/deadline.webp",
+    "frames": 4,
+    "fps": 12,
+    "loop": false,
+    "cell": [
+     722,
+     564
+    ],
+    "anchor": [
+     287,
+     561
+    ]
+   },
+   "deadline_L": {
+    "file": "boss/deadline_L.webp",
+    "frames": 4,
+    "fps": 12,
+    "loop": false,
+    "cell": [
+     722,
+     565
+    ],
+    "anchor": [
+     435,
+     562
+    ]
+   },
+   "deadline_p3": {
+    "file": "boss/deadline_p3.webp",
+    "frames": 4,
+    "fps": 12,
+    "loop": false,
+    "cell": [
+     722,
+     564
+    ],
+    "anchor": [
+     287,
+     561
+    ]
+   },
+   "deadline_p3_L": {
+    "file": "boss/deadline_p3_L.webp",
+    "frames": 4,
+    "fps": 12,
+    "loop": false,
+    "cell": [
+     722,
+     565
+    ],
+    "anchor": [
+     435,
+     562
+    ]
+   },
+   "replyall": {
+    "file": "boss/replyall.webp",
+    "frames": 4,
+    "fps": 12,
+    "loop": false,
+    "cell": [
+     635,
+     650
+    ],
+    "anchor": [
+     326,
+     647
+    ]
+   },
+   "stagger": {
+    "file": "boss/stagger.webp",
+    "frames": 3,
+    "fps": 14,
+    "loop": false,
+    "cell": [
+     547,
+     532
+    ],
+    "anchor": [
+     364,
+     529
+    ]
+   },
+   "stagger_L": {
+    "file": "boss/stagger_L.webp",
+    "frames": 3,
+    "fps": 14,
+    "loop": false,
+    "cell": [
+     547,
+     530
+    ],
+    "anchor": [
+     183,
+     527
+    ]
+   },
+   "kneel": {
+    "file": "boss/kneel.webp",
+    "frames": 4,
+    "fps": 8,
+    "loop": false,
+    "cell": [
+     531,
+     509
+    ],
+    "anchor": [
+     301,
+     478
+    ]
+   },
+   "kneel_L": {
+    "file": "boss/kneel_L.webp",
+    "frames": 4,
+    "fps": 8,
+    "loop": false,
+    "cell": [
+     531,
+     508
+    ],
+    "anchor": [
+     230,
+     477
+    ]
+   }
+  }
+ },
+ "player": {
+  "pxPerUnit": 2,
+  "anims": {
+   "idle": {
+    "file": "player/idle.webp",
+    "frames": 6,
+    "fps": 7,
+    "loop": true,
+    "hand": [
+     [
+      163.0,
+      142.0,
+      -62.0
+     ],
+     [
+      163.0,
+      143.9,
+      -59.4
+     ],
+     [
+      163.0,
+      143.9,
+      -59.4
+     ],
+     [
+      163.0,
+      142.0,
+      -62.0
+     ],
+     [
+      163.0,
+      140.1,
+      -64.6
+     ],
+     [
+      163.0,
+      140.1,
+      -64.6
+     ]
+    ]
+   },
+   "run": {
+    "file": "player/run.webp",
+    "frames": 6,
+    "fps": 14,
+    "loop": true,
+    "hand": [
+     [
+      134.5,
+      149.2,
+      158
+     ],
+     [
+      134.5,
+      144.5,
+      158
+     ],
+     [
+      134.5,
+      144.5,
+      158
+     ],
+     [
+      134.5,
+      149.2,
+      158
+     ],
+     [
+      134.5,
+      144.5,
+      158
+     ],
+     [
+      134.5,
+      144.5,
+      158
+     ]
+    ]
+   },
+   "jump": {
+    "file": "player/jump.webp",
+    "frames": 1,
+    "fps": 1,
+    "loop": false,
+    "hand": [
+     [
+      138.5,
+      139.7,
+      130
+     ]
+    ]
+   },
+   "fall": {
+    "file": "player/fall.webp",
+    "frames": 1,
+    "fps": 1,
+    "loop": false,
+    "hand": [
+     [
+      170.5,
+      118.7,
+      -40
+     ]
+    ]
+   },
+   "dash": {
+    "file": "player/dash.webp",
+    "frames": 1,
+    "fps": 1,
+    "loop": false,
+    "hand": [
+     [
+      146.6,
+      170.9,
+      178
+     ]
+    ]
+   },
+   "slash": {
+    "file": "player/slash.webp",
+    "frames": 3,
+    "fps": 18,
+    "loop": false,
+    "hand": [
+     [
+      106.4,
+      92.2,
+      -150
+     ],
+     [
+      187.7,
+      116.3,
+      8
+     ],
+     [
+      176.9,
+      140.2,
+      62
+     ]
+    ]
+   },
+   "hurt": {
+    "file": "player/hurt.webp",
+    "frames": 1,
+    "fps": 1,
+    "loop": false,
+    "hand": [
+     [
+      141.0,
+      86.0,
+      -95
+     ]
+    ]
+   },
+   "drink": {
+    "file": "player/drink.webp",
+    "frames": 1,
+    "fps": 1,
+    "loop": false,
+    "hand": [
+     [
+      156.3,
+      86.0,
+      60
+     ]
+    ]
+   }
+  },
+  "cell": [
+   300,
+   350
+  ],
+  "anchor": [
+   135.0,
+   215.0
+  ]
+ },
+ "blades": {
+  "broken": {
+   "file": "blades/broken.webp",
+   "size": [
+    256,
+    221
+   ],
+   "grip": [
+    81.0,
+    110.7
+   ],
+   "color": "#9ea8bc"
+  },
+  "common": {
+   "file": "blades/common.webp",
+   "size": [
+    275,
+    221
+   ],
+   "grip": [
+    81.0,
+    110.7
+   ],
+   "color": "#c6ccd6"
+  },
+  "rare": {
+   "file": "blades/rare.webp",
+   "size": [
+    294,
+    221
+   ],
+   "grip": [
+    81.0,
+    110.7
+   ],
+   "color": "#4c9eff"
+  },
+  "epic": {
+   "file": "blades/epic.webp",
+   "size": [
+    307,
+    221
+   ],
+   "grip": [
+    81.0,
+    110.7
+   ],
+   "color": "#b75bff"
+  },
+  "legendary": {
+   "file": "blades/legendary.webp",
+   "size": [
+    324,
+    221
+   ],
+   "grip": [
+    81.0,
+    110.7
+   ],
+   "color": "#ffb228"
+  },
+  "mythical": {
+   "file": "blades/mythical.webp",
+   "size": [
+    348,
+    221
+   ],
+   "grip": [
+    81.0,
+    110.7
+   ],
+   "color": "#fff2cc"
+  }
+ },
+ "fx": {
+  "slash_<rarity>": {
+   "frames": 3,
+   "cell": [
+    413,
+    413
+   ],
+   "pivot": [
+    149.5,
+    206.99999999999997
+   ]
+  },
+  "thumb_down": {
+   "file": "fx/thumb_down.webp",
+   "size": [
+    420,
+    640
+   ],
+   "anchorBottom": true
+  },
+  "shockwave": {
+   "file": "fx/shockwave.webp",
+   "size": [
+    936,
+    240
+   ],
+   "frames": 3
+  },
+  "clock_hand": {
+   "file": "fx/clock_hand.webp",
+   "size": [
+    1660,
+    170
+   ],
+   "pivot": [
+    80,
+    85
+   ]
+  },
+  "quote_on_it": {
+   "file": "fx/quote_on_it.webp",
+   "size": [
+    235,
+    150
+   ]
+  },
+  "quote_wifi_died": {
+   "file": "fx/quote_wifi_died.webp",
+   "size": [
+    303,
+    150
+   ]
+  },
+  "quote_almost_done": {
+   "file": "fx/quote_almost_done.webp",
+   "size": [
+    337,
+    150
+   ]
+  },
+  "quote_im_in_class_rn": {
+   "file": "fx/quote_im_in_class_rn.webp",
+   "size": [
+    405,
+    150
+   ]
+  },
+  "quote_5_mins": {
+   "file": "fx/quote_5_mins.webp",
+   "size": [
+    252,
+    150
+   ]
+  },
+  "quote_blank": {
+   "file": "fx/quote_blank.webp",
+   "size": [
+    354,
+    150
+   ]
+  },
+  "quote_broken": {
+   "file": "fx/quote_broken.webp",
+   "size": [
+    337,
+    150
+   ]
+  },
+  "notif": {
+   "file": "fx/notif.webp",
+   "size": [
+    330,
+    170
+   ]
+  },
+  "notif_bump": {
+   "file": "fx/notif_bump.webp",
+   "size": [
+    330,
+    170
+   ]
+  },
+  "title": {
+   "file": "fx/title.webp",
+   "size": [
+    1920,
+    1080
+   ]
+  },
+  "icon_heart": {
+   "file": "fx/icon_heart.webp",
+   "size": [
+    96,
+    96
+   ]
+  },
+  "icon_heart_empty": {
+   "file": "fx/icon_heart_empty.webp",
+   "size": [
+    96,
+    96
+   ]
+  },
+  "icon_chai": {
+   "file": "fx/icon_chai.webp",
+   "size": [
+    96,
+    96
+   ]
+  },
+  "icon_strength": {
+   "file": "fx/icon_strength.webp",
+   "size": [
+    96,
+    96
+   ]
+  },
+  "icon_mind": {
+   "file": "fx/icon_mind.webp",
+   "size": [
+    96,
+    96
+   ]
+  },
+  "icon_foresee_slam": {
+   "file": "fx/icon_foresee_slam.webp",
+   "size": [
+    96,
+    96
+   ]
+  },
+  "icon_foresee_excuses": {
+   "file": "fx/icon_foresee_excuses.webp",
+   "size": [
+    96,
+    96
+   ]
+  },
+  "icon_foresee_deadline": {
+   "file": "fx/icon_foresee_deadline.webp",
+   "size": [
+    96,
+    96
+   ]
+  },
+  "icon_foresee_notifications": {
+   "file": "fx/icon_foresee_notifications.webp",
+   "size": [
+    96,
+    96
+   ]
+  },
+  "icon_foresee_replyall": {
+   "file": "fx/icon_foresee_replyall.webp",
+   "size": [
+    96,
+    96
+   ]
+  }
+ },
+ "arena": {
+  "size": [
+   1920,
+   1080
+  ],
+  "floorY": 860,
+  "order": [
+   "bg_far",
+   "windows",
+   "clock",
+   "columns",
+   "chairs",
+   "floor",
+   "[actors]",
+   "foreground"
+  ],
+  "parallax": [
+   0.05,
+   0.12,
+   0.12,
+   0.3,
+   0.6,
+   1,
+   1.25
+  ],
+  "phase1": "_a",
+  "phase3": "_c (columns, chairs, foreground reuse _a)",
+  "rays": "additive (lighter)"
+ }
+}
