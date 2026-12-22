@@ -22,6 +22,9 @@ Status: the day, the typed replies, the leak, the receipts, and the Yes-Man boss
   - Structured AI call logging and automatic fallback to the next provider when a model returns an unreadable answer.
   - `Space` and `Enter` confirm on every screen (`E` kept as a hidden alias), with press guards so one press triggers one action.
   - Tour autopilot button moved to stay clear of HUD and receipts (bottom-left on large screens, top-right on narrow screens, top-centre on short landscape screens).
+  - If boss art fails or is slow, the fight draws a plain room, the player and the hazards, and keeps retrying the art. A bad frame no longer freezes the fight.
+  - Fewer false offline replies: meeting and group-chat lines try the next provider, a hung provider is moved to the back, and long meetings are no longer rejected.
+  - Weak builds: every hit does at least 1.8 damage (switch: `FLAGS.fairWeakBuild`).
 
 ## 90-second story
 
