@@ -23,7 +23,7 @@ type Overlay = "none" | "truth" | "dead" | "win" | "card";
 type WinStage = "kneel" | "ready" | "slashed" | "silence" | "drop";
 
 const TRUTH_SECONDS = BOSS.truthSeconds;
-const TOUR_TRUTH_SECONDS = 45;
+const TOUR_TRUTH_SECONDS = 30;
 const STATUS_MS = 1000;
 const JUDGE_TIMEOUT_MS = 6000;
 const RETRY_MS = 2000;
@@ -484,7 +484,7 @@ export default function BossFight({ setup, onDone, tour }: Props) {
                 if (el) placeDuckHint(el, duckHintAt.current.x, duckHintAt.current.y);
               }}
             >
-              J: slash the excuses
+              {tour ? "J / slash button: hit the excuses" : "J: slash the excuses"}
             </p>
           )}
           {duckHint && overlay === "none" && (
@@ -496,14 +496,14 @@ export default function BossFight({ setup, onDone, tour }: Props) {
                 if (el) placeDuckHint(el, duckHintAt.current.x, duckHintAt.current.y);
               }}
             >
-              S to duck
+              {tour ? "S / duck button: duck" : "S to duck"}
             </p>
           )}
         </div>
 
         {overlay === "none" && (
           <div className={styles.controlsHint} aria-hidden="true">
-            A/D or ←/→ move · S/↓ duck · W/↑/Space jump · J/X slash · K/Shift dash · E chai
+            {tour ? "Slash the Yes-Man (J or slash button) · " : ""}A/D or ←/→ move · S/↓ duck · W/↑/Space jump · J/X slash · K/Shift dash · E chai
           </div>
         )}
 
@@ -545,7 +545,7 @@ export default function BossFight({ setup, onDone, tour }: Props) {
                       }}
                       onClick={continueTruth}
                     >
-                      continue
+                      {tour ? "see the story" : "continue"}
                     </button>
                   </div>
                 </>

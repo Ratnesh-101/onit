@@ -168,7 +168,7 @@ function Run({ autopilot, onAgain }: { autopilot: boolean; onAgain(): void }) {
               maxLength={200}
               disabled={busy}
               aria-label="Your reply to Prof Iyer"
-              placeholder="type your reply"
+              placeholder="lie or tell the truth"
               onChange={(e) => setText(e.target.value)}
             />
             <button className={styles.btn} type="submit" disabled={busy || !text.trim()}>
@@ -202,11 +202,11 @@ function Run({ autopilot, onAgain }: { autopilot: boolean; onAgain(): void }) {
             {HEADLINE[story.outcome.receipts[0].verdict]}
           </h1>
           <p>{story.example ? "The example lie said:" : "You said:"}</p>
-          <blockquote className={styles.quote} dir="auto">{story.outcome.quote}</blockquote>
+          <blockquote className={styles.quote} dir="auto">{story.example ? story.outcome.quote : said}</blockquote>
           <p>What was true:</p>
           <p className={styles.fact}>{story.outcome.truth}</p>
-          <button type="button" className={styles.btn} onClick={() => setPhase("fight")}>
-            face the Yes-Man
+          <button type="button" className={styles.btn} autoFocus onClick={() => setPhase("fight")} onKeyDown={(e) => { if (e.repeat) e.preventDefault(); }}>
+            face the Yes-Man (boss fight)
           </button>
         </section>
       )}
@@ -221,7 +221,7 @@ function Run({ autopilot, onAgain }: { autopilot: boolean; onAgain(): void }) {
             </>
           )}
           <p>{story.example ? "The example lie:" : "What you said:"}</p>
-          <blockquote className={styles.quote} dir="auto">{story.outcome.quote}</blockquote>
+          <blockquote className={styles.quote} dir="auto">{story.example ? story.outcome.quote : said}</blockquote>
           <p>What was true:</p>
           <p className={styles.fact}>{story.outcome.truth}</p>
           <p>What you admitted:</p>
@@ -240,7 +240,7 @@ function Run({ autopilot, onAgain }: { autopilot: boolean; onAgain(): void }) {
             </p>
           )}
           <div className={styles.row}>
-            <button type="button" className={styles.btn} onClick={() => window.location.assign("/")}>
+            <button type="button" className={styles.btn} autoFocus onClick={() => window.location.assign("/")} onKeyDown={(e) => { if (e.repeat) e.preventDefault(); }}>
               Play the full day
             </button>
             <button type="button" className={styles.btn} onClick={onAgain}>
@@ -267,7 +267,7 @@ export default function Tour({ auto }: { auto: boolean }) {
       <Run key={run} autopilot={autopilot} onAgain={() => setRun((n) => n + 1)} />
       <div className={styles.dock}>
         {autopilot && (
-          <p className={styles.banner} role="status">
+          <p className={styles.banner}>
             AUTOPILOT ON
           </p>
         )}

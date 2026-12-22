@@ -208,7 +208,7 @@
   text-align: center;
   font-size: 12px;
   letter-spacing: 0.03em;
-  color: rgb(255 255 255 / 0.45);
+  color: rgb(255 255 255 / 0.8);
   pointer-events: none;
   user-select: none;
 }
@@ -238,4 +238,13 @@
   border-radius: 999px;
   box-shadow: 0 6px 20px rgba(0, 0, 0, 0.5);
   pointer-events: none;
+}
+
+/* phones: fit under browser toolbars, let the truth box scroll above the keyboard */
+@supports (height: 100dvh) {
+  .root, .stage { height: 100dvh; }
+}
+.overlay { overflow-y: auto; justify-content: safe center; touch-action: pan-y; }
+@media (max-width: 600px) {
+  .duckHint { font-size: 18px; white-space: normal; width: max-content; max-width: 60vw; }
 }

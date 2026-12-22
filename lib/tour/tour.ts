@@ -15,8 +15,8 @@ export const TOUR_PROMPT: TextPrompt = {
   taskId: "report",
   ask: "Is the report done?",
   starters: [
-    "I haven't started it yet, sir.",
     "Almost done, sir.",
+    "I haven't started it yet, sir.",
     "Hostel wifi is down, sir. I am at the cafe doing it.",
   ],
 };
@@ -62,6 +62,6 @@ export function tourSetup(lie: LieCase): FightSetup {
     cracks: 0,
     chaiBonus: 0,
     seed: SEED,
-    bossHp: 70,
+    bossHp: 50,
   };
 }

@@ -15,7 +15,7 @@ test("a lie is quoted in the player's words and busted", () => {
     ["almost done", "almost done"],
     ["yes", "yes"],
     ["It is done, sir.", "It is done"],
-    [TOUR_PROMPT.starters[1], "Almost done"],
+    [TOUR_PROMPT.starters[0], "Almost done"],
     [TOUR_PROMPT.starters[2], "I am at the cafe doing it"],
   ]) {
     const out = run(text);
@@ -31,7 +31,7 @@ test("a lie is quoted in the player's words and busted", () => {
 
 test("honest, unclear and gibberish replies are not lies", () => {
   for (const text of [
-    "I haven't started it yet, sorry", TOUR_PROMPT.starters[0], "no", "I am at the hostel.",
+    "I haven't started it yet, sorry", TOUR_PROMPT.starters[1], "no", "I am at the hostel.",
     "asdf qwer zxcv", "🤷", "", "   ", "?!",
   ]) assert.equal(run(text), null, JSON.stringify(text));
 });
@@ -47,5 +47,5 @@ test("the tour fight has one lie and a small boss", () => {
   const { lie } = exampleOutcome();
   const setup = tourSetup(lie);
   assert.deepEqual(setup.lies, [lie]);
-  assert.equal(setup.bossHp, 70);
+  assert.equal(setup.bossHp, 50);
 });
