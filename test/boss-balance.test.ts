@@ -42,8 +42,8 @@ function checkFrames(setup: ReturnType<typeof setupFor>, seeds: number[]) {
   return { problems, lastHpDrop: 0 };
 }
 
-test("flag off: YESMAN stays false", () => {
-  assert.equal(YESMAN, false);
+test("the fight is the normal ending (flag on)", () => {
+  assert.equal(YESMAN, true);
 });
 
 test("no unfair hits: nothing hurts during a warning, 1 heart per hit, 1 s invincibility", () => {

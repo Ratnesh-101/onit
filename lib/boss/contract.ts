@@ -1,7 +1,7 @@
 // THE YES-MAN: shared contract. All numbers live here. Do not change without the integrator.
 // TS rules: explicit .ts imports, erasable syntax only (no enums / parameter properties).
 
-export const YESMAN = false; // flag: when true the finale is this fight; off = current finale
+export const YESMAN = true; // flag: when true the finale is this fight; off = current finale
 
 export type Pips = 0 | 1 | 2;
 export type Stats = { food: Pips; strength: Pips; focus: Pips };

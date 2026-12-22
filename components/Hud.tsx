@@ -67,7 +67,7 @@ export default function Hud({ game, offline, yesman }: { game: GameState; offlin
         {STAT_KEYS.map((k) => {
           const level = statsFrom(game)[k];
           return (
-            <div key={k} className={styles.person} data-testid={`stat-${k}`}>
+            <div key={k} className={styles.line} data-testid={`stat-${k}`}>
               <span><b>{STAT_NAMES[k]}</b> <small>{STAT_EFFECTS[k]}</small></span>
               <span aria-label={`${level} of 2`} style={{ display: "inline-flex", gap: 4, marginLeft: "auto" }}>
                 {[0, 1].map((i) => (
