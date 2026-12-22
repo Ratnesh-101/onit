@@ -2,6 +2,7 @@
 
 import { WEAPONS } from "../lib/boss/contract.ts";
 import { rarityFor, statsFrom } from "../lib/boss/rarity.ts";
+import { classLine } from "../lib/classline.ts";
 import { PEOPLE, PLACES, STAT_EFFECTS, STAT_NAMES } from "../lib/content.ts";
 import { pct } from "../lib/progress.ts";
 import type { GameState, PersonId, Task } from "../lib/types.ts";
@@ -72,21 +73,32 @@ export default function Hud({ game, offline, yesman }: { game: GameState; offlin
         {STAT_KEYS.map((k) => {
           const level = statsFrom(game)[k];
           const color = STAT_COLORS[k];
+          const hint =
+            k === "food"
+              ? { text: level >= 2 ? "Full" : "Eat at: Cafe counter", open: false }
+              : k === "strength"
+                ? { text: level >= 2 ? "Full" : "Lift at: Gym bench", open: false }
+                : classLine(game.minute, level, (game.statWork?.focus ?? 0) > 0);
           return (
-            <div key={k} className={styles.line} data-testid={`stat-${k}`}>
-              <span><b>{STAT_NAMES[k]}</b> <small>{STAT_EFFECTS[k]}</small></span>
-              <span aria-label={`${level} of 2`} style={{ display: "inline-flex", gap: 4, marginLeft: "auto" }}>
-                {[0, 1].map((i) => (
-                  <i
-                    key={i}
-                    style={
-                      i < level
-                        ? { width: 16, height: 8, borderRadius: 2, boxSizing: "border-box", background: color }
-                        : { width: 16, height: 8, borderRadius: 2, boxSizing: "border-box", background: "transparent", border: `2px solid ${color}` }
-                    }
-                  />
-                ))}
-              </span>
+            <div key={k} data-testid={`stat-${k}`}>
+              <div className={styles.line}>
+                <span><b>{STAT_NAMES[k]}</b> <small>{STAT_EFFECTS[k]}</small></span>
+                <span aria-label={`${level} of 2`} style={{ display: "inline-flex", gap: 4, marginLeft: "auto" }}>
+                  {[0, 1].map((i) => (
+                    <i
+                      key={i}
+                      style={
+                        i < level
+                          ? { width: 16, height: 8, borderRadius: 2, boxSizing: "border-box", background: color }
+                          : { width: 16, height: 8, borderRadius: 2, boxSizing: "border-box", background: "transparent", border: `2px solid ${color}` }
+                      }
+                    />
+                  ))}
+                </span>
+              </div>
+              <small className={hint.open ? `${styles.statHint} ${styles.classOpenPulse}` : styles.statHint}>
+                {hint.text}
+              </small>
             </div>
           );
         })}

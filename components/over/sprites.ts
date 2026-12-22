@@ -401,6 +401,7 @@ type BuildingSpec = {
   w: number;
   h: number;
   label: string;
+  iconKind: "bed" | "book" | "plate" | "dumbbell";
   roof: string;
   roofHi: string;
   roofDark: string;
@@ -486,6 +487,73 @@ function drawOneBuilding(ctx: Canvas2D, b: BuildingSpec, dusk: boolean): void {
   ctx.textBaseline = "middle";
   ctx.fillStyle = "#fff6dd";
   ctx.fillText(b.label, doorCx, signY + 5);
+
+  drawBuildingIcon(ctx, b.iconKind, doorCx, signY + 11);
+}
+
+const BUILDING_ICONS: Record<BuildingSpec["iconKind"], { palette: Record<string, string>; rows: string[] }> = {
+  bed: {
+    palette: { f: "#8a5a2b", p: "#f2f2f2", m: "#c34a4a", k: "#4a3520" },
+    rows: [
+      "..........",
+      ".ffffffff.",
+      ".fppmmmmf.",
+      ".fppmmmmf.",
+      ".ffffffff.",
+      ".k......k.",
+      "..........",
+    ],
+  },
+  book: {
+    palette: { c: "#3b6ea5", p: "#f4f1e8" },
+    rows: [
+      ".c......c.",
+      "ccp....pcc",
+      "cpp....ppc",
+      "cpp....ppc",
+      "cppp..pppc",
+      ".cccccccc.",
+      "..........",
+    ],
+  },
+  plate: {
+    palette: { w: "#e8e8e8", d: "#c9ced3", f: "#e0902f" },
+    rows: [
+      "....ff....",
+      "...ffff...",
+      "wwwwwwwwww",
+      "wddddddddw",
+      ".wwwwwwww.",
+      "...wwww...",
+      "..........",
+    ],
+  },
+  dumbbell: {
+    palette: { i: "#8b93a1", k: "#525a66" },
+    rows: [
+      "..........",
+      "ii......ii",
+      "ii......ii",
+      "iikkkkkkii",
+      "ii......ii",
+      "ii......ii",
+      "..........",
+    ],
+  },
+};
+
+function drawBuildingIcon(ctx: Canvas2D, kind: BuildingSpec["iconKind"], cx: number, y: number): void {
+  const art = BUILDING_ICONS[kind];
+  const w = art.rows[0].length;
+  const x0 = Math.round(cx - w / 2);
+  for (let r = 0; r < art.rows.length; r++) {
+    for (let c = 0; c < w; c++) {
+      const ch = art.rows[r][c];
+      if (ch === ".") continue;
+      ctx.fillStyle = art.palette[ch];
+      ctx.fillRect(x0 + c, y + r, 1, 1);
+    }
+  }
 }
 
 /** Draw the 3 (or 4 with gym) campus buildings as cohesive structures with roofs, windows, and signs. */
@@ -493,19 +561,19 @@ export function drawCampusBuildings(ctx: Canvas2D, hasGym: boolean, minute: numb
   const dusk = isEvening(minute);
   const buildings: BuildingSpec[] = [
     {
-      x: 2, y: 2, w: 5, h: 3, label: "HOSTEL",
+      x: 2, y: 2, w: 5, h: 3, label: "HOSTEL", iconKind: "bed",
       roof: dusk ? "#6e342d" : "#96473d", roofHi: dusk ? "#87433a" : "#b55a4e", roofDark: "#4a221d",
       wall: dusk ? "#9e8e75" : "#cfc0a5", wallShade: dusk ? "#82735d" : "#b09f84", trim: "#5c4033",
       doorSide: "south", winCols: [8, 22, 50, 64],
     },
     {
-      x: 13, y: 2, w: 5, h: 3, label: "CLASS",
+      x: 13, y: 2, w: 5, h: 3, label: "CLASSROOM", iconKind: "book",
       roof: dusk ? "#2d3d52" : "#3f5775", roofHi: dusk ? "#3e536e" : "#567499", roofDark: "#1f2a38",
       wall: dusk ? "#6c7685" : "#95a0b2", wallShade: dusk ? "#555e6b" : "#788394", trim: "#363e4a",
       doorSide: "south", winCols: [8, 22, 50, 64],
     },
     {
-      x: 8, y: 8, w: 5, h: 3, label: "CAFE",
+      x: 8, y: 8, w: 5, h: 3, label: "CAFE", iconKind: "plate",
       roof: dusk ? "#5e2828" : "#853838", roofHi: dusk ? "#7a3636" : "#a84a4a", roofDark: "#3d1919",
       wall: dusk ? "#7d543a" : "#ad7653", wallShade: dusk ? "#613f2a" : "#8c5c3e", trim: "#e6d5b8",
       doorSide: "north", winCols: [8, 22, 50, 64],
@@ -513,7 +581,7 @@ export function drawCampusBuildings(ctx: Canvas2D, hasGym: boolean, minute: numb
   ];
   if (hasGym) {
     buildings.push({
-      x: 2, y: 9, w: 3, h: 2, label: "GYM",
+      x: 2, y: 9, w: 3, h: 2, label: "GYM", iconKind: "dumbbell",
       roof: dusk ? "#242c38" : "#323d4d", roofHi: dusk ? "#344052" : "#4a5a70", roofDark: "#181e26",
       wall: dusk ? "#313b47" : "#445161", wallShade: dusk ? "#232b34" : "#323d4a", trim: "#34d399",
       doorSide: "north", winCols: [6, 32],

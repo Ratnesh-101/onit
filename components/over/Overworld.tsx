@@ -264,9 +264,25 @@ function drawFrame(
     drawSpeechLabel(ctx, sp.x, sp.y - 14, sign.text);
   }
 
-  // Station name labels within 2 tiles (except the currently faced station which shows the E prompt)
+  // Station name labels: day-stat stations are visible from anywhere in the room;
+  // task stations within 2 tiles (except the currently faced station which shows the E prompt).
   for (const st of map.stations) {
     if (st === facedStation) continue;
+    const stat = statOf(st.taskId);
+    if (stat !== null) {
+      const next = nextClassStart(minute);
+      const label =
+        stat === "food"
+          ? "EAT HERE"
+          : stat === "strength"
+            ? "LIFT HERE"
+            : next !== null
+              ? `FRONT-ROW SEAT ${clockText(next)}`
+              : "FRONT-ROW SEAT";
+      const s = toScreen(st.at.x * TILE_SIZE + TILE_SIZE / 2, st.at.y * TILE_SIZE);
+      drawSpeechLabel(ctx, s.x, s.y - 16, label);
+      continue;
+    }
     if (isNearTile(mover.tile, st.at, 2)) {
       const s = toScreen(st.at.x * TILE_SIZE + TILE_SIZE / 2, st.at.y * TILE_SIZE);
       drawSpeechLabel(ctx, s.x, s.y - 16, st.label);

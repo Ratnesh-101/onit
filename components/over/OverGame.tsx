@@ -1,8 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { canNpcHelp, classSoon, focusOpen, nextClassStart, statOf, withStatTasks } from "../../lib/rules.ts";
-import { CLASS_EARLY_MINUTES, PEOPLE } from "../../lib/content.ts";
+import { canNpcHelp, focusOpen, nextClassStart, statOf, withStatTasks } from "../../lib/rules.ts";
+import { CLASS_EARLY_MINUTES, CLASS_SIGN_MINUTES, CLASS_STARTS, PEOPLE } from "../../lib/content.ts";
 import { greet, whatsGoingOn } from "../../lib/over/dialogue.ts";
 import { appendLog, createLog } from "../../lib/over/log.ts";
 import type { Log } from "../../lib/over/log.ts";
@@ -81,13 +81,22 @@ const START = { map: "hostel" as const, tile: { x: 4, y: 4 }, facing: "down" as 
 const VIEW_MAPS = withDayStats(MAPS);
 
 // Rohan at 9 AM, once, after the "talk to people" tip has gone.
-const ROHAN_FOOD_LINE = "eat. lift. go to class. tonight's going to be bad.";
+const ROHAN_FOOD_LINE = "eat at the cafe. lift at the gym. class at 10, 1 and 4. tonight's going to be bad.";
 
-// Door signs on campus. The classroom sign only shows in the 15 minutes before a class.
+// Door signs on campus. Classroom door shows countdown before class, then CLASS OPEN.
 const GYM_SIGN = { map: "campus" as MapId, tile: GYM_DOOR_TILE, text: "GYM" };
 function daySigns(minute: number): { map: MapId; tile: Tile; text: string }[] {
   const out = [GYM_SIGN];
-  if (classSoon(minute)) out.push({ map: "campus", tile: CLASSROOM_DOOR_TILE, text: "CLASS IN 15 MIN" });
+  for (const s of CLASS_STARTS) {
+    if (s <= minute && minute <= s + CLASS_EARLY_MINUTES) {
+      out.push({ map: "campus", tile: CLASSROOM_DOOR_TILE, text: "CLASS OPEN" });
+      break;
+    }
+    if (s - CLASS_SIGN_MINUTES <= minute && minute < s) {
+      out.push({ map: "campus", tile: CLASSROOM_DOOR_TILE, text: `CLASS IN ${Math.ceil(s - minute)} MIN` });
+      break;
+    }
+  }
   return out;
 }
 const TIP_MS = 4500;

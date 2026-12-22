@@ -1,7 +1,7 @@
 .hud { width: clamp(310px, 24vw, 430px); max-width: 100%; min-width: 0; display: flex; flex-direction: column; gap: clamp(4px, 0.7vh, 8px); }
 @media (min-width: 900px) {
   .hud { height: 100%; min-height: 0; overflow: hidden; }
-  .box:last-child { flex: 1 1 0; min-height: 0; justify-content: space-between; }
+  .box:last-child { flex: 1 1 0; min-height: 0; justify-content: flex-start; gap: clamp(4px, 0.7vh, 8px); }
 }
 @media (max-width: 899px) {
   .hud { width: min(400px, 100%); }
@@ -21,3 +21,9 @@
 .line small { color: var(--mist); }
 .soon { color: var(--red); }
 .done { color: var(--lime); }
+.statHint { display: block; font-size: clamp(10px, 1.2vh, 11px); color: var(--mist); line-height: 1.1; }
+.classOpenPulse { color: #5a8fd8; font-weight: 600; animation: classPulse 1.8s ease-in-out infinite; }
+@keyframes classPulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.45; }
+}
