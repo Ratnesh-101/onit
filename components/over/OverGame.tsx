@@ -1,12 +1,12 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { canNpcHelp } from "../../lib/rules.ts";
+import { canNpcHelp, statOf, withStatTasks } from "../../lib/rules.ts";
 import { PEOPLE } from "../../lib/content.ts";
 import { greet, whatsGoingOn } from "../../lib/over/dialogue.ts";
 import { appendLog, createLog } from "../../lib/over/log.ts";
 import type { Log } from "../../lib/over/log.ts";
-import { MAPS } from "../../lib/over/maps.ts";
+import { MAPS, withStatStations } from "../../lib/over/maps.ts";
 import { NPCS } from "../../lib/over/npc.ts";
 import { createSession, facedNpc, frame } from "../../lib/over/session.ts";
 import type { Session } from "../../lib/over/session.ts";
@@ -28,6 +28,7 @@ type Props = {
   paused: boolean;
   onFrame(dtSeconds: number, place: Where, working: boolean, taskId: string | null): void;
   runId: number;
+  yesman: boolean; // day-stat stations, their tasks and the Rohan food line only exist with the flag on
 };
 
 type DialogueState = null | {
@@ -38,6 +39,13 @@ type DialogueState = null | {
 };
 
 const START = { map: "hostel" as const, tile: { x: 4, y: 4 }, facing: "down" as const };
+
+// The maps with the day-stat stations (cafe counter, gym, study desk) added as stations.
+const VIEW_MAPS = withStatStations(MAPS);
+
+// Rohan at 9 AM, once, after the "talk to people" tip has gone.
+const ROHAN_FOOD_LINE = "eat something, bro. tonight's going to be bad.";
+const TIP_MS = 4500;
 
 const DIR_KEYS: Record<string, Dir> = {
   ArrowUp: "up",
@@ -66,7 +74,7 @@ function isInputTarget(target: EventTarget | null): boolean {
   return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || target.isContentEditable;
 }
 
-export default function OverGame({ game, paused, onFrame, runId }: Props) {
+export default function OverGame({ game, paused, onFrame, runId, yesman }: Props) {
   const [session, setSession] = useState<Session>(() => createSession(MAPS, START));
   const [dialogue, setDialogue] = useState<DialogueState>(null);
   const [npcShout, setNpcShout] = useState<{ npcId: NpcId; line: string; untilMs: number } | null>(null);
@@ -81,6 +89,8 @@ export default function OverGame({ game, paused, onFrame, runId }: Props) {
   const ePressedRef = useRef(false);
   const pendingHelpRef = useRef<NpcId | null>(null);
   const rohanTipShownRef = useRef(false);
+  const rohanTipUntilRef = useRef(0);
+  const rohanFoodShownRef = useRef(false);
   const logRef = useRef<Log>(createLog());
   const prevPlaceRef = useRef<Where>("hostel");
   const prevWorkRef = useRef<{ place: Where; taskId: string | null }>({ place: "hostel", taskId: null });
@@ -118,6 +128,8 @@ export default function OverGame({ game, paused, onFrame, runId }: Props) {
     ePressedRef.current = false;
     pendingHelpRef.current = null;
     rohanTipShownRef.current = false;
+    rohanTipUntilRef.current = 0;
+    rohanFoodShownRef.current = false;
     logRef.current = createLog();
     prevPlaceRef.current = "hostel";
     prevWorkRef.current = { place: "hostel", taskId: null };
@@ -223,7 +235,8 @@ export default function OverGame({ game, paused, onFrame, runId }: Props) {
 
       if (!p && !dlg && !rohanTipShownRef.current) {
         rohanTipShownRef.current = true;
-        setNpcShout({ npcId: "rohan", line: "talk to people, bro. they help.", untilMs: now + 4500 });
+        setNpcShout({ npcId: "rohan", line: "talk to people, bro. they help.", untilMs: now + TIP_MS });
+        rohanTipUntilRef.current = now + TIP_MS;
       }
 
       let ePressed = ePressedRef.current;
@@ -243,7 +256,7 @@ export default function OverGame({ game, paused, onFrame, runId }: Props) {
       }
 
       const frozen = p || dlg !== null || document.hidden;
-      const res = frame(sessionRef.current, MAPS, g, dtMs, {
+      const res = frame(sessionRef.current, yesman ? VIEW_MAPS : MAPS, yesman ? withStatTasks(g) : g, dtMs, {
         held: heldRef.current,
         ePressed,
         space: spaceRef.current,
@@ -269,6 +282,13 @@ export default function OverGame({ game, paused, onFrame, runId }: Props) {
         setNpcShout(null);
       }
 
+      // Runs after the shout clean-up above, so this line is the one left on screen.
+      if (yesman && !p && !dlg && rohanTipShownRef.current && !rohanFoodShownRef.current
+        && now >= rohanTipUntilRef.current && npcCheck.shout === null) {
+        rohanFoodShownRef.current = true;
+        setNpcShout({ npcId: "rohan", line: ROHAN_FOOD_LINE, untilMs: now + 5000 });
+      }
+
       const minute = Math.floor(g.minute);
       const prevPlace = prevPlaceRef.current;
       if (res.place !== prevPlace) {
@@ -283,7 +303,8 @@ export default function OverGame({ game, paused, onFrame, runId }: Props) {
 
       const prevWork = prevWorkRef.current;
       const curTaskId = res.working ? res.taskId : null;
-      if (curTaskId !== null && (prevWork.taskId !== curTaskId || prevWork.place !== res.place)) {
+      // Day-stat work is not a task, so it stays out of the log.
+      if (curTaskId !== null && statOf(curTaskId) === null && (prevWork.taskId !== curTaskId || prevWork.place !== res.place)) {
         if (res.place !== "outside") {
           logRef.current = appendLog(logRef.current, {
             kind: "work",
@@ -320,7 +341,7 @@ export default function OverGame({ game, paused, onFrame, runId }: Props) {
   return (
     <div className={styles.wrap} data-testid="over" data-map={session.mover.map} data-x={session.mover.tile.x} data-y={session.mover.tile.y} data-facing={session.mover.facing} data-work={session.work ?? ""} data-step={session.mover.stepping ? 1 : 0}>
       <Overworld
-        maps={MAPS}
+        maps={yesman ? VIEW_MAPS : MAPS}
         mover={session.mover}
         tasks={game.tasks}
         minute={game.minute}

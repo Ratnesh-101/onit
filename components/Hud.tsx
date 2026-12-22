@@ -1,12 +1,25 @@
 "use client";
 
-import { PEOPLE, PLACES } from "../lib/content.ts";
+import { WEAPONS } from "../lib/boss/contract.ts";
+import { rarityFor, statsFrom } from "../lib/boss/rarity.ts";
+import { PEOPLE, PLACES, STAT_NAMES } from "../lib/content.ts";
 import { pct } from "../lib/progress.ts";
 import type { GameState, PersonId, Task } from "../lib/types.ts";
 import Avatar from "./Avatar.tsx";
 import styles from "./Hud.module.css";
 
 const IDS: PersonId[] = ["iyer", "kavya", "arjun"];
+const STAT_KEYS = ["food", "strength", "focus"] as const;
+
+// Small blade for the weapon line; coloured by the weapon's rarity.
+function Blade({ color }: { color: string }) {
+  return (
+    <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true" style={{ color, flex: "none" }}>
+      <path d="M2 14 L4.5 11.5 L11 5 L13.5 1.5 L14.5 2.5 L11 5 L11.5 4.5 L12 5 L5.5 11.5 L3 14 Z" fill="currentColor" />
+      <path d="M4.5 11.5 L6 13" stroke="currentColor" strokeWidth="1.2" fill="none" />
+    </svg>
+  );
+}
 
 export function clock(minute: number): string {
   const m = Math.floor(minute);
@@ -20,7 +33,7 @@ function note(t: Task, minute: number): string {
   return `Due ${clock(Math.min(t.deadline, 1260))}${t.deadline - minute <= 60 ? " soon" : ""}`;
 }
 
-export default function Hud({ game, offline }: { game: GameState; offline: boolean }) {
+export default function Hud({ game, offline, yesman }: { game: GameState; offline: boolean; yesman: boolean }) {
   const tasks = [...game.tasks].sort(
     (a, b) => Number(a.status !== "open") - Number(b.status !== "open") || a.deadline - b.deadline,
   );
@@ -48,6 +61,35 @@ export default function Hud({ game, offline }: { game: GameState; offline: boole
           </div>
         ))}
       </section>
+
+      {yesman && <section className={styles.box} data-testid="day-stats">
+        <h2>Day stats</h2>
+        {STAT_KEYS.map((k) => {
+          const level = statsFrom(game)[k];
+          return (
+            <div key={k} className={styles.person} data-testid={`stat-${k}`}>
+              <span>{STAT_NAMES[k]}</span>
+              <span aria-label={`${level} of 2`} style={{ display: "inline-flex", gap: 4, marginLeft: "auto" }}>
+                {[0, 1].map((i) => (
+                  <i key={i} style={{ width: 16, height: 8, borderRadius: 2, background: i < level ? "#e8d9a8" : "#3a3540" }} />
+                ))}
+              </span>
+            </div>
+          );
+        })}
+        {(() => {
+          const weapon = rarityFor(game.tasks, game.lies).weapon;
+          return (
+            <div className={styles.line} data-testid="weapon" style={{ marginTop: 6 }}>
+              <span style={{ display: "inline-flex", gap: 6, alignItems: "center", color: WEAPONS[weapon].color }}>
+                <Blade color={WEAPONS[weapon].color} />
+                <b>{WEAPONS[weapon].name}</b>
+              </span>
+              <small>{weapon}</small>
+            </div>
+          );
+        })()}
+      </section>}
 
       <section className={styles.box}>
         <h2>Tasks</h2>

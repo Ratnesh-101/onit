@@ -1,4 +1,6 @@
-import { END_MINUTE, MINUTES_PER_SECOND, PEOPLE, PLACES, START_MINUTE, START_TRUST, doneAsk, makeScript, makeTasks } from "./content.ts";
+import { END_MINUTE, MINUTES_PER_SECOND, PEOPLE, PLACES, START_MINUTE, START_TRUST, STAT_TASK_PREFIX, doneAsk, makeScript, makeTasks } from "./content.ts";
+import { PIP_COST } from "./boss/contract.ts";
+import type { Pips, Stats } from "./boss/contract.ts";
 import { formatTime, pct } from "./progress.ts";
 import type {
   Claim, ClaimSnapshot, ExcuseType, GameState, Lie, Mode, NpcId, PersonId, PlaceId, Receipt, ReplyResult, Task, TaskId, TextPrompt, Verdict, Where,
@@ -8,11 +10,44 @@ const EPS = 1e-6;
 const FIRST_LEAK_SECONDS = 15;
 const FIXED_LEAKS = [840, 1080];
 const HONEST_LIMIT = 2;
+const MAX_PIPS: Pips = 2;
 
 const clean = (x: number) => Math.round(x * 1e9) / 1e9;
 
+const NO_PIPS = (): Stats => ({ food: 0, strength: 0, focus: 0 });
+const NO_STAT_WORK = (): Record<keyof Stats, number> => ({ food: 0, strength: 0, focus: 0 });
+
+// "stat:food" -> "food". Anything else is not a day-stat station.
+export function statOf(taskId: TaskId | null | undefined): keyof Stats | null {
+  if (!taskId?.startsWith(STAT_TASK_PREFIX)) return null;
+  const key = taskId.slice(STAT_TASK_PREFIX.length);
+  return key === "food" || key === "strength" || key === "focus" ? key : null;
+}
+
+// The game as the overworld sees it: each stat that is not maxed out appears as an open station
+// task, so the normal work controls (E / Space) can run it. View only: never store this object.
+export function withStatTasks(s: GameState): GameState {
+  const pips = s.pips ?? NO_PIPS();
+  const extra: Task[] = (["food", "strength", "focus"] as const)
+    .filter((k) => pips[k] < MAX_PIPS)
+    .map((k) => ({
+      id: `${STAT_TASK_PREFIX}${k}`,
+      title: k,
+      owner: "iyer",
+      place: "classroom",
+      deadline: Infinity,
+      workMinutes: PIP_COST[k],
+      progress: 0,
+      optional: true,
+      status: "open",
+    }));
+  return { ...s, tasks: [...s.tasks, ...extra] };
+}
+
 export function newGame(mode: Mode, seed: number): GameState {
   return {
+    pips: NO_PIPS(),
+    statWork: NO_STAT_WORK(),
     mode,
     seed,
     minute: START_MINUTE,
@@ -167,6 +202,20 @@ export function tick(
   const realDt = step / MINUTES_PER_SECOND;
   const realSeconds = clean(cur.realSeconds + realDt);
 
+  // Day stats: game minutes spent at a stat station (same clock as tasks) fill the next pip.
+  let pips = cur.pips ?? NO_PIPS();
+  let statWork = cur.statWork ?? NO_STAT_WORK();
+  const stat = input.working ? statOf(input.taskId) : null;
+  if (stat && pips[stat] < MAX_PIPS && step > 0) {
+    const acc = clean(statWork[stat] + step);
+    if (acc >= PIP_COST[stat] - EPS) {
+      pips = { ...pips, [stat]: (pips[stat] + 1) as Pips };
+      statWork = { ...statWork, [stat]: 0 };
+    } else {
+      statWork = { ...statWork, [stat]: acc };
+    }
+  }
+
   const worked = input.working
     ? work(cur.tasks, input.place, step, input.taskId, cur.chaiBoost ?? false, cur.chaiTaskId ?? null)
     : { tasks: cur.tasks, chaiBoost: cur.chaiBoost ?? false, chaiTaskId: cur.chaiTaskId ?? null };
@@ -187,6 +236,8 @@ export function tick(
     trust,
     chaiBoost: worked.chaiBoost,
     chaiTaskId: worked.chaiTaskId,
+    pips,
+    statWork,
   };
   if (anyZero(trust)) return { ...next, over: "lost" };
 

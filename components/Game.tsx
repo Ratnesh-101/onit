@@ -6,12 +6,18 @@ import { makeTasks, PEOPLE } from "../lib/content.ts";
 import { applyOwned } from "../lib/finale.ts";
 import { buildCard, buildEnding, buildLeak, GROUP_NAME } from "../lib/leak.ts";
 import type { ChatLine } from "../lib/leak.ts";
-import { setLayers, startMusic, stopMusic } from "../lib/music.ts";
+import { seedFor } from "../lib/daily.ts";
+import { setDuck, setLayers, setScene, setTick, startMusic, stopMusic, toggleMute } from "../lib/music.ts";
 import { answer, expire, newGame, reckon, tick } from "../lib/rules.ts";
 import { isMuted, play, setMuted } from "../lib/sound.ts";
 import { ARJUN_BANNER, beat, endingLine, introSeen, markIntroSeen, resetBeats } from "../lib/story.ts";
 import type { GameState, Mode, PersonId, Receipt, ReplyResult, Where } from "../lib/types.ts";
 import { BATTLE_UI } from "../lib/battle.ts";
+import { YESMAN } from "../lib/boss/contract.ts";
+import type { FightSetup } from "../lib/boss/contract.ts";
+import { casesFrom, rarityFor, statsFrom } from "../lib/boss/rarity.ts";
+import BossIntro from "../lib/boss/intro/Intro.tsx";
+import BossFight from "./boss/BossFight.tsx";
 import Battle from "./Battle.tsx";
 import BustedFlash from "./BustedFlash.tsx";
 import EndCard from "./EndCard.tsx";
@@ -41,12 +47,6 @@ class MapBoundary extends Component<{ fallback: ReactNode; children: ReactNode }
   render() {
     return this.state.failed ? this.props.fallback : this.props.children;
   }
-}
-
-function seedFor(mode: Mode): number {
-  if (mode !== "daily") return Math.floor(Math.random() * 2 ** 31);
-  const d = new Date();
-  return d.getFullYear() * 10000 + (d.getMonth() + 1) * 100 + d.getDate();
 }
 
 async function getBanter(receipts: Receipt[]): Promise<string[] | undefined> {
@@ -89,6 +89,15 @@ export default function Game() {
   const [arjunBanner, setArjunBanner] = useState(false);
   const [quiet, setQuiet] = useState(false);
   const [plain, setPlain] = useState(false);
+  // THE YES-MAN flag. Default is the contract constant; ?yesman=1 / ?yesman=0 overrides it (client only).
+  const [yesman, setYesman] = useState(YESMAN);
+  const [bossStage, setBossStage] = useState<null | "intro" | "fight">(null);
+
+  useEffect(() => {
+    const flag = new URLSearchParams(window.location.search).get("yesman");
+    if (flag === "1") setYesman(true);
+    if (flag === "0") setYesman(false);
+  }, []);
 
   useEffect(() => {
     const coarse = window.matchMedia("(pointer: coarse)");
@@ -130,6 +139,7 @@ export default function Game() {
     setOverlay(null);
     setFlashed(null);
     setMeetingDone(false);
+    setBossStage(null);
     setShowCard(false);
     setOffline(false);
     setNotice("");
@@ -157,6 +167,7 @@ export default function Game() {
     stopMusic();
     setOverlay(null);
     setMeetingDone(false);
+    setBossStage(null);
     setPendingIntroMode(null);
     setArjunBanner(false);
     setStoryNotice("");
@@ -317,6 +328,23 @@ export default function Game() {
   const showMeeting = ended && game?.over === "won" && !meetingDone;
   const showEndingChat = ended && !showMeeting && !showCard;
 
+  // One track at a time, picked from what is on screen.
+  const scene = !game ? "intro" : overlay ? "leak" : game.activeText ? "text" : game.over ? (game.over === "won" ? "win" : "lose")
+    : game.place === "outside" ? "campus" : game.place;
+  const urgent = !!game && game.tasks.some((t) => t.status === "open" && t.deadline - game.minute < 30);
+  useEffect(() => {
+    setScene(scene);
+    setTick(urgent);
+    setDuck(false);
+  }, [scene, urgent]);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.code === "KeyM" && !(e.target instanceof HTMLInputElement)) toggleMute();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
   useEffect(() => {
     setLayers(game ? game.lies.length : 0);
   }, [game?.lies.length]);
@@ -334,6 +362,14 @@ export default function Game() {
   }, [ended, runId]);
 
   const ending = useMemo(() => (showEndingChat && game ? buildEnding(game, said.current) : []), [showEndingChat, runId]);
+
+  // THE YES-MAN: the won day becomes the boss fight (intro, then fight) instead of the Meeting.
+  const showBoss = yesman && showMeeting && !!game;
+  const bossSetup = useMemo((): FightSetup | null => {
+    if (!showBoss || !game) return null;
+    const { weapon, cracks } = rarityFor(game.tasks, game.lies);
+    return { stats: statsFrom(game), weapon, cracks, lies: casesFrom(game.lies, game.tasks), chaiBonus: 0, seed: runId + 1 };
+  }, [showBoss, runId]);
 
   if (!game) {
     if (pendingIntroMode) {
@@ -412,11 +448,11 @@ export default function Game() {
         <div className={styles.map}>
           {plain ? rooms : (
             <MapBoundary key={runId} fallback={rooms}>
-              <OverGame key={runId} game={game} paused={paused} onFrame={onFrame} runId={runId} />
+              <OverGame key={`${runId}:${yesman}`} game={game} paused={paused} onFrame={onFrame} runId={runId} yesman={yesman} />
             </MapBoundary>
           )}
         </div>
-        <Hud game={game} offline={offline} />
+        <Hud game={game} offline={offline} yesman={yesman} />
       </div>
 
       {phoneOpen && game.activeText && (
@@ -443,7 +479,23 @@ export default function Game() {
           )}
         </div>
       )}
-      {showMeeting && game && (
+      {showBoss && bossSetup && (
+        <div className={styles.layer} data-testid="boss-layer">
+          {(bossStage ?? "intro") === "intro" ? (
+            <BossIntro
+              setup={bossSetup}
+              tasks={game.tasks.map((t) => ({ title: t.title, done: t.status === "done" }))}
+              food={bossSetup.stats.food}
+              strength={bossSetup.stats.strength}
+              lies={game.lies.length}
+              onDone={() => setBossStage("fight")}
+            />
+          ) : (
+            <BossFight key={runId} setup={bossSetup} onDone={() => setMeetingDone(true)} />
+          )}
+        </div>
+      )}
+      {showMeeting && !yesman && game && (
         <div className={styles.layer} data-testid="meeting-layer">
           <Meeting
             key={runId}

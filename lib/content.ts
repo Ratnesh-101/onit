@@ -5,6 +5,14 @@ export const END_MINUTE = 1260; // 21:00
 export const MINUTES_PER_SECOND = 3;
 export const START_TRUST = 60;
 
+// Day stats are worked at stations with ids like "stat:food". They are not tasks: no deadline, no trust.
+export const STAT_TASK_PREFIX = "stat:";
+export const STAT_NAMES: Record<"food" | "strength" | "focus", string> = {
+  food: "Food",
+  strength: "Strength",
+  focus: "Focus",
+};
+
 export const PEOPLE: Record<PersonId, { name: string; style: string; color: string }> = {
   iyer: { name: "Prof Iyer", style: "dry, formal, short sentences, never uses slang", color: "#5b6ee1" },
   kavya: { name: "Kavya", style: "cheerful and terrifying, exclamation marks, remembers everything", color: "#e0567a" },

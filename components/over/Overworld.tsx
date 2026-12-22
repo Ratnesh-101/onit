@@ -204,8 +204,8 @@ function drawFrame(
   // Facing station prompt: "E: <label> 40%"
   if (facedStation) {
     const task = findStationTask(tasks, facedStation);
-    const pct = task ? taskPct(task) : 0;
-    const text = `E: ${facedStation.label} ${pct}%`;
+    // Day-stat stations have no task, so they show no percentage.
+    const text = task ? `E: ${facedStation.label} ${taskPct(task)}%` : `E: ${facedStation.label}`;
     const s = toScreen(
       facedStation.at.x * TILE_SIZE + TILE_SIZE / 2,
       facedStation.at.y * TILE_SIZE,

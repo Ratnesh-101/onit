@@ -2,6 +2,8 @@
 // TS rules: explicit ".ts" import extensions, erasable syntax only (no enums, no namespaces,
 // no constructor parameter properties) so `node --test` can run the files directly.
 
+import type { Stats } from "./boss/contract.ts";
+
 export type PersonId = "iyer" | "kavya" | "arjun";
 export type NpcId = "rohan" | "meera" | "chotu";
 export type PlaceId = "classroom" | "hostel" | "cafe";
@@ -117,6 +119,8 @@ export type GameState = {
   npcHelped?: NpcId[];
   chaiBoost?: boolean;
   chaiTaskId?: TaskId | null;
+  pips?: Stats; // day stats, 0..2 each: food at the cafe, strength at the gym, focus with Meera
+  statWork?: Record<keyof Stats, number>; // game minutes spent toward the next pip of each stat
 };
 
 // lib/rules.ts exports (pure functions, no I/O, never mutate the input):

@@ -1,4 +1,6 @@
-import type { Dir, MapId, Tile, TileMap } from "./types.ts";
+import type { Stats } from "../boss/contract.ts";
+import { STAT_TASK_PREFIX } from "../content.ts";
+import type { Dir, MapId, Station, Tile, TileMap } from "./types.ts";
 
 /**
  * Grid art: rows are y (top to bottom), columns are x (left to right),
@@ -38,7 +40,7 @@ export const MAPS: Record<MapId, TileMap> = {
       "#...,,,,,,,,,,,,...#",
       "#...,,,,,,,,,,,,...#",
       "#.......FFFFF......#",
-      "#T......FFFFF.....T#",
+      "#T.B....FFFFF.....T#",
       "#T......FFFFF......#",
       "#..T............T..#",
       "####################",
@@ -87,7 +89,7 @@ export const MAPS: Record<MapId, TileMap> = {
       "#........#",
       "##.#..#.##",
       "#........#",
-      "#......#.#",
+      "#.....B#.#",
       "#........#",
       "##########",
     ]),
@@ -114,7 +116,7 @@ export const MAPS: Record<MapId, TileMap> = {
       "##..#...##",
       "#.#....#.#",
       "#........#",
-      "#........#",
+      "#B.......#",
       "##########",
     ]),
     doors: [
@@ -133,3 +135,20 @@ export const START: { map: "hostel"; tile: Tile; facing: Dir } = {
   tile: tile(5, 5),
   facing: "down",
 };
+
+// Day-stat stations. Kept out of MAPS.stations on purpose: those are tied to real tasks (see the
+// map tests). They are added to a view with withStatStations(). Each tile is solid in the grid above.
+export const STAT_STATIONS: Record<keyof Stats, { map: MapId; station: Station }> = {
+  food: { map: "cafe", station: { taskId: `${STAT_TASK_PREFIX}food`, at: tile(1, 6), label: "Cafe counter" } },
+  strength: { map: "campus", station: { taskId: `${STAT_TASK_PREFIX}strength`, at: tile(3, 9), label: "Gym" } },
+  focus: { map: "classroom", station: { taskId: `${STAT_TASK_PREFIX}focus`, at: tile(6, 5), label: "Study with Meera" } },
+};
+
+export function withStatStations(maps: Record<MapId, TileMap>): Record<MapId, TileMap> {
+  const out: Record<MapId, TileMap> = { ...maps };
+  for (const key of Object.keys(STAT_STATIONS) as (keyof Stats)[]) {
+    const { map, station } = STAT_STATIONS[key];
+    out[map] = { ...maps[map], stations: [...maps[map].stations, station] };
+  }
+  return out;
+}
