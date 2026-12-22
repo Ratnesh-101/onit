@@ -38,6 +38,26 @@ const TICK_MS = 100;
 const BANTER_MS = 2500;
 const NO_RECEIPTS: Receipt[] = [];
 
+const RESTART_WINDOW_MS = 2000;
+const TIMEOUT_GRACE_MS = 2000;
+
+export type RestartGate = {
+  endCard: boolean;
+  dayOver: boolean;
+  banner: boolean;
+  phoneOpen: boolean;
+  msSinceReplyTimeout: number | null;
+  msSinceArm: number | null;
+};
+
+export function decideRestart(g: RestartGate): "restart" | "arm" | "ignore" {
+  if (g.endCard) return "restart";
+  if (g.dayOver || g.phoneOpen || g.banner) return "ignore";
+  if (g.msSinceReplyTimeout !== null && g.msSinceReplyTimeout < TIMEOUT_GRACE_MS) return "ignore";
+  if (g.msSinceArm !== null && g.msSinceArm <= RESTART_WINDOW_MS) return "restart";
+  return "arm";
+}
+
 type Overlay = null | { lines: ChatLine[] | null; receipts: Receipt[] }; // lines null = banter loading
 
 // If the canvas map ever throws, the clickable rooms take over.
@@ -133,7 +153,20 @@ export default function Game() {
   const before = useRef<GameState | null>(null);
   const openPhone = useRef(""); // key of the phone allowed to answer, "" = none
   const seenDoneNotices = useRef<Set<string>>(new Set());
+  const [restartHint, setRestartHint] = useState(false);
+  const armedAtRef = useRef<number | null>(null);
+  const armTimerRef = useRef<number | null>(null);
+  const lastExpireAtRef = useRef<number | null>(null);
   frozen.current = overlay !== null;
+
+  const disarmRestart = useCallback(() => {
+    armedAtRef.current = null;
+    if (armTimerRef.current !== null) {
+      window.clearTimeout(armTimerRef.current);
+      armTimerRef.current = null;
+    }
+    setRestartHint(false);
+  }, []);
 
   const start = useCallback((mode: Mode) => {
     run.current += 1;
@@ -141,6 +174,8 @@ export default function Game() {
     said.current = [];
     before.current = null;
     openPhone.current = "";
+    lastExpireAtRef.current = null;
+    disarmRestart();
     seenDoneNotices.current = new Set();
     resetBeats();
     setRunId(run.current);
@@ -178,6 +213,8 @@ export default function Game() {
   const toTitle = useCallback(() => {
     run.current += 1;
     openPhone.current = "";
+    lastExpireAtRef.current = null;
+    disarmRestart();
     seenDoneNotices.current = new Set();
     setScene("campus");
     setQuiet(isMuted());
@@ -329,20 +366,59 @@ export default function Game() {
     return () => clearTimeout(timer);
   }, [doneToast]);
 
-  // R restarts, except while the phone is open (a late keystroke must not wipe the run).
+  // R restarts: single R on end card; while a day is running, R must be pressed twice within 2 s
+  // and never counts while a text banner or phone is open or just after a timeout.
   const mode = game?.mode;
-  const phoneOpen = !!game?.activeText && !game.over;
+  const dayOver = !!game?.over;
+  const phoneOpen = !!game?.activeText && !dayOver;
+  const bannerUp = !!game?.banner && !dayOver;
+  const ended = !!game?.over && !overlay;
+  const endCardOpen = ended && showCard && !facing;
+
   useEffect(() => {
     if (!mode) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.code !== "KeyR" || e.repeat || e.ctrlKey || e.metaKey || e.altKey || phoneOpen) return;
+      if (e.code !== "KeyR" || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || (e.target instanceof HTMLElement && e.target.isContentEditable)) return;
+
+      const now = Date.now();
+      const decision = decideRestart({
+        endCard: endCardOpen,
+        dayOver,
+        banner: bannerUp,
+        phoneOpen,
+        msSinceReplyTimeout: lastExpireAtRef.current === null ? null : now - lastExpireAtRef.current,
+        msSinceArm: armedAtRef.current === null ? null : now - armedAtRef.current,
+      });
+      if (decision === "ignore") {
+        disarmRestart();
+        return;
+      }
       e.preventDefault();
+      if (decision === "arm") {
+        armedAtRef.current = now;
+        setRestartHint(true);
+        if (armTimerRef.current !== null) window.clearTimeout(armTimerRef.current);
+        armTimerRef.current = window.setTimeout(disarmRestart, RESTART_WINDOW_MS);
+        return;
+      }
+      lastExpireAtRef.current = null;
+      disarmRestart();
       start(mode);
     };
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [mode, phoneOpen, start]);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      if (armTimerRef.current !== null) {
+        window.clearTimeout(armTimerRef.current);
+        armTimerRef.current = null;
+      }
+    };
+  }, [mode, endCardOpen, dayOver, phoneOpen, bannerUp, start, disarmRestart]);
+
+  useEffect(() => {
+    if (!mode || dayOver || phoneOpen || bannerUp) disarmRestart();
+  }, [mode, dayOver, phoneOpen, bannerUp, disarmRestart]);
 
   // Every phone gets handlers tied to its own text. Once that text is settled, expired or
   // wiped by a restart, anything it still sends is ignored.
@@ -370,10 +446,11 @@ export default function Game() {
   const onExpire = () => {
     if (!phoneKey || openPhone.current !== phoneKey) return;
     openPhone.current = "";
+    lastExpireAtRef.current = Date.now();
+    disarmRestart();
     setGame((g) => (g ? expire(g) : g));
   };
 
-  const ended = !!game?.over && !overlay;
   const showMeeting = ended && game?.over === "won" && !meetingDone;
   const showEndingChat = ended && !showMeeting && !showCard;
 
@@ -504,7 +581,7 @@ export default function Game() {
     <main className={styles.game}>
       <header className={styles.bar}>
         <b>ON IT</b>
-        <span className={styles.notice} role="status">{notice}</span>
+        <span className={styles.notice} role="status">{restartHint ? "Press R again to restart" : notice}</span>
         <button type="button" onClick={(e) => {
           setMuted(!quiet);
           setQuiet(!quiet);

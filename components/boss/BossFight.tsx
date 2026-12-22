@@ -325,7 +325,7 @@ export default function BossFight({ setup, onDone, tour }: Props) {
         onMode(f, now);
       }
 
-      if (f.mode === "truth") {
+      if (f.mode === "truth" && !verdictRef.current) {
         truthMs.current -= STEP * 1000;
         const left = Math.max(0, Math.ceil(truthMs.current / 1000));
         if (left !== truthLeftShown.current) {

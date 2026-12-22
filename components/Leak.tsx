@@ -74,10 +74,15 @@ export default function Leak({ lines, receipts, title = GROUP_NAME, doneLabel, f
   const feed = useRef<HTMLDivElement>(null);
   const finished = useRef(false);
   const readyAt = useRef(0);
+  const mountedAt = useRef(0);
   const next = lines[seen.length] as ChatLine | undefined;
   const prev = seen.at(-1);
   const total = receipts.reduce((sum, r) => sum + r.trustChange, 0);
   const hasBusted = receipts.some((r) => r.verdict === "BUSTED");
+
+  useEffect(() => {
+    mountedAt.current = performance.now();
+  }, []);
 
   const advance = useCallback(() => {
     setDots(false);
@@ -85,12 +90,10 @@ export default function Leak({ lines, receipts, title = GROUP_NAME, doneLabel, f
     else setPanel(true);
   }, [next, seen]);
 
-  const skip = useCallback(() => {
-    if (panel) return;
-    setSeen(lines);
-    setDots(false);
-    setPanel(true);
-  }, [lines, panel]);
+  const onOverlayClick = useCallback(() => {
+    if (panel || performance.now() - mountedAt.current < GUARD_MS) return;
+    advance();
+  }, [advance, panel]);
 
   // Silence to read the last message, then dots, then the next one. The receipts open after a beat.
   useEffect(() => {
@@ -116,7 +119,6 @@ export default function Leak({ lines, receipts, title = GROUP_NAME, doneLabel, f
     }
     const freezeTimer = hasBusted ? setTimeout(() => setBustedFreeze(false), 450) : null;
     const timer = setTimeout(() => {
-      readyAt.current = performance.now();
       setReady(true);
     }, ARM_MS);
     return () => {
@@ -125,8 +127,12 @@ export default function Leak({ lines, receipts, title = GROUP_NAME, doneLabel, f
     };
   }, [hasBusted, panel]);
 
+  useEffect(() => {
+    if (ready) readyAt.current = performance.now();
+  }, [ready]);
+
   const done = useCallback(() => {
-    if (finished.current || performance.now() - readyAt.current < GUARD_MS) return;
+    if (finished.current || readyAt.current === 0 || performance.now() - readyAt.current < GUARD_MS) return;
     finished.current = true;
     onDone();
   }, [onDone]);
@@ -135,7 +141,7 @@ export default function Leak({ lines, receipts, title = GROUP_NAME, doneLabel, f
   useConfirm(() => {
     if (ready) done();
     else if (!panel) advance();
-  }, { enabled: FLAGS.confirmEverywhere, screenKey: ready ? "ready" : panel ? "receipts" : "chat" });
+  }, { enabled: FLAGS.confirmEverywhere, guardMs: GUARD_MS, screenKey: ready ? "ready" : panel ? "receipts" : "chat" });
 
   useEffect(() => {
     if (FLAGS.confirmEverywhere) return;
@@ -167,7 +173,7 @@ export default function Leak({ lines, receipts, title = GROUP_NAME, doneLabel, f
   return (
     <div
       className={`${styles.overlay} ${bustedFreeze ? styles.bustedZoom : ""}`}
-      onClick={panel ? undefined : skip}
+      onClick={panel ? undefined : onOverlayClick}
       role="dialog"
       aria-modal="true"
       aria-label={title}
