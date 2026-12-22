@@ -76,7 +76,7 @@ test("rules: other is never compared, in either direction", () => {
 test("rules: the honest limit is shared by everyone, the third still costs 10", () => {
   let s = newGame("normal", 1);
   for (const id of ["report", "poster", "deck"]) s = send(s, id, result({ tag: "honest" }));
-  assert.deepEqual(["report", "poster", "deck"].map((id) => task(s, id).deadline), [840, 870, 1140]);
+  assert.deepEqual(["report", "poster", "deck"].map((id) => task(s, id).deadline), [780, 855, 1230]);
   assert.deepEqual(s.trust, { iyer: 50, kavya: 50, arjun: 50 });
 });
 
@@ -85,7 +85,7 @@ test("rules: decline drops the optional task only, and a mandatory one can still
   assert.equal(task(s, "playlist").status, "dropped");
   s = send(s, "report", result({ tag: "decline" }));
   assert.equal(task(s, "report").status, "open");
-  assert.equal(task(s, "report").deadline, 780);
+  assert.equal(task(s, "report").deadline, 720);
   s = quiet(s);
   while (s.minute < 780) s = tick(s, 5, idle);
   assert.equal(task(s, "report").status, "missed");
@@ -150,7 +150,7 @@ test("rules: expiry is vague, even after a follow up", () => {
     assert.equal(s.trust.iyer, 50);
     assert.equal(s.activeText, null);
     assert.equal(s.lies.length, 0);
-    assert.equal(task(s, "report").deadline, 780);
+    assert.equal(task(s, "report").deadline, 720);
   }
 });
 
@@ -165,7 +165,7 @@ test("rules: a true statement is not a lie, whatever tag it arrives with", () =>
   }
   const busy = { ...newGame("normal", 1), place: "hostel" as Where };
   const text = "I am at the hostel desk working on it now.";
-  assert.equal(task(send(busy, "report", offline(text), text), "report").deadline, 780);
+  assert.equal(task(send(busy, "report", offline(text), text), "report").deadline, 720);
   assert.equal(send({ ...busy, place: "cafe" }, "report", offline(text), text).lies.length, 1);
 });
 

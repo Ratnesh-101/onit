@@ -26,7 +26,7 @@ export default function Hud({ game, offline }: { game: GameState; offline: boole
   return (
     <aside className={styles.hud}>
       <div className={styles.top}>
-        <b className={styles.clock}>{clock(game.minute)}</b>
+        <b className={styles.clock} data-testid="clock">{clock(game.minute)}</b>
         <div className={styles.counts}>
           <span>Texts left: {game.script.length - game.nextText}</span>
           <span>Honest extensions: {Math.max(0, 2 - game.honestUsed)}</span>
@@ -37,7 +37,7 @@ export default function Hud({ game, offline }: { game: GameState; offline: boole
       <section className={styles.box}>
         <h2>Trust</h2>
         {IDS.map((id) => (
-          <div key={id} className={styles.person}>
+          <div key={id} className={styles.person} data-testid={`trust-${id}`}>
             <Avatar who={id} size={28} />
             <span>{PEOPLE[id].name}</span>
             <div className={styles.meter}>

@@ -27,7 +27,7 @@ export default function Title({ onStart }: { onStart: (mode: Mode) => void }) {
       </section>
 
       <div className={styles.modes}>
-        <button type="button" onClick={() => onStart("normal")} autoFocus>
+        <button type="button" data-testid="start-normal" onClick={() => onStart("normal")} autoFocus>
           <b>Normal</b>
           <span>One day, 09:00 to 21:00, three real minutes.</span>
         </button>
@@ -43,7 +43,7 @@ export default function Title({ onStart }: { onStart: (mode: Mode) => void }) {
           <li>Walk with WASD. Hold E to work on a task.</li>
           <li>When your phone buzzes, type your own reply. You have 12 seconds.</li>
           <li>Lies buy time, but the group compares notes. Your exact words get quoted back to you.</li>
-          <li>Press R to restart at any time.</li>
+          <li>Press R to restart (when the phone is closed).</li>
         </ul>
       </section>
     </main>

@@ -123,7 +123,7 @@ test("work: one task at a time, earliest deadline first", () => {
   s = tick(s, 5, { place: "cafe", working: true });
   assert.equal(task(s, "poster").progress, 20);
   assert.equal(task(s, "deck").progress, 0);
-  s = tick(s, 22.5, { place: "cafe", working: true });
+  s = tick(s, 11.25, { place: "cafe", working: true });
   assert.equal(task(s, "poster").status, "done");
   assert.equal(task(s, "deck").progress, 0);
   s = tick(s, 5, { place: "cafe", working: true });
@@ -143,10 +143,10 @@ test("deadline: mandatory miss costs 35 once and stays missed", () => {
 
 test("deadline: finishing exactly on time counts, optional miss is free", () => {
   let s = quiet(newGame("normal", 1));
-  s = { ...s, minute: 600 };
-  s = tick(s, 100, { place: "hostel", working: true });
-  assert.equal(task(s, "report").status, "done");
-  assert.equal(s.minute, 780);
+  s = { ...s, minute: 730 };
+  s = tick(s, 100, { place: "cafe", working: true });
+  assert.equal(task(s, "poster").status, "done");
+  assert.equal(s.minute, 795);
   s = tick({ ...quiet(newGame("normal", 1)), minute: 929 }, 1, idle);
   assert.equal(task(s, "playlist").status, "missed");
   assert.equal(s.trust.kavya, 25); // only the poster, which was already overdue
@@ -164,12 +164,12 @@ test("deadline: nothing can be pushed past the end of the day", () => {
 test("honest: -10 and +60, two per run total, then no extension", () => {
   let s = send(newGame("normal", 1), "report", reply({ tag: "honest" }));
   assert.equal(s.trust.iyer, 50);
-  assert.equal(task(s, "report").deadline, 840);
+  assert.equal(task(s, "report").deadline, 780);
   s = send(s, "poster", reply({ tag: "honest" }));
-  assert.equal(task(s, "poster").deadline, 870);
+  assert.equal(task(s, "poster").deadline, 855);
   s = send(s, "deck", reply({ tag: "honest" }));
   assert.equal(s.trust.arjun, 50);
-  assert.equal(task(s, "deck").deadline, 1140);
+  assert.equal(task(s, "deck").deadline, 1230);
   assert.equal(s.honestUsed, 2);
   assert.equal(s.lies.length, 0);
 });
@@ -179,7 +179,7 @@ test("excuse: free now, +90, saved as a lie with the truth frozen", () => {
   s = { ...s, place: "cafe", tasks: s.tasks.map((t): Task => (t.id === "lab" ? { ...t, status: "done" } : t)) };
   s = send(s, "report", excuse("wifi"), "wifi is dead");
   assert.equal(s.trust.iyer, 60);
-  assert.equal(task(s, "report").deadline, 870);
+  assert.equal(task(s, "report").deadline, 810);
   assert.equal(s.lies[0].text, "wifi is dead");
   assert.equal(s.lies[0].actualPlace, "cafe");
   assert.deepEqual(s.lies[0].doneTaskIds, ["lab"]);

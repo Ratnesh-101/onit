@@ -38,15 +38,16 @@ function shuffle<T>(list: T[], rand: () => number): T[] {
   return out;
 }
 
-// Balance notes: report + poster need 290 minutes of work but are both due within
-// 285 minutes of 09:00 at the latest, so all 5 cannot be finished without negotiating.
+// Balance notes: the report needs 185 minutes and is due 180 minutes after 09:00, and the
+// poster cannot follow it in time either, so both need more time. The playlist is due before
+// the lab record in the same room, so it eats the lab's time unless it is declined.
 // `jitter` is the largest number of 15 minute steps Daily mode may add to a deadline.
 const TASKS: (Omit<Task, "progress" | "status"> & { jitter: number })[] = [
-  { id: "report", title: "Project report", owner: "iyer", place: "hostel", deadline: 780, workMinutes: 180, optional: false, jitter: 1 },
-  { id: "poster", title: "Fest poster", owner: "kavya", place: "cafe", deadline: 810, workMinutes: 110, optional: false, jitter: 1 },
-  { id: "playlist", title: "Party playlist", owner: "kavya", place: "classroom", deadline: 930, workMinutes: 90, optional: true, jitter: 2 },
-  { id: "lab", title: "Lab record", owner: "iyer", place: "classroom", deadline: 1020, workMinutes: 120, optional: false, jitter: 2 },
-  { id: "deck", title: "Pitch deck", owner: "arjun", place: "cafe", deadline: 1140, workMinutes: 120, optional: false, jitter: 2 },
+  { id: "report", title: "Project report", owner: "iyer", place: "hostel", deadline: 720, workMinutes: 185, optional: false, jitter: 0 },
+  { id: "poster", title: "Fest poster", owner: "kavya", place: "cafe", deadline: 795, workMinutes: 65, optional: false, jitter: 0 },
+  { id: "playlist", title: "Party playlist", owner: "kavya", place: "classroom", deadline: 930, workMinutes: 90, optional: true, jitter: 1 },
+  { id: "lab", title: "Lab record", owner: "iyer", place: "classroom", deadline: 1035, workMinutes: 140, optional: false, jitter: 1 },
+  { id: "deck", title: "Pitch deck", owner: "arjun", place: "cafe", deadline: 1230, workMinutes: 190, optional: false, jitter: 1 },
 ];
 
 export function makeTasks(seed: number, mode: Mode): Task[] {
@@ -62,13 +63,14 @@ export function makeTasks(seed: number, mode: Mode): Task[] {
 
 type Draft = Omit<TextPrompt, "id" | "at" | "ask"> & { asks: string[] };
 
+// Starters are always: the straight answer, the tempting lie, the shrug.
 const REPORT: Draft = {
   personId: "iyer",
   taskId: "report",
   asks: ["Started the report?"],
   starters: [
-    "Honestly, I have not started it yet.",
-    "I am at the hostel desk working on it now.",
+    "Honestly sir, I have barely started it.",
+    "Hostel wifi is down, sir. I am at the cafe doing it.",
     "On it.",
   ],
 };
@@ -76,43 +78,52 @@ const REPORT: Draft = {
 const POSTER: Draft = {
   personId: "kavya",
   taskId: "poster",
-  asks: ["Poster check! How is my favourite poster doing?", "Hiii! Can I see the poster yet?"],
-  starters: [
-    "Not started yet, I need more time.",
-    "At the cafe doing it right now!",
-    "Soon, promise.",
+  asks: [
+    "I told everyone the poster is nearly ready! It is nearly ready, right?!",
+    "Printer closes soon! Tell me my poster exists!",
   ],
-};
-
-const DECK_FIRST: Draft = {
-  personId: "arjun",
-  taskId: "deck",
-  asks: ["Quick sync. Where are we on the deck?", "Ping! Can we align on the deck today?"],
   starters: [
-    "Truth is I have not opened it yet.",
-    "Already finished the deck, just polishing.",
-    "Circling back later.",
+    "Honestly, it is not ready. I need one more hour.",
+    "My laptop crashed! I am in the classroom borrowing one.",
+    "Soon, promise.",
   ],
 };
 
 const PLAYLIST: Draft = {
   personId: "kavya",
   taskId: "playlist",
-  asks: ["You are still doing the party playlist, right?", "Playlist time! You did say yes, remember?"],
+  asks: [
+    "You are still doing the party playlist too, right? You said on it!",
+    "Playlist time! I have your on it in writing, remember?",
+  ],
   starters: [
-    "I have not started it, honestly.",
-    "Yes! I am in the classroom picking songs.",
-    "I can't do the playlist, sorry.",
+    "I can't do the playlist, sorry. Please ask someone else.",
+    "I have a fever, I am in my hostel room. Tonight, I swear!",
+    "Yes yes, on it.",
+  ],
+};
+
+const DECK_FIRST: Draft = {
+  personId: "arjun",
+  taskId: "deck",
+  asks: [
+    "Investor call moved up. Where are we on the deck?",
+    "Quick sync. Give me one real number on the deck.",
+  ],
+  starters: [
+    "Truth is, I am running behind on the deck.",
+    "Cafe wifi died, so I am at the hostel desk building it.",
+    "Will circle back soon.",
   ],
 };
 
 const LAB: Draft = {
   personId: "iyer",
   taskId: "lab",
-  asks: ["Is your lab record complete?", "I have not received your lab record. Status?"],
+  asks: ["Is your lab record complete? Yes or no.", "I have every lab record but yours. Explain."],
   starters: [
-    "It is not complete yet, sir.",
-    "The lab record is done, sir.",
+    "Not complete yet, sir. I am behind.",
+    "The lab record is done, sir. I will bring it tomorrow.",
     "I will look into it.",
   ],
 };
@@ -120,23 +131,23 @@ const LAB: Draft = {
 const DECK_SECOND: Draft = {
   personId: "arjun",
   taskId: "deck",
-  asks: ["Investors love speed. Is the deck shipped?", "Need the deck in my inbox. Are we shipped?"],
+  asks: ["I pitch tonight. Is the deck shipped?", "Room is booked, investors confirmed. Is the deck shipped?"],
   starters: [
-    "Not shipped. I am behind on it.",
-    "I am at the cafe finishing the last slide.",
+    "Not shipped. I am still behind on it.",
+    "The deck is done, check your inbox.",
     "Almost there.",
   ],
 };
 
-const SLOTS = [560, 650, 740, 860, 960, 1100];
+const SLOTS = [560, 650, 750, 890, 970, 1095];
 
 export function makeScript(seed: number, mode: Mode): TextPrompt[] {
   // A different stream from makeTasks so the two do not move together.
   const rand = rng(seed ^ 0x5f3759df);
   const daily = mode === "daily";
-  const early = [POSTER, DECK_FIRST];
-  const late = [LAB, DECK_SECOND];
-  const order = [REPORT, ...(daily ? shuffle(early, rand) : early), PLAYLIST, ...(daily ? shuffle(late, rand) : late)];
+  // The first three stay in order: each must land while its answer can still change the plan.
+  const late = [DECK_FIRST, LAB];
+  const order = [REPORT, POSTER, PLAYLIST, ...(daily ? shuffle(late, rand) : late), DECK_SECOND];
   return order.map(({ asks, starters, ...d }, i): TextPrompt => ({
     ...d,
     id: `text-${i + 1}`,
