@@ -5,7 +5,7 @@ import type { PointerEvent as ReactPointerEvent } from "react";
 import styles from "./BossFight.module.css";
 import { createFight, resolveTruth, step } from "../../lib/boss/engine.ts";
 import { sfx } from "../../lib/boss/audio.ts";
-import { judgeOffline } from "../../lib/boss/judge.ts";
+import { MAX_ANSWER, judgeOffline } from "../../lib/boss/judge.ts";
 import { autoInput } from "../../lib/boss/auto.ts";
 import { statusLine } from "../../lib/boss/status.ts";
 import { draw, noteEvents, resetFightFx, setFinale } from "../../lib/boss/render.ts";
@@ -182,6 +182,11 @@ export default function BossFight({ setup, onDone, tour }: Props) {
       const target = e.target as HTMLElement | null;
       // keyup still goes through, so a key released while typing is not left held
       if (down && target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA")) return;
+      // a focused button (truth "continue") keeps Space, so the keyboard can press it
+      if (e.code === "Space" && target?.tagName === "BUTTON" && tourRef.current && fightRef.current?.mode === "truth") {
+        keys.current.jumpHeld = false;
+        return;
+      }
       const k = keys.current;
       const ed = edges.current;
       let handled = true;
@@ -553,6 +558,7 @@ export default function BossFight({ setup, onDone, tour }: Props) {
                 >
                   <input
                     className={styles.input}
+                    maxLength={MAX_ANSWER}
                     autoFocus
                     value={answer}
                     disabled={busy}

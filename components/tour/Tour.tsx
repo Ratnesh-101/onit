@@ -187,8 +187,8 @@ function Run({ autopilot, onAgain }: { autopilot: boolean; onAgain(): void }) {
 
       {phase === "honest" && (
         <section className={styles.panel}>
-          <h1 className={styles.ask}>You were honest. Nothing to bust.</h1>
-          <button type="button" className={styles.btn} autoFocus onClick={showExample}>
+          <h1 className={styles.ask}>Nothing to bust.</h1>
+          <button type="button" className={styles.btn} autoFocus onClick={showExample} onKeyDown={(e) => { if (e.repeat) e.preventDefault(); }}>
             see an example lie leak
           </button>
         </section>
@@ -271,7 +271,7 @@ export default function Tour({ auto }: { auto: boolean }) {
             AUTOPILOT ON
           </p>
         )}
-        <button type="button" className={styles.toggle} aria-pressed={autopilot} onClick={toggle} onKeyDown={keepKeys}>
+        <button type="button" className={styles.toggle} aria-pressed={autopilot} onClick={toggle} onKeyDown={keepKeys} onKeyUp={keepKeys}>
           Autopilot: {autopilot ? "on" : "off"}
         </button>
       </div>

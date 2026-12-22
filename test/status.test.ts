@@ -49,6 +49,7 @@ test("every attack has its own line, and each is different", () => {
 test("truth break, won, dead and kneeling states", () => {
   const truth = createFight(setup());
   truth.mode = "truth";
+  truth.truthIndex = 0;
   assert.ok(statusLine(truth).endsWith("Truth break: type what really happened."));
 
   const won = createFight(setup());

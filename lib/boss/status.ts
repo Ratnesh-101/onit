@@ -18,7 +18,7 @@ function action(f: Fight): string {
   const b = f.boss;
   if (f.mode === "won") return "You won. The boss is beaten.";
   if (f.mode === "dead") return "You are out of hearts.";
-  if (f.mode === "truth") return "Truth break: type what really happened.";
+  if (f.mode === "truth") return f.truthIndex < 0 ? "Truth break: type a no." : "Truth break: type what really happened.";
   if (b.hp <= 0 || b.phase === "kneel") return "The boss is kneeling. Press J to finish.";
   if (b.attack !== null) return ATTACK_TEXT[b.attack];
   return "Open: press J to slash the boss.";
