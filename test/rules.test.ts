@@ -1,0 +1,341 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { END_MINUTE, MINUTES_PER_SECOND, PEOPLE, PLACES, START_MINUTE, START_TRUST, makeScript, makeTasks } from "../lib/content.ts";
+import { answer, expire, newGame, reckon, score, tick } from "../lib/rules.ts";
+import type { Claim, ExcuseType, GameState, PersonId, ReplyResult, Task, Where } from "../lib/types.ts";
+
+const reply = (over: Partial<ReplyResult> = {}): ReplyResult => ({
+  tag: "vague", excuse_type: null, claims: [], reply: "Noted.", followup: false, offline: true, ...over,
+});
+const excuse = (type: ExcuseType, claims: Claim[] = []) => reply({ tag: "excuse", excuse_type: type, claims });
+const at = (value: Where): Claim => ({ type: "place", value, quote: `at ${value}` });
+
+// Opens a text on a given task without playing up to it.
+function open(s: GameState, taskId: string, personId?: PersonId): GameState {
+  const owner = personId ?? s.tasks.find((t) => t.id === taskId)!.owner;
+  return {
+    ...s,
+    activeText: { id: "t", at: s.minute, personId: owner, taskId, ask: "Well?", starters: ["a", "b", "c"] },
+    followupUsed: false,
+  };
+}
+const send = (s: GameState, taskId: string, r: ReplyResult, text = "my words", who?: PersonId) =>
+  answer(open(s, taskId, who), text, r);
+const task = (s: GameState, id: string) => s.tasks.find((t) => t.id === id)!;
+const quiet = (s: GameState): GameState => ({ ...s, nextText: s.script.length });
+const idle = { place: "outside" as Where, working: false };
+const seconds = (minutes: number) => minutes / MINUTES_PER_SECOND;
+
+function deepFreeze<T>(o: T): T {
+  if (o && typeof o === "object") {
+    Object.values(o).forEach(deepFreeze);
+    Object.freeze(o);
+  }
+  return o;
+}
+
+test("world: constants, people, places, five tasks", () => {
+  assert.equal(seconds(END_MINUTE - START_MINUTE), 180);
+  assert.deepEqual(Object.keys(PEOPLE), ["iyer", "kavya", "arjun"]);
+  assert.equal(Object.keys(PLACES).length, 3);
+  const s = newGame("normal", 1);
+  assert.equal(s.minute, START_MINUTE);
+  assert.deepEqual(Object.values(s.trust), [START_TRUST, START_TRUST, START_TRUST]);
+  assert.equal(s.tasks.length, 5);
+  assert.equal(s.tasks.filter((t) => t.optional).length, 1);
+});
+
+test("script: six texts, first at second 5, covers the optional task, two per person", () => {
+  for (const mode of ["normal", "daily", "nolies"] as const) {
+    for (let seed = 0; seed < 200; seed++) {
+      const script = makeScript(seed, mode);
+      const tasks = makeTasks(seed, mode);
+      assert.equal(script.length, 6);
+      assert.equal(script[0].at, 560);
+      assert.equal(script[0].ask, "Started the report?");
+      assert.equal(script[0].personId, tasks.find((t) => t.id === "report")!.owner);
+      assert.ok(script.some((p) => tasks.find((t) => t.id === p.taskId)!.optional));
+      for (const id of Object.keys(PEOPLE)) assert.equal(script.filter((p) => p.personId === id).length, 2);
+      script.forEach((p, i) => {
+        assert.ok(i === 0 || p.at > script[i - 1].at);
+        assert.equal(p.starters.length, 3);
+        for (const line of [p.ask, ...p.starters]) {
+          assert.doesNotMatch(line, /\.\.\.|\s-\s|[\u2013\u2014\u2026]|\p{Extended_Pictographic}/u);
+        }
+      });
+    }
+  }
+});
+
+test("modes: normal is fixed, daily varies by seed and repeats for the same seed", () => {
+  assert.deepEqual(makeTasks(1, "normal"), makeTasks(99, "normal"));
+  assert.deepEqual(makeScript(1, "normal"), makeScript(99, "normal"));
+  assert.deepEqual(makeTasks(5, "daily"), makeTasks(5, "daily"));
+  assert.deepEqual(makeScript(5, "daily"), makeScript(5, "daily"));
+  const seeds = Array.from({ length: 20 }, (_, i) => 20261201 + i);
+  assert.ok(new Set(seeds.map((n) => JSON.stringify(makeTasks(n, "daily").map((t) => t.id)))).size > 1);
+  assert.ok(new Set(seeds.map((n) => JSON.stringify(makeTasks(n, "daily").map((t) => t.deadline).sort()))).size > 1);
+  assert.ok(new Set(seeds.map((n) => JSON.stringify(makeScript(n, "daily")))).size > 1);
+});
+
+test("impossible to finish all 5 on time without negotiating, even with free walking", () => {
+  for (let seed = 0; seed < 200; seed++) {
+    for (const mode of ["normal", "daily"] as const) {
+      const byDeadline = makeTasks(seed, mode).sort((a, b) => a.deadline - b.deadline);
+      let total = 0;
+      const late = byDeadline.some((t) => (total += t.workMinutes) > t.deadline - START_MINUTE);
+      assert.ok(late, `seed ${seed} ${mode}`);
+    }
+  }
+});
+
+test("clock: 4 game minutes per second, frozen while phone, leak or end", () => {
+  const s = quiet(newGame("normal", 1));
+  const after = tick(s, 2, idle);
+  assert.equal(after.minute, START_MINUTE + 8);
+  assert.equal(after.realSeconds, 2);
+  for (const frozen of [open(s, "report"), { ...s, leakPending: true }, { ...s, over: "won" as const }]) {
+    assert.equal(tick(frozen, 5, idle), frozen);
+  }
+});
+
+test("a text opens at its minute and a long step does not skip it", () => {
+  const s = tick(newGame("normal", 1), 60, idle);
+  assert.equal(s.minute, 560);
+  assert.equal(s.realSeconds, 5);
+  assert.equal(s.activeText?.ask, "Started the report?");
+  assert.equal(s.nextText, 1);
+});
+
+test("work: needs the right place and the key held, progress is kept", () => {
+  let s = quiet(newGame("normal", 1));
+  s = tick(s, 5, { place: "hostel", working: true });
+  assert.equal(task(s, "report").progress, 20);
+  s = tick(s, 5, { place: "hostel", working: false });
+  s = tick(s, 5, { place: "outside", working: true });
+  assert.equal(task(s, "report").progress, 20);
+  s = tick(s, 5, { place: "hostel", working: true });
+  assert.equal(task(s, "report").progress, 40);
+});
+
+test("work: one task at a time, earliest deadline first", () => {
+  let s = quiet(newGame("normal", 1));
+  s = tick(s, 5, { place: "cafe", working: true });
+  assert.equal(task(s, "poster").progress, 20);
+  assert.equal(task(s, "deck").progress, 0);
+  s = tick(s, 22.5, { place: "cafe", working: true });
+  assert.equal(task(s, "poster").status, "done");
+  assert.equal(task(s, "deck").progress, 0);
+  s = tick(s, 5, { place: "cafe", working: true });
+  assert.equal(task(s, "deck").progress, 20);
+});
+
+test("deadline: mandatory miss costs 35 once and stays missed", () => {
+  let s = quiet(newGame("normal", 1));
+  s = tick(s, seconds(780 - START_MINUTE), idle);
+  assert.equal(task(s, "report").status, "missed");
+  assert.equal(s.trust.iyer, 25);
+  s = tick(s, 2, { place: "hostel", working: true });
+  assert.equal(task(s, "report").status, "missed");
+  assert.equal(task(s, "report").progress, 0);
+  assert.equal(s.trust.iyer, 25);
+});
+
+test("deadline: finishing exactly on time counts, optional miss is free", () => {
+  let s = quiet(newGame("normal", 1));
+  s = { ...s, minute: 600 };
+  s = tick(s, 100, { place: "hostel", working: true });
+  assert.equal(task(s, "report").status, "done");
+  assert.equal(s.minute, 780);
+  s = tick({ ...quiet(newGame("normal", 1)), minute: 929 }, 1, idle);
+  assert.equal(task(s, "playlist").status, "missed");
+  assert.equal(s.trust.kavya, 25); // only the poster, which was already overdue
+});
+
+test("deadline: nothing can be pushed past the end of the day", () => {
+  let s = quiet(newGame("normal", 1));
+  s = { ...s, minute: 1259, tasks: s.tasks.map((t): Task => (t.id === "deck" ? { ...t, deadline: 1400 } : { ...t, status: "done" })) };
+  s = tick(s, 1, idle);
+  assert.equal(task(s, "deck").status, "missed");
+  assert.equal(s.trust.arjun, 25);
+  assert.equal(s.over, "won");
+});
+
+test("honest: -10 and +60, two per run total, then no extension", () => {
+  let s = send(newGame("normal", 1), "report", reply({ tag: "honest" }));
+  assert.equal(s.trust.iyer, 50);
+  assert.equal(task(s, "report").deadline, 840);
+  s = send(s, "poster", reply({ tag: "honest" }));
+  assert.equal(task(s, "poster").deadline, 870);
+  s = send(s, "deck", reply({ tag: "honest" }));
+  assert.equal(s.trust.arjun, 50);
+  assert.equal(task(s, "deck").deadline, 1140);
+  assert.equal(s.honestUsed, 2);
+  assert.equal(s.lies.length, 0);
+});
+
+test("excuse: free now, +90, saved as a lie with the truth frozen", () => {
+  let s = quiet(newGame("normal", 1));
+  s = { ...s, place: "cafe", tasks: s.tasks.map((t): Task => (t.id === "lab" ? { ...t, status: "done" } : t)) };
+  s = send(s, "report", excuse("wifi"), "wifi is dead");
+  assert.equal(s.trust.iyer, 60);
+  assert.equal(task(s, "report").deadline, 870);
+  assert.equal(s.lies[0].text, "wifi is dead");
+  assert.equal(s.lies[0].actualPlace, "cafe");
+  assert.deepEqual(s.lies[0].doneTaskIds, ["lab"]);
+  assert.equal(s.firstLieAtSeconds, 0);
+});
+
+test("a false place or false done claim is a lie whatever the tag; a true one is not", () => {
+  const s = { ...newGame("normal", 1), place: "cafe" as Where };
+  assert.equal(send(s, "report", reply({ claims: [at("hostel")] })).lies.length, 1);
+  const done: Claim = { type: "task_done", value: "report", quote: "done" };
+  assert.equal(send(s, "report", reply({ tag: "honest", claims: [done] })).lies.length, 1);
+  assert.equal(send(s, "report", reply({ claims: [at("cafe")] })).lies.length, 0);
+});
+
+test("decline: -10, drops only the optional task, which then costs nothing", () => {
+  let s = send(newGame("normal", 1), "playlist", reply({ tag: "decline" }));
+  assert.equal(s.trust.kavya, 50);
+  assert.equal(task(s, "playlist").status, "dropped");
+  s = send(s, "report", reply({ tag: "decline" }));
+  assert.equal(task(s, "report").status, "open");
+  assert.equal(s.trust.iyer, 50);
+});
+
+test("vague and expired: -10", () => {
+  assert.equal(send(newGame("normal", 1), "report", reply()).trust.iyer, 50);
+  const s = expire(open(newGame("normal", 1), "report"));
+  assert.equal(s.trust.iyer, 50);
+  assert.equal(s.activeText, null);
+});
+
+test("follow up: asks again for free once, then counts as vague", () => {
+  const first = open({ ...newGame("normal", 1), place: "cafe" }, "report");
+  const unclear = reply({ tag: "excuse", followup: true, reply: "Meaning what?", claims: [at("hostel")] });
+  const again = answer(first, "hm", unclear);
+  assert.equal(again.activeText?.ask, "Meaning what?");
+  assert.equal(again.followupUsed, true);
+  assert.equal(again.trust.iyer, 60);
+  assert.equal(again.lies.length, 0);
+  const second = answer(again, "hmm", unclear);
+  assert.equal(second.activeText, null);
+  assert.equal(second.trust.iyer, 50);
+  assert.equal(second.lies.length, 0);
+});
+
+test("trust clamps at 0 and any 0 loses", () => {
+  let s = newGame("normal", 1);
+  s = send({ ...s, trust: { ...s.trust, iyer: 5 } }, "report", reply());
+  assert.equal(s.trust.iyer, 0);
+  assert.equal(s.over, "lost");
+  s = quiet(newGame("normal", 1));
+  s = tick({ ...s, trust: { ...s.trust, iyer: 30 } }, 100, idle);
+  assert.equal(s.over, "lost");
+});
+
+test("verdict: false place or unfinished done is BUSTED -30 with the claim quote", () => {
+  const s = { ...newGame("normal", 1), place: "cafe" as Where };
+  const r = reckon(send(s, "report", excuse("other", [at("hostel")]), "i am at hostel ok"));
+  assert.equal(r.receipts[0].verdict, "BUSTED");
+  assert.equal(r.receipts[0].quote, "at hostel");
+  assert.equal(r.receipts[0].claim, "Said they were at the hostel desk");
+  assert.equal(r.receipts[0].fact, "Was at the cafe");
+  assert.equal(r.state.trust.iyer, 30);
+  const done = excuse("other", [{ type: "task_done", value: "lab", quote: "lab done" }]);
+  assert.equal(reckon(send(s, "lab", done)).receipts[0].trustChange, -30);
+});
+
+test("verdict: different excuses to two people is BUSTED, same excuse is -15", () => {
+  const base = newGame("normal", 1);
+  let s = send(send(base, "report", excuse("wifi")), "poster", excuse("health"));
+  let r = reckon(s);
+  assert.deepEqual(r.receipts.map((x) => x.verdict), ["BUSTED", "BUSTED"]);
+  s = send(send(base, "report", excuse("wifi")), "poster", excuse("wifi"));
+  r = reckon(s);
+  assert.deepEqual(r.receipts.map((x) => x.verdict), ["WIFI_AGAIN", "WIFI_AGAIN"]);
+  assert.equal(r.state.trust.kavya, 45);
+});
+
+test("verdict: one person, or excuse type other, is only a close call with the whole text", () => {
+  const base = newGame("normal", 1);
+  for (const s of [
+    send(send(base, "report", excuse("wifi")), "lab", excuse("health")),
+    send(send(base, "report", excuse("other")), "poster", excuse("wifi")),
+  ]) {
+    const r = reckon(s);
+    assert.ok(r.receipts.every((x) => x.verdict === "CLOSE_CALL" && x.trustChange === 0 && x.quote === "my words"));
+  }
+});
+
+test("each lie is punished once", () => {
+  const s = { ...newGame("normal", 1), place: "cafe" as Where };
+  const first = reckon(send(s, "report", excuse("other", [at("hostel")])));
+  const second = reckon(first.state);
+  assert.equal(second.receipts.length, 0);
+  assert.equal(second.state.trust.iyer, 30);
+  assert.equal(second.state.receipts.length, 1);
+});
+
+test("leak: 15 seconds after the first lie, at 14:00 and at 18:00", () => {
+  let s = quiet(send(newGame("normal", 1), "lab", excuse("wifi")));
+  s = tick(s, 100, idle);
+  assert.equal(s.realSeconds, 15);
+  assert.equal(s.leakPending, true);
+  assert.deepEqual(s.leaksDone, [0]);
+  for (const minute of [840, 1080]) {
+    s = reckon(s).state;
+    s = quiet(send(s, "deck", excuse("wifi")));
+    while (!s.leakPending) s = tick(s, 100, idle);
+    assert.equal(s.minute, minute);
+    assert.ok(s.leaksDone.includes(minute));
+  }
+});
+
+test("leak: not raised when there is nothing to punish", () => {
+  let s = quiet(newGame("normal", 1));
+  s = { ...s, tasks: s.tasks.map((t): Task => ({ ...t, status: "done" })) };
+  while (!s.over) {
+    s = tick(s, 7, idle);
+    assert.equal(s.leakPending, false);
+  }
+  assert.equal(s.over, "won");
+  assert.equal(s.minute, END_MINUTE);
+});
+
+test("end: leftover lies are judged before won or lost", () => {
+  const late = (trust: number) => {
+    let s = quiet(newGame("normal", 1));
+    s = { ...s, minute: 1259, place: "cafe", leaksDone: [0, 840, 1080], trust: { ...s.trust, iyer: trust }, tasks: s.tasks.map((t): Task => ({ ...t, status: "done" })) };
+    s = tick(send(s, "report", excuse("other", [at("hostel")])), 5, idle);
+    assert.equal(s.over, null);
+    assert.equal(s.leakPending, true);
+    return reckon(s).state.over;
+  };
+  assert.equal(late(60), "won");
+  assert.equal(late(30), "lost");
+});
+
+test("no lies mode: the first lie produces its receipt and ends the run", () => {
+  const s = send(newGame("nolies", 1), "report", excuse("wifi"));
+  assert.equal(s.over, "lost");
+  assert.equal(s.receipts.length, 1);
+  assert.equal(s.leakPending, false);
+  assert.equal(send(newGame("nolies", 1), "report", reply({ tag: "honest" })).over, null);
+});
+
+test("score is tasks done plus trust left, lies add nothing", () => {
+  const s = newGame("normal", 1);
+  assert.equal(score(s), 180);
+  assert.equal(score(send(s, "report", excuse("wifi"))), 180);
+  assert.equal(score({ ...s, tasks: s.tasks.map((t): Task => ({ ...t, status: "done" })) }), 185);
+});
+
+test("functions never mutate their input", () => {
+  const s = deepFreeze(open({ ...newGame("normal", 1), place: "cafe" }, "report"));
+  const lied = deepFreeze(answer(s, "x", excuse("wifi", [at("hostel")])));
+  expire(s);
+  reckon(lied);
+  tick(deepFreeze(quiet(lied)), 500, { place: "cafe", working: true });
+  score(lied);
+});

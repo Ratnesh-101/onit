@@ -1,0 +1,265 @@
+import { END_MINUTE, MINUTES_PER_SECOND, PEOPLE, PLACES, START_MINUTE, START_TRUST, makeScript, makeTasks } from "./content.ts";
+import type {
+  Claim, ExcuseType, GameState, Lie, Mode, PersonId, Receipt, ReplyResult, Task, Verdict, Where,
+} from "./types.ts";
+
+const EPS = 1e-6;
+const FIRST_LEAK_SECONDS = 15;
+const FIXED_LEAKS = [840, 1080];
+const HONEST_LIMIT = 2;
+
+const clean = (x: number) => Math.round(x * 1e9) / 1e9;
+
+export function newGame(mode: Mode, seed: number): GameState {
+  return {
+    mode,
+    seed,
+    minute: START_MINUTE,
+    realSeconds: 0,
+    place: "outside",
+    trust: { iyer: START_TRUST, kavya: START_TRUST, arjun: START_TRUST },
+    tasks: makeTasks(seed, mode),
+    script: makeScript(seed, mode),
+    nextText: 0,
+    activeText: null,
+    followupUsed: false,
+    honestUsed: 0,
+    lies: [],
+    firstLieAtSeconds: null,
+    leaksDone: [],
+    leakPending: false,
+    receipts: [],
+    over: null,
+  };
+}
+
+function addTrust(trust: Record<PersonId, number>, person: PersonId, change: number): Record<PersonId, number> {
+  return { ...trust, [person]: Math.max(0, trust[person] + change) };
+}
+
+const anyZero = (trust: Record<PersonId, number>) => Object.values(trust).some((t) => t <= 0);
+
+// Nothing can be due after the day ends, however far it was extended.
+const due = (t: Task) => Math.min(t.deadline, END_MINUTE);
+
+// Spends `minutes` of work on the open tasks here, earliest deadline first.
+function work(tasks: Task[], place: Where, minutes: number): Task[] {
+  const out = [...tasks];
+  const here = out
+    .map((t, i) => ({ t, i }))
+    .filter(({ t }) => t.status === "open" && t.place === place)
+    .sort((a, b) => a.t.deadline - b.t.deadline);
+  let left = minutes;
+  for (const { t, i } of here) {
+    if (left <= EPS) break;
+    const used = Math.min(left, t.workMinutes - t.progress);
+    const progress = clean(t.progress + used);
+    out[i] = progress >= t.workMinutes - EPS
+      ? { ...t, progress: t.workMinutes, status: "done" }
+      : { ...t, progress };
+    left -= used;
+  }
+  return out;
+}
+
+export function tick(s: GameState, dt: number, input: { place: Where; working: boolean }): GameState {
+  if (s.activeText || s.leakPending || s.over || !(dt > 0)) return s;
+
+  // A long step stops at the next event so that nothing is skipped over.
+  const stops = [END_MINUTE];
+  if (s.nextText < s.script.length) stops.push(s.script[s.nextText].at);
+  for (const at of FIXED_LEAKS) if (!s.leaksDone.includes(at)) stops.push(at);
+  for (const t of s.tasks) if (t.status === "open") stops.push(due(t));
+  if (s.firstLieAtSeconds !== null && !s.leaksDone.includes(0)) {
+    stops.push(s.minute + (s.firstLieAtSeconds + FIRST_LEAK_SECONDS - s.realSeconds) * MINUTES_PER_SECOND);
+  }
+  const ahead = stops.map((at) => at - s.minute).filter((d) => d > EPS);
+  const step = Math.min(dt * MINUTES_PER_SECOND, ...ahead);
+
+  let minute = clean(s.minute + step);
+  if (Math.abs(minute - Math.round(minute)) < EPS) minute = Math.round(minute);
+  const realSeconds = clean(s.realSeconds + step / MINUTES_PER_SECOND);
+
+  let tasks = input.working ? work(s.tasks, input.place, step) : s.tasks;
+  let trust = s.trust;
+  tasks = tasks.map((t): Task => {
+    if (t.status !== "open" || minute < due(t) - EPS) return t;
+    if (!t.optional) trust = addTrust(trust, t.owner, -35);
+    return { ...t, status: "missed" };
+  });
+
+  const next: GameState = { ...s, minute, realSeconds, place: input.place, tasks, trust };
+  if (anyZero(trust)) return { ...next, over: "lost" };
+
+  const unpunished = s.lies.some((l) => !l.punished);
+  const fired: number[] = [];
+  if (s.firstLieAtSeconds !== null && !s.leaksDone.includes(0)
+    && realSeconds >= s.firstLieAtSeconds + FIRST_LEAK_SECONDS - EPS) fired.push(0);
+  for (const at of FIXED_LEAKS) if (!s.leaksDone.includes(at) && minute >= at - EPS) fired.push(at);
+  if (fired.length) {
+    next.leaksDone = [...s.leaksDone, ...fired];
+    next.leakPending = unpunished;
+  }
+
+  // At the end of the day leftover lies are judged by reckon(), which then decides the result.
+  if (minute >= END_MINUTE - EPS) {
+    return unpunished ? { ...next, leakPending: true } : { ...next, over: "won" };
+  }
+
+  if (!next.leakPending && s.nextText < s.script.length && minute >= s.script[s.nextText].at - EPS) {
+    next.activeText = s.script[s.nextText];
+    next.nextText = s.nextText + 1;
+    next.followupUsed = false;
+  }
+  return next;
+}
+
+function isFalse(claim: Claim, lie: { actualPlace: Where; doneTaskIds: string[] }): boolean {
+  if (claim.type === "place") return claim.value !== lie.actualPlace;
+  if (claim.type === "task_done") return !lie.doneTaskIds.includes(claim.value);
+  return false;
+}
+
+export function answer(s: GameState, text: string, result: ReplyResult): GameState {
+  const prompt = s.activeText;
+  if (!prompt || s.over) return s;
+
+  if (result.followup && !s.followupUsed) {
+    return { ...s, activeText: { ...prompt, ask: result.reply }, followupUsed: true };
+  }
+  // A second follow up counts as vague, and unclear text is never held against the player.
+  const unclear = result.followup;
+  const tag = unclear ? "vague" : result.tag;
+  const claims = unclear ? [] : result.claims;
+
+  let trust = s.trust;
+  let honestUsed = s.honestUsed;
+  let extend = 0;
+  let drop = false;
+  const task = s.tasks.find((t) => t.id === prompt.taskId);
+
+  if (tag === "honest") {
+    trust = addTrust(trust, prompt.personId, -10);
+    if (honestUsed < HONEST_LIMIT && task?.status === "open") {
+      honestUsed += 1;
+      extend = 60;
+    }
+  } else if (tag === "excuse") {
+    extend = 90;
+  } else {
+    trust = addTrust(trust, prompt.personId, -10);
+    drop = tag === "decline";
+  }
+
+  const tasks = s.tasks.map((t): Task => {
+    if (t.id !== prompt.taskId || t.status !== "open") return t;
+    if (drop && t.optional) return { ...t, status: "dropped" };
+    return extend ? { ...t, deadline: t.deadline + extend } : t;
+  });
+
+  // The truth is frozen at the moment of sending.
+  const truth = {
+    actualPlace: s.place,
+    doneTaskIds: s.tasks.filter((t) => t.status === "done").map((t) => t.id),
+  };
+  const lied = tag === "excuse" || claims.some((c) => isFalse(c, truth));
+
+  let next: GameState = { ...s, trust, honestUsed, tasks, activeText: null, followupUsed: false };
+  if (lied) {
+    const reason = claims.find((c) => c.type === "reason");
+    const lie: Lie = {
+      id: `lie-${s.lies.length + 1}`,
+      at: s.minute,
+      personId: prompt.personId,
+      taskId: prompt.taskId,
+      text,
+      excuseType: (unclear ? null : result.excuse_type) ?? reason?.value ?? null,
+      claims,
+      ...truth,
+      punished: false,
+    };
+    next = { ...next, lies: [...s.lies, lie], firstLieAtSeconds: s.firstLieAtSeconds ?? s.realSeconds };
+    if (s.mode === "nolies") return { ...reckon(next).state, over: "lost" };
+  }
+  if (anyZero(next.trust)) return { ...next, over: "lost" };
+  return next;
+}
+
+export function expire(s: GameState): GameState {
+  if (!s.activeText || s.over) return s;
+  // Silence is final: no follow up after the fuse runs out.
+  return answer(s, "", {
+    tag: "vague", excuse_type: null, claims: [], reply: "", followup: false, offline: true,
+  });
+}
+
+const EXCUSE_WORDS: Record<ExcuseType, string> = {
+  wifi: "wifi",
+  health: "health",
+  family: "family",
+  transport: "transport",
+  other_work: "other work",
+  tech: "tech trouble",
+  other: "something else",
+};
+
+const whereWords = (w: Where) => (w === "outside" ? "outside" : `at the ${PLACES[w].name.toLowerCase()}`);
+
+function judge(lie: Lie, all: Lie[], tasks: Task[]): Receipt {
+  const receipt = (verdict: Verdict, trustChange: number, claim: string, fact: string, quote?: string): Receipt => ({
+    lieId: lie.id, personId: lie.personId, quote: quote || lie.text, claim, fact, verdict, trustChange,
+  });
+  const title = (id: string) => (tasks.find((t) => t.id === id)?.title ?? id).toLowerCase();
+
+  const caught = lie.claims.find((c) => isFalse(c, lie));
+  if (caught?.type === "place") {
+    return receipt("BUSTED", -30, `Said they were ${whereWords(caught.value)}`,
+      `Was ${whereWords(lie.actualPlace)}`, caught.quote);
+  }
+  if (caught?.type === "task_done") {
+    return receipt("BUSTED", -30, `Said the ${title(caught.value)} was done`,
+      `The ${title(caught.value)} was not done`, caught.quote);
+  }
+
+  const quote = (lie.claims.find((c) => c.type === "reason") ?? lie.claims[0])?.quote;
+  const type = lie.excuseType;
+  const said = type ? `Blamed ${EXCUSE_WORDS[type]}` : "Gave an excuse";
+  if (type && type !== "other") {
+    const others = all.filter((o) => o.personId !== lie.personId && o.excuseType && o.excuseType !== "other");
+    const different = others.find((o) => o.excuseType !== type);
+    if (different) {
+      return receipt("BUSTED", -30, said,
+        `Told ${PEOPLE[different.personId].name} it was ${EXCUSE_WORDS[different.excuseType!]}`, quote);
+    }
+    if (others.length) {
+      return receipt("WIFI_AGAIN", -15, said,
+        `Told ${PEOPLE[others[0].personId].name} the same thing`, quote);
+    }
+  }
+  return receipt("CLOSE_CALL", 0, said, "Nobody can prove otherwise", quote);
+}
+
+// Judges every lie not judged yet. A verdict is final, including a close call.
+export function reckon(s: GameState): { state: GameState; receipts: Receipt[] } {
+  const receipts = s.lies.filter((l) => !l.punished).map((l) => judge(l, s.lies, s.tasks));
+  const trust = receipts.reduce((t, r) => addTrust(t, r.personId, r.trustChange), s.trust);
+  let over = s.over;
+  if (!over && anyZero(trust)) over = "lost";
+  if (!over && s.minute >= END_MINUTE - EPS) over = "won";
+  return {
+    state: {
+      ...s,
+      trust,
+      lies: s.lies.map((l) => (l.punished ? l : { ...l, punished: true })),
+      receipts: [...s.receipts, ...receipts],
+      leakPending: false,
+      over,
+    },
+    receipts,
+  };
+}
+
+export function score(s: GameState): number {
+  return s.tasks.filter((t) => t.status === "done").length
+    + Object.values(s.trust).reduce((a, b) => a + b, 0);
+}

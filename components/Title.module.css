@@ -1,0 +1,9 @@
+.title { min-height: 100vh; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 24px; padding: 24px; text-align: center; }
+.title h1 { font-size: 96px; letter-spacing: 8px; color: var(--gold); text-shadow: 6px 6px 0 var(--line); }
+.pitch { font-size: 18px; max-width: 620px; }
+.modes { display: flex; gap: 20px; flex-wrap: wrap; justify-content: center; }
+.modes button { width: 280px; padding: 18px; background: var(--panel); border: 4px solid var(--line); box-shadow: 6px 6px 0 var(--line); display: flex; flex-direction: column; gap: 8px; }
+.modes button:hover { background: var(--panel-2); }
+.modes b { font-size: 26px; color: var(--lime); }
+.modes span { font-size: 13px; color: var(--mist); }
+.how { list-style: none; color: var(--mist); font-size: 14px; line-height: 1.9; }

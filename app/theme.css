@@ -1,0 +1,13 @@
+:root {
+  --ink: #1a1c2c;
+  --panel: #262b44;
+  --panel-2: #333c57;
+  --line: #0d0e18;
+  --white: #f4f4f4;
+  --mist: #94b0c2;
+  --gold: #ffcd75;
+  --lime: #a7f070;
+  --red: #ef7d57;
+  --blue: #41a6f6;
+  --font: ui-monospace, Consolas, "Courier New", monospace;
+}

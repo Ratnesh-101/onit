@@ -1,3 +1,5 @@
+import Game from "../components/Game.tsx";
+
 export default function Page() {
-  return <main style={{ padding: 32 }}>ON IT. Building.</main>;
+  return <Game />;
 }

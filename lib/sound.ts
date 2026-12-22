@@ -1,0 +1,120 @@
+// Tiny WebAudio 8-bit synth. No asset files. Safe to import on the server:
+// nothing touches window or AudioContext at module load, and play() never throws.
+
+export type SoundName = "message" | "send" | "typing" | "busted" | "tick" | "done" | "win" | "lose";
+
+type Wave = "square" | "triangle" | "sawtooth";
+
+// One note: start (s from now), frequency (Hz), end frequency for a glide (Hz, optional), duration (s), wave.
+interface Note {
+  at: number;
+  freq: number;
+  glideTo?: number;
+  dur: number;
+  wave: Wave;
+}
+
+// Quiet by design: peak gain per note is kept low.
+const PEAK = 0.06;
+
+const SOUNDS: Record<SoundName, Note[]> = {
+  message: [
+    { at: 0, freq: 880, dur: 0.07, wave: "square" },
+    { at: 0.08, freq: 1320, dur: 0.1, wave: "square" },
+  ],
+  send: [{ at: 0, freq: 523, glideTo: 784, dur: 0.12, wave: "square" }],
+  typing: [{ at: 0, freq: 220, dur: 0.02, wave: "triangle" }],
+  busted: [
+    { at: 0, freq: 420, glideTo: 90, dur: 0.35, wave: "sawtooth" },
+    { at: 0.36, freq: 60, dur: 0.12, wave: "square" },
+  ],
+  tick: [{ at: 0, freq: 1000, dur: 0.02, wave: "square" }],
+  done: [
+    { at: 0, freq: 523, dur: 0.09, wave: "square" },
+    { at: 0.09, freq: 659, dur: 0.09, wave: "square" },
+    { at: 0.18, freq: 784, dur: 0.09, wave: "square" },
+    { at: 0.27, freq: 1047, dur: 0.18, wave: "square" },
+  ],
+  win: [
+    { at: 0, freq: 523, dur: 0.12, wave: "square" },
+    { at: 0.12, freq: 659, dur: 0.12, wave: "square" },
+    { at: 0.24, freq: 784, dur: 0.12, wave: "square" },
+    { at: 0.36, freq: 1047, dur: 0.12, wave: "square" },
+    { at: 0.48, freq: 784, dur: 0.1, wave: "square" },
+    { at: 0.58, freq: 1047, dur: 0.35, wave: "square" },
+  ],
+  lose: [
+    { at: 0, freq: 392, dur: 0.18, wave: "sawtooth" },
+    { at: 0.18, freq: 349, dur: 0.18, wave: "sawtooth" },
+    { at: 0.36, freq: 311, dur: 0.18, wave: "sawtooth" },
+    { at: 0.54, freq: 262, dur: 0.4, wave: "sawtooth" },
+  ],
+};
+
+let muted = false;
+let ctx: any = null;
+
+export function setMuted(m: boolean): void {
+  try {
+    muted = !!m;
+  } catch {
+    // Never throws.
+  }
+}
+
+export function isMuted(): boolean {
+  return muted;
+}
+
+// Creates the AudioContext on first use, only when a browser exposes one.
+function getContext(): any {
+  if (ctx) return ctx;
+  try {
+    const g: any = globalThis as any;
+    if (typeof g.window === "undefined") return null;
+    const Ctor = g.AudioContext || g.webkitAudioContext;
+    if (!Ctor) return null;
+    ctx = new Ctor();
+    return ctx;
+  } catch {
+    // Retried on the next play() call; a transient failure should not silence the game.
+    return null;
+  }
+}
+
+export function play(name: SoundName): void {
+  try {
+    if (muted) return;
+    const notes = SOUNDS[name];
+    if (!notes) return;
+    const ac = getContext();
+    if (!ac) return;
+    // Browsers suspend contexts until a user gesture; resuming is best-effort.
+    if (ac.state === "suspended" && typeof ac.resume === "function") {
+      ac.resume().catch(() => {});
+    }
+    const now: number = ac.currentTime;
+    for (const n of notes) {
+      const start = now + n.at;
+      const end = start + n.dur;
+      const osc = ac.createOscillator();
+      const gain = ac.createGain();
+      osc.type = n.wave;
+      osc.frequency.setValueAtTime(n.freq, start);
+      if (n.glideTo !== undefined) {
+        osc.frequency.exponentialRampToValueAtTime(n.glideTo, end);
+      }
+      // Short attack and release avoid clicks.
+      gain.gain.setValueAtTime(0.0001, start);
+      gain.gain.exponentialRampToValueAtTime(PEAK, start + 0.005);
+      gain.gain.setValueAtTime(PEAK, Math.max(start + 0.005, end - 0.02));
+      gain.gain.exponentialRampToValueAtTime(0.0001, end);
+      osc.connect(gain);
+      gain.connect(ac.destination);
+      osc.start(start);
+      osc.stop(end + 0.01);
+    }
+  } catch {
+    // Audio is decoration. Never throw into the game.
+  }
+}

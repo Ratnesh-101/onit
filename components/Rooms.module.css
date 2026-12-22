@@ -1,0 +1,8 @@
+.rooms { display: flex; flex-direction: column; gap: 16px; width: 100%; }
+.row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
+.room, .here { min-height: 260px; padding: 14px; background: var(--panel); border: 4px solid var(--line); box-shadow: 5px 5px 0 var(--line); display: flex; flex-direction: column; gap: 10px; align-items: center; justify-content: center; }
+.here { background: var(--panel-2); border-color: var(--gold); }
+.row b { font-size: 20px; }
+.row span { font-size: 13px; color: var(--mist); }
+.row em { color: var(--gold); font-style: normal; font-size: 13px; }
+.work { padding: 22px; font-size: 18px; background: var(--panel-2); border: 4px solid var(--line); box-shadow: 5px 5px 0 var(--line); user-select: none; touch-action: none; }

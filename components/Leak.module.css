@@ -1,0 +1,320 @@
+.overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: flex;
+  justify-content: center;
+  align-items: stretch;
+  gap: 20px;
+  padding: 16px;
+  background: rgba(26, 28, 44, 0.94);
+  color: #f4f4f4;
+  font-family: ui-monospace, Consolas, monospace;
+  cursor: pointer;
+}
+
+.phone,
+.receipts {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  border: 4px solid #f4f4f4;
+  box-shadow: 8px 8px 0 #000;
+}
+
+.phone {
+  flex: 0 1 540px;
+  background: #262b44;
+}
+
+.header {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 10px 14px;
+  background: #38b764;
+  color: #1a1c2c;
+  border-bottom: 4px solid #f4f4f4;
+}
+
+.header h2 {
+  font-size: 18px;
+}
+
+.header p {
+  font-size: 13px;
+}
+
+.stack {
+  display: flex;
+}
+
+.stack .avatar + .avatar {
+  margin-left: -10px;
+}
+
+.avatar {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border: 3px solid #1a1c2c;
+  font-weight: 900;
+  color: #1a1c2c;
+  box-shadow: inset -4px -4px 0 rgba(0, 0, 0, 0.25);
+}
+
+.iyer {
+  background: #73eff7;
+}
+
+.kavya {
+  background: #ff77a8;
+}
+
+.arjun {
+  background: #ffcd75;
+}
+
+.iyerName {
+  color: #73eff7;
+}
+
+.kavyaName {
+  color: #ff77a8;
+}
+
+.arjunName {
+  color: #ffcd75;
+}
+
+.feed {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 12px;
+}
+
+.system {
+  width: fit-content;
+  margin: 0 auto 12px;
+  padding: 4px 10px;
+  background: #1a1c2c;
+  color: #94b0c2;
+  font-size: 12px;
+}
+
+.row {
+  display: flex;
+  align-items: flex-end;
+  gap: 10px;
+  margin-bottom: 10px;
+  animation: pop 0.18s steps(3) both;
+}
+
+.bubble {
+  max-width: 82%;
+  padding: 8px 12px;
+  background: #3b4264;
+  border: 3px solid #1a1c2c;
+  font-size: 15px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.bubble b {
+  font-size: 13px;
+}
+
+.quote {
+  margin: 4px 0 6px;
+  padding: 5px 9px;
+  background: #262b44;
+  border-left: 5px solid #a7f070;
+  color: #d8f8c0;
+}
+
+.quote span {
+  display: block;
+  font-size: 11px;
+  font-weight: 900;
+  color: #a7f070;
+}
+
+.dots {
+  display: flex;
+  gap: 6px;
+  padding: 12px 14px;
+}
+
+.dots i {
+  width: 8px;
+  height: 8px;
+  background: #f4f4f4;
+  animation: blink 0.9s steps(2) infinite;
+}
+
+.dots i:nth-child(2) {
+  animation-delay: 0.15s;
+}
+
+.dots i:nth-child(3) {
+  animation-delay: 0.3s;
+}
+
+.footer {
+  display: grid;
+  place-items: center;
+  min-height: 62px;
+  border-top: 4px solid #f4f4f4;
+  color: #94b0c2;
+  font-size: 13px;
+}
+
+.button {
+  padding: 10px 24px;
+  background: #ffcd75;
+  color: #1a1c2c;
+  border: 3px solid #1a1c2c;
+  box-shadow: 4px 4px 0 #000;
+  font: 900 16px ui-monospace, Consolas, monospace;
+  cursor: pointer;
+}
+
+.button:hover,
+.button:focus-visible {
+  background: #a7f070;
+}
+
+.receipts {
+  flex: 0 1 600px;
+  background: #f4f4f4;
+  color: #1a1c2c;
+  animation: pop 0.25s steps(4) both;
+}
+
+.receipts h3 {
+  padding: 10px 16px;
+  text-align: center;
+  letter-spacing: 8px;
+  font-size: 22px;
+  border-bottom: 4px dashed #1a1c2c;
+}
+
+.receipts ol {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  list-style: none;
+  padding: 0 16px;
+}
+
+.receipts li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 0;
+  border-bottom: 3px dashed #94b0c2;
+  animation: pop 0.2s steps(3) both;
+}
+
+.receipts dl {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.receipts dt {
+  font-size: 11px;
+  font-weight: 900;
+  text-transform: uppercase;
+  color: #566c86;
+}
+
+.receipts dt:not(:first-child)::before {
+  content: "\2193  ";
+}
+
+.receipts dd {
+  margin-bottom: 4px;
+  font-size: 15px;
+}
+
+.words {
+  font-weight: 900;
+}
+
+.fact {
+  color: #b13e53;
+}
+
+.stamp {
+  flex: none;
+  width: 132px;
+  padding: 8px 4px;
+  text-align: center;
+  border: 5px double currentColor;
+  font-size: 18px;
+  font-weight: 900;
+  transform: rotate(-9deg);
+  animation: slam 0.25s steps(4) both;
+}
+
+.stamp small {
+  display: block;
+  font-size: 12px;
+}
+
+.BUSTED {
+  color: #b13e53;
+}
+
+.WIFI_AGAIN {
+  color: #c25a12;
+}
+
+.CLOSE_CALL {
+  color: #257179;
+}
+
+@keyframes pop {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+
+@keyframes slam {
+  from {
+    opacity: 0;
+    transform: rotate(-9deg) scale(2.2);
+  }
+}
+
+@keyframes blink {
+  50% {
+    opacity: 0.2;
+  }
+}
+
+@media (max-width: 800px) {
+  .overlay {
+    flex-direction: column;
+  }
+
+  .phone,
+  .receipts {
+    flex: 1 1 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .row,
+  .receipts,
+  .receipts li,
+  .stamp,
+  .dots i {
+    animation: none;
+  }
+}
