@@ -28,8 +28,8 @@ test("fresh fight reads HP, hearts and the opening", () => {
 
 test("boss HP is rounded up", () => {
   const f = createFight(setup());
-  f.boss.hp = 149.2;
-  assert.ok(statusLine(f).startsWith("Boss HP 150 of 230."), statusLine(f));
+  f.boss.hp = 99.2;
+  assert.ok(statusLine(f).startsWith(`Boss HP 100 of ${BOSS.baseHp + BOSS.hpPerLie}.`), statusLine(f));
 });
 
 test("every attack has its own line, and each is different", () => {

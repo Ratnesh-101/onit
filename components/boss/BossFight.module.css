@@ -21,6 +21,7 @@
   position: relative;
   width: 100vw;
   height: 100vh;
+  height: 100dvh;
   min-height: 0; /* gives up room to the status line and touch pad */
   container-type: size;
 }
@@ -165,50 +166,70 @@
   margin: 0;
   padding: 4px 8px;
   box-sizing: border-box;
-  font-size: 13px;
+  font-size: 14px;
   line-height: 1.4;
   text-align: center;
   color: #e9e4d8;
 }
 
 .touch {
-  display: grid;
-  grid-template-columns: repeat(7, minmax(0, 1fr));
-  gap: 6px;
-  width: 100%;
-  max-width: 960px;
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 5;
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: 8px;
+  padding: 8px 10px calc(10px + env(safe-area-inset-bottom));
   box-sizing: border-box;
+  pointer-events: none;
 }
 
-/* Keyboard players do not need the on-screen pad. */
-@media (pointer: fine) {
+.touchLeft,
+.touchRight {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  pointer-events: auto;
+}
+
+/* Keyboard players do not need the on-screen pad on large screens. */
+@media (pointer: fine) and (min-width: 921px) {
   .touch {
     display: none;
   }
 }
 
 .key {
-  min-height: 52px;
-  border: 2px solid #3a3a46;
-  border-radius: 8px;
-  background: #15151d;
+  min-width: 56px;
+  min-height: 56px;
+  padding: 0 10px;
+  border: 2px solid rgba(233, 228, 216, 0.45);
+  border-radius: 10px;
+  background: rgba(21, 21, 29, 0.45);
   color: #e9e4d8;
   font: inherit;
-  font-size: 13px;
+  font-size: 14px;
 }
 
 .key:active {
-  background: #2a2a36;
+  background: rgba(42, 42, 54, 0.7);
 }
 
-@media (max-width: 520px) {
-  /* room for two lines, so the canvas does not jump when the text wraps */
+@media (max-width: 920px) {
   .status {
-    min-height: calc(2.8em + 8px);
-  }
-
-  .touch {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    position: fixed;
+    top: 28px;
+    left: 50%;
+    transform: translateX(-50%);
+    width: auto;
+    max-width: 92vw;
+    z-index: 4;
+    background: rgba(5, 5, 8, 0.65);
+    border-radius: 6px;
+    pointer-events: none;
   }
 }
 
@@ -219,11 +240,66 @@
   right: 0;
   z-index: 2;
   text-align: center;
-  font-size: 12px;
+  font-size: 14px;
   letter-spacing: 0.03em;
   color: rgb(255 255 255 / 0.8);
   pointer-events: none;
   user-select: none;
+}
+
+@media (max-width: 920px) {
+  .controlsHint {
+    bottom: 72px;
+    padding: 0 12px;
+  }
+}
+
+.phoneHud {
+  position: fixed;
+  top: 4px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 4;
+  display: flex;
+  gap: 14px;
+  align-items: center;
+  padding: 2px 10px;
+  border-radius: 6px;
+  background: rgba(5, 5, 8, 0.72);
+  color: #f2e9d6;
+  font-size: 14px;
+  font-weight: 700;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.rotateOverlay {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: rgba(4, 4, 8, 0.92);
+  text-align: center;
+}
+
+.rotateText {
+  margin: 0 0 12px;
+  font-size: 16px;
+  line-height: 1.4;
+}
+
+.rotateAnyway {
+  background: none;
+  border: none;
+  padding: 6px 10px;
+  color: #9aa0ac;
+  font: inherit;
+  font-size: 14px;
+  text-decoration: underline;
+  cursor: pointer;
 }
 
 .fit {

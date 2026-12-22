@@ -377,7 +377,7 @@ export function drawForesight(c: CanvasRenderingContext2D, level: number, attack
   c.restore();
   if (level > 1) drawFx(c, "icon_foresee_" + attack, bossX, headY - 26, { scale: 1.1 + 0.15 * Math.sin(p * 20) });
 }
-export type Hud = { hearts: number; maxHearts: number; chai: number; strength: number; mind: number; weapon: Rarity; weaponName: string; bossHp: number; bossMax: number; marks?: number[] };
+export type Hud = { hearts: number; maxHearts: number; chai: number; strength: number; mind: number; weapon: Rarity; weaponName: string; bossHp: number; bossMax: number; marks?: number[]; compact?: boolean };
 const RCOL: Record<Rarity, string> = { broken: "#9ea8bd", common: "#c7ccd6", rare: "#4d9eff", epic: "#b85cff", legendary: "#ffb329", mythical: "#fff2cc" };
 export function drawHud(c: CanvasRenderingContext2D, h: Hud) {
   c.save();
@@ -388,14 +388,22 @@ export function drawHud(c: CanvasRenderingContext2D, h: Hud) {
   for (let i = 0; i < h.chai; i++) drawFx(c, "icon_chai", 30 + i * 24, 66, { scale: 0.52 });
   const stat = (name: string, label: string, v: number, x: number, col: string) => {
     drawFx(c, "icon_" + name, x, 34, { scale: 0.7 });
-    c.font = "700 9px 'JetBrains Mono', monospace"; c.fillStyle = "#cfc6b4"; c.textAlign = "left"; c.fillText(label, x + 22, 30);
+    if (!h.compact) {
+      c.font = "700 9px 'JetBrains Mono', monospace"; c.fillStyle = "#cfc6b4"; c.textAlign = "left"; c.fillText(label, x + 22, 30);
+    }
     for (let i = 0; i < 2; i++) { c.fillStyle = i < v ? col : "rgba(255,255,255,.14)"; c.fillRect(x + 22 + i * 17, 36, 14, 5); }
   };
   stat("strength", "STRENGTH", h.strength, 770, "#ffb359"); stat("mind", "FORESIGHT", h.mind, 866, "#73d9ff");
-  c.textAlign = "right"; c.font = "700 12px 'JetBrains Mono', monospace"; c.fillStyle = RCOL[h.weapon]; c.shadowColor = RCOL[h.weapon]; c.shadowBlur = 8;
-  c.fillText(`${h.weapon.toUpperCase()}  ${h.weaponName}`, 940, 70); c.shadowBlur = 0;
+  if (!h.compact) {
+    c.textAlign = "right"; c.font = "700 12px 'JetBrains Mono', monospace"; c.fillStyle = RCOL[h.weapon]; c.shadowColor = RCOL[h.weapon]; c.shadowBlur = 8;
+    c.fillText(`${h.weapon.toUpperCase()}  ${h.weaponName}`, 940, 70); c.shadowBlur = 0;
+  } else {
+    drawBlade(c, h.weapon, 922, 72, -Math.PI / 4, 0.25);
+  }
   const x = 250, w = 460, y = 508;
-  c.textAlign = "center"; c.font = "700 15px 'JetBrains Mono', Georgia, monospace"; c.fillStyle = "#f2e9d6"; c.fillText("THE YES-MAN", 480, y - 8);
+  if (!h.compact) {
+    c.textAlign = "center"; c.font = "700 15px 'JetBrains Mono', Georgia, monospace"; c.fillStyle = "#f2e9d6"; c.fillText("THE YES-MAN", 480, y - 8);
+  }
   c.fillStyle = "rgba(5,6,14,.8)"; c.fillRect(x - 2, y - 2, w + 4, 11);
   c.fillStyle = "#c21a24"; c.fillRect(x, y, w * Math.max(0, h.bossHp / h.bossMax), 7);
   c.fillStyle = "#f2e9d6"; for (const m of h.marks ?? [0.6, 0.25]) c.fillRect(x + w * m - 1, y - 3, 2, 13);

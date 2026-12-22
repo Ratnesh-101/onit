@@ -15,13 +15,13 @@ export const WEAPONS: Record<Rarity, WeaponSpec> = {
   epic: { name: "Ctrl+S", color: "#a86bff", mult: 1.15, reach: 1, power: "slashed excuses fly back" },
   rare: { name: "Highlighter", color: "#4da6ff", mult: 1.0, reach: 1.15, power: "longer reach" },
   common: { name: "Draft", color: "#9aa0ac", mult: 0.9, reach: 1, power: "none" },
-  broken: { name: "Typo", color: "#7a6f6f", mult: 0.8, reach: 1, power: "none" },
+  broken: { name: "Typo", color: "#7a6f6f", mult: 0.9, reach: 1, power: "none" },
 };
 export const RARITY_ORDER: Rarity[] = ["broken", "common", "rare", "epic", "legendary", "mythical"];
 
 export const HEARTS_BY_FOOD = [3, 4, 5] as const;
 export const CHAI_BY_FOOD = [0, 1, 2] as const;
-export const DAMAGE_BY_STRENGTH = [1.0, 1.5, 2.0] as const;
+export const DAMAGE_BY_STRENGTH = [1.4, 1.7, 2.0] as const;
 export const WARN_BY_FOCUS = [0.45, 0.65, 0.90] as const; // seconds
 export const PIP_COST = { food: 30, strength: 45, focus: 45 } as const; // game minutes of work
 
@@ -32,16 +32,18 @@ export const P = {
   run: 260, jumpV: -680, gravity: 1800, jumpCut: 0.45, // ~128 px full jump, clears the 120 px platforms
   coyote: 0.1, buffer: 0.12,
   dashDist: 160, dashTime: 0.18, dashCooldown: 0.6, // invincible while dashing
-  slashReach: 70, slashEvery: 0.32, slashActive: 0.1,
+  slashReach: 70, slashEvery: 0.5, slashActive: 0.1,
   hitStop: 0.06, iframes: 1.0, chaiTime: 0.8,
   waveDamage: 3, reflectDamage: 2, dashCutDamage: 2, minHitDamage: 1.8,
 };
 export const BOSS = {
   w: 110, h: 300,
-  baseHp: 210, hpPerLie: 20, maxLies: 3,
+  baseHp: 120, hpPerLie: 12, maxLies: 3,
   truthAt: [0.6, 0.25], notifyBelow: 0.6, replyAllBelow: 0.25,
   truthSeconds: 25, truthDamage: 8, excuseHeal: 4, punishWindow: 1.2,
 };
+
+export const CHECKPOINT_TEXT = "He remembers. So do you.";
 
 export type Attack = "thumb" | "excuses" | "deadline" | "notify" | "replyall";
 
@@ -51,7 +53,7 @@ export type LieCase = {
   fact: string; // logged fact, e.g. "1:50 PM: you were at the Cafe"
 };
 
-export type FightSetup = { stats: Stats; weapon: Rarity; lies: LieCase[]; cracks: number; chaiBonus: number /* extra hearts after deaths, max 2 */; seed: number; bossHp?: number /* overrides the boss max HP */ };
+export type FightSetup = { stats: Stats; weapon: Rarity; lies: LieCase[]; cracks: number; chaiBonus: number /* extra hearts after deaths, max 2 */; seed: number; bossHp?: number /* overrides the boss max HP */; restartTruthDone?: number /* checkpoint: truth breaks already passed */ };
 
 export type Rect = { x: number; y: number; w: number; h: number };
 

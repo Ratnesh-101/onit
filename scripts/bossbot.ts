@@ -4,7 +4,7 @@
 // and holds there; it slashes only when the next frame is safe.
 // Offline: no network. Perfect reaction time, so it is an upper bound on player skill.
 // Run directly for a balance table: node scripts/bossbot.ts
-import { bossRect, createFight, step, resolveTruth, finalDamage, pushOutOfBoss } from "../lib/boss/engine.ts";
+import { bossRect, createFight, step, resolveTruth, finalDamage, pushOutOfBoss, withCheckpoint } from "../lib/boss/engine.ts";
 import { ARENA, BOSS, HZ, P } from "../lib/boss/contract.ts";
 import type { Fight, FightSetup, Input, LieCase, Rarity, Rect, Stats } from "../lib/boss/contract.ts";
 
@@ -166,7 +166,7 @@ export function playFight(setup: FightSetup, opts: RunOpts = {}): RunResult {
     if (f.mode === "dead") {
       deaths++;
       if (deaths >= MAX_DEATHS) break;
-      cur = { ...setup, chaiBonus: Math.min(2, setup.chaiBonus + Math.floor(deaths / 2)) };
+      cur = withCheckpoint({ ...setup, chaiBonus: Math.min(2, setup.chaiBonus + Math.floor(deaths / 2)) }, f.boss);
       f = createFight(cur);
       bot.reset();
       frames += 2 * HZ; // retry delay
