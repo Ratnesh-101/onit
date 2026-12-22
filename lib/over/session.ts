@@ -1,3 +1,4 @@
+import { FLAGS } from "../flags.ts";
 import type { GameState, TaskId, Where } from "../types.ts";
 import { focusOpen, statOf } from "../rules.ts";
 import { createMover, facingTile, step } from "./move.ts";
@@ -11,6 +12,7 @@ export type Session = {
   fast: boolean;
   fade: number;
   lastHeld: Dir[];
+  spaceLock?: boolean; // the press that started the work is still held, so it cannot fast-forward
 };
 
 const DOOR_FADE_MS = 250;
@@ -72,7 +74,7 @@ export function frame(
   if (s.fade > 0) {
     const fade = Math.max(0, s.fade - dtClamped);
     return {
-      session: { ...s, fade, fast: false, lastHeld: nextHeld },
+      session: { ...s, fade, fast: false, lastHeld: nextHeld, spaceLock: s.spaceLock && input.space },
       place: placeOf(s.mover.map),
       working: false,
       taskId: null,
@@ -82,7 +84,7 @@ export function frame(
 
   if (input.frozen) {
     return {
-      session: { ...s, fast: false, lastHeld: nextHeld },
+      session: { ...s, fast: false, lastHeld: nextHeld, spaceLock: s.spaceLock && input.space },
       place: placeOf(s.mover.map),
       working: false,
       taskId: null,
@@ -118,6 +120,7 @@ export function frame(
     }
   }
 
+  let spaceLock = (s.spaceLock ?? false) && input.space;
   let bufferedE = Math.max(0, s.bufferedE - dtClamped);
   if (input.ePressed) {
     bufferedE = BUFFER_E_MS;
@@ -129,6 +132,7 @@ export function frame(
       const station = maps[mover.map].stations.find((st) => st.at.x === target.x && st.at.y === target.y) ?? null;
       if (station !== null && isTaskOpen(game, station.taskId) && canSit(station.taskId, game)) {
         work = station.taskId;
+        spaceLock = FLAGS.confirmEverywhere && input.space;
       }
     }
     bufferedE = 0;
@@ -137,6 +141,7 @@ export function frame(
   const working = work !== null;
   const fast = working
     && input.space
+    && !spaceLock
     && game.activeText === null
     && !game.leakPending
     && !game.banner
@@ -151,6 +156,7 @@ export function frame(
       fast,
       fade: 0,
       lastHeld: nextHeld,
+      spaceLock,
     },
     place: placeOf(mover.map),
     working,

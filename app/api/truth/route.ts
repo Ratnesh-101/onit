@@ -1,4 +1,4 @@
-import { complete } from "../../../lib/llm.ts";
+import { complete, logAi } from "../../../lib/llm.ts";
 import { allowReply, clientIp, readJsonBody } from "../../../lib/ratelimit.ts";
 import type { LieCase } from "../../../lib/boss/contract.ts";
 import { MAX_ANSWER, judgeOffline, judgeSystemPrompt, judgeUserPrompt, parseVerdict } from "../../../lib/boss/judge.ts";
@@ -51,11 +51,15 @@ export async function POST(request: Request): Promise<Response> {
   const lie = parsed.lie;
 
   // Nothing typed, or the rate limit is hit: the rules decide at once.
-  if (!answer.trim() || !allowReply(clientIp(request))) {
+  const allowed = !answer.trim() || allowReply(clientIp(request));
+  if (!allowed) logAi("truth", "none", 0, "rate_limit_ip");
+  if (!answer.trim() || !allowed) {
     return Response.json({ ...judgeOffline(answer, lie), offline: true });
   }
   try {
-    const out = await complete(judgeSystemPrompt(lie), judgeUserPrompt(answer, lie));
+    const out = await complete(judgeSystemPrompt(lie), judgeUserPrompt(answer, lie), "truth", (text) =>
+      Boolean(parseVerdict(text, answer)),
+    );
     const verdict = out ? parseVerdict(out.text, answer) : null;
     if (verdict) return Response.json({ ...verdict, offline: false });
   } catch {

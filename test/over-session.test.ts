@@ -221,3 +221,16 @@ test("walking speed is unchanged when game has multiple lies", () => {
   assert.equal(r2.session.mover.stepping, false);
   assert.equal(r2.session.mover.tile.y, 5);
 });
+
+test("the press that started work cannot fast-forward until it is released", () => {
+  const game = withGame({ activeText: null, banner: null, leakPending: false });
+  const s = createSession(MAPS, { map: "hostel", tile: { x: 6, y: 7 }, facing: "up" });
+  let res = frame(s, MAPS, game, 16, idle({ ePressed: true, space: true }));
+  assert.equal(res.working, true);
+  assert.equal(res.session.fast, false);
+  res = frame(res.session, MAPS, game, 16, idle({ space: true }));
+  assert.equal(res.session.fast, false);
+  res = frame(res.session, MAPS, game, 16, idle());
+  res = frame(res.session, MAPS, game, 16, idle({ space: true }));
+  assert.equal(res.session.fast, true);
+});

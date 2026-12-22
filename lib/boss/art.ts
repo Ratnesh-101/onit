@@ -1,4 +1,6 @@
 // Draws THE YES-MAN art. All positions are logical units on a 960x540 stage; floor is y = 430.
+import { FLAGS } from "../flags.ts";
+
 export type Rarity = "broken" | "common" | "rare" | "epic" | "legendary" | "mythical";
 type Anim = { file: string; frames: number; fps: number; loop: boolean; cell?: number[]; anchor?: number[]; hand?: number[][] };
 type Manifest = {
@@ -16,24 +18,116 @@ const img = new Map<string, HTMLImageElement>();
 // empty until the manifest arrives, so every draw call is safe (it just draws less)
 let man: Manifest = { boss: { pxPerUnit: 1, anims: {} }, player: { pxPerUnit: 1, cell: [1, 1], anchor: [0, 0], anims: {} }, blades: {}, fx: {} } as unknown as Manifest;
 const MANIFEST_TIMEOUT_MS = 8000;
-const IMAGE_TIMEOUT_MS = 45000; // a stalled image must not hold the fight forever
+const IMAGE_TIMEOUT_MS = 8000;
+const IMAGE_TRIES = 2; // one retry
+const MAX_DOWNLOADS = 6;
+const HOLD_CAP_MS = 12000; // nothing may hold the fight longer than this
+const PAUSE_CAP_MS = 12000;
+const LEGACY_IMAGE_TIMEOUT_MS = 45000;
 
-const load = (file: string) =>
-  img.has(file) ? Promise.resolve() :
-  new Promise<void>((ok) => {
-    const i = new Image();
-    const timer = setTimeout(ok, IMAGE_TIMEOUT_MS);
-    const done = () => { clearTimeout(timer); ok(); };
-    i.onload = () => { img.set(file, i); done(); };
-    i.onerror = () => { console.warn("boss art missing", file); done(); };
-    i.src = BASE + file;
-  });
+// priority 0: the fight waits for it. 1: background.
+type Job = { file: string; priority: number; tries: number; state: "queued" | "loading" | "ok" | "failed"; done: Promise<void>; settle: () => void };
+const jobs = new Map<string, Job>();
+let active = 0;
+let pauseTimer: ReturnType<typeof setTimeout> | null = null;
 
-const progress = { loaded: 0, total: 0, ready: false };
+function start(job: Job) {
+  job.state = "loading";
+  job.tries++;
+  active++;
+  const i = new Image();
+  const finish = (ok: boolean) => {
+    clearTimeout(timer);
+    i.onload = i.onerror = null;
+    active--;
+    if (ok) {
+      img.set(job.file, i);
+      job.state = "ok";
+      job.settle();
+    } else if (job.tries < IMAGE_TRIES) {
+      job.state = "queued";
+    } else {
+      console.warn("boss art missing", job.file);
+      job.state = "failed";
+      job.settle();
+    }
+    pump();
+  };
+  const timer = setTimeout(() => { finish(false); i.src = ""; }, IMAGE_TIMEOUT_MS); // empty src drops the stalled request
+  i.onload = () => finish(true);
+  i.onerror = () => finish(false);
+  i.src = BASE + job.file;
+}
+
+function pump() {
+  while (!pauseTimer && active < MAX_DOWNLOADS) {
+    let next: Job | undefined;
+    for (const j of jobs.values()) if (j.state === "queued" && (!next || j.priority < next.priority)) next = j;
+    if (!next) return;
+    start(next);
+  }
+}
+
+function want(file: string, priority: number): Job {
+  let job = jobs.get(file);
+  if (!job || job.state === "failed") {
+    let settle = () => {};
+    const done = new Promise<void>((ok) => { settle = ok; });
+    job = { file, priority, tries: 0, state: "queued", done, settle };
+    jobs.set(file, job);
+  }
+  job.priority = Math.min(job.priority, priority);
+  return job;
+}
+
+/** While paused no new download starts (running ones finish). Ends by itself after 12 s. */
+export function pauseArt(): void {
+  if (!FLAGS.priorityArt) return;
+  if (pauseTimer) clearTimeout(pauseTimer);
+  pauseTimer = setTimeout(resumeArt, PAUSE_CAP_MS);
+}
+/** Safe to call at any time, any number of times. */
+export function resumeArt(): void {
+  if (pauseTimer) clearTimeout(pauseTimer);
+  pauseTimer = null;
+  pump();
+}
+
+/** firstNeeded: what a fight with this weapon cannot start without. later: everything else. */
+function plan(m: Manifest, weapon?: Rarity) {
+  const anims = [...Object.entries(m.boss.anims)];
+  const isP3 = (name: string) => /_p3(_L)?$/.test(name);
+  const blade = (r: string) => [m.blades[r].file, `fx/slash_${r}.webp`];
+  const arena = (v: "a" | "c") => [...LAYERS.filter((l) => v === "a" || !SHARED.has(l)), "rays"].map((l) => `arena/${l}_${v}.webp`);
+  const rarities = Object.keys(m.blades);
+  const firstNeeded = [
+    ...anims.filter(([n]) => !isP3(n)).map(([, a]) => a.file),
+    ...Object.values(m.player.anims).map((a) => a.file),
+    ...(weapon && m.blades[weapon] ? blade(weapon) : []),
+    ...Object.values(m.fx).flatMap((f) => (f.file ? [f.file] : [])),
+    ...arena("a"),
+  ];
+  const later = [
+    ...rarities.filter((r) => r !== weapon).flatMap(blade), // small, and the forging scene needs one
+    ...anims.filter(([n]) => isP3(n)).map(([, a]) => a.file),
+    ...arena("c"),
+  ];
+  return { firstNeeded, later };
+}
+
+const progress = { loaded: 0, total: 0, ready: false }; // only the legacy path writes this
+let manifestLoad: Promise<Manifest> | null = null;
+let manifestRead = false;
 let pending: Promise<void> | null = null;
 
-/** Images finished so far. total is 0 until the manifest is read. */
-export const bossArtProgress = (): Readonly<typeof progress> => progress;
+/** Images finished so far, of those a fight with this weapon waits for. total is 0 until the manifest is read. */
+export function bossArtProgress(weapon?: Rarity): Readonly<typeof progress> {
+  if (!FLAGS.priorityArt) return progress;
+  if (!manifestRead) return { loaded: 0, total: 0, ready: false };
+  const files = plan(man, weapon).firstNeeded;
+  const loaded = files.filter((f) => { const s = jobs.get(f)?.state; return s === "ok" || s === "failed"; }).length;
+  return { loaded, total: files.length, ready: loaded === files.length };
+}
 
 async function fetchManifest(): Promise<Manifest> {
   const ctrl = new AbortController();
@@ -47,29 +141,58 @@ async function fetchManifest(): Promise<Manifest> {
   }
 }
 
+async function loadFirst(weapon?: Rarity) {
+  manifestLoad ??= fetchManifest().then(
+    (m) => { man = m; manifestRead = true; return m; },
+    (e) => { manifestLoad = null; throw e; },
+  );
+  const { firstNeeded, later } = plan(await manifestLoad, weapon);
+  const first = firstNeeded.map((f) => want(f, 0));
+  for (const f of later) want(f, 1);
+  pump();
+  await Promise.all(first.map((j) => j.done));
+}
+
+function capped(work: Promise<void>): Promise<void> {
+  return new Promise((ok, fail) => {
+    const timer = setTimeout(ok, HOLD_CAP_MS);
+    work.then(ok, fail).finally(() => clearTimeout(timer));
+  });
+}
+
+// FLAGS.priorityArt off: everything at once, as before.
+const legacyLoad = (file: string) =>
+  img.has(file) ? Promise.resolve() :
+  new Promise<void>((ok) => {
+    const i = new Image();
+    const timer = setTimeout(ok, LEGACY_IMAGE_TIMEOUT_MS);
+    const done = () => { clearTimeout(timer); ok(); };
+    i.onload = () => { img.set(file, i); done(); };
+    i.onerror = () => { console.warn("boss art missing", file); done(); };
+    i.src = BASE + file;
+  });
+
 async function loadAll() {
   man = await fetchManifest();
-  const files = [
-    ...Object.values(man.boss.anims).map((a) => a.file),
-    ...Object.values(man.player.anims).map((a) => a.file),
-    ...Object.values(man.blades).map((b) => b.file),
-    ...Object.values(man.fx).flatMap((f) => (f.file ? [f.file] : [])),
-    ...Object.keys(man.blades).map((r) => `fx/slash_${r}.webp`),
-    ...LAYERS.flatMap((l) => (SHARED.has(l) ? [`arena/${l}_a.webp`] : [`arena/${l}_a.webp`, `arena/${l}_c.webp`])),
-    "arena/rays_a.webp", "arena/rays_c.webp",
-  ];
+  const { firstNeeded, later } = plan(man);
+  const files = [...firstNeeded, ...later];
   progress.loaded = 0;
   progress.total = files.length;
-  await Promise.all(files.map((f) => load(f).then(() => { progress.loaded++; })));
+  await Promise.all(files.map((f) => legacyLoad(f).then(() => { progress.loaded++; })));
   progress.ready = true;
 }
 
-/** Safe to call many times: everyone shares one load. Rejects only if the manifest fails; the next call then retries. */
-export function preloadBossArt(): Promise<void> {
+/**
+ * Safe to call many times: downloads are shared. Resolves when the art a fight needs first has
+ * settled (pass the weapon to include its blade), or after 12 s; the rest keeps loading.
+ * Rejects only if the manifest fails; the next call then retries.
+ */
+export function preloadBossArt(weapon?: Rarity): Promise<void> {
+  if (FLAGS.priorityArt) return capped(loadFirst(weapon));
   pending ??= loadAll().catch((e) => { pending = null; throw e; });
   return pending;
 }
-export const loadBossArt = preloadBossArt;
+export const loadBossArt = () => preloadBossArt();
 
 const frameOf = (a: Anim, t: number) => {
   const f = Math.max(0, Math.floor(t * a.fps));
@@ -95,13 +218,39 @@ export function drawShadow(c: CanvasRenderingContext2D, x: number, w: number, y 
   c.save(); c.fillStyle = "rgba(0,0,0,.45)";
   c.beginPath(); c.ellipse(x, y, w / 2, w * 0.05 + 2, 0, 0, 7); c.fill(); c.restore();
 }
+// First loaded pose: the right one, its normal-phase version, then idle.
+function bossPose(anim: string, face: 1 | -1, phase3: boolean): Anim | undefined {
+  const A = man.boss.anims;
+  if (!FLAGS.priorityArt) {
+    const base = phase3 && A[anim + "_p3"] ? anim + "_p3" : anim;
+    return A[face < 0 && A[base + "_L"] ? base + "_L" : base];
+  }
+  const names = (n: string) => [
+    ...(face < 0 ? [...(phase3 ? [n + "_p3_L"] : []), n + "_L"] : []),
+    ...(phase3 ? [n + "_p3"] : []),
+    n,
+  ];
+  for (const n of [...names(anim), ...names("idle")]) if (A[n] && img.has(A[n].file)) return A[n];
+  return undefined;
+}
+// no pose at all: a plain suit and head, so he is never invisible
+function drawPlainBoss(c: CanvasRenderingContext2D, x: number, y: number, flash: number, scale: number) {
+  const s = scale / 0.86;
+  c.save();
+  c.fillStyle = c.strokeStyle = flash > 0 ? "#ffffff" : "#3a3a52";
+  c.fillRect(x - 55 * s, y - 220 * s, 110 * s, 220 * s);
+  c.beginPath(); c.arc(x, y - 260 * s, 38 * s, 0, 7); c.fill();
+  c.strokeStyle = "#e9e4d8"; c.lineWidth = 2; c.strokeRect(x - 55 * s, y - 220 * s, 110 * s, 220 * s);
+  c.restore();
+}
 /** t = seconds since this animation started. face -1 = looking left. Never mirrors the text on his suit. */
 export function drawBoss(c: CanvasRenderingContext2D, anim: string, t: number, x: number, y: number, face: 1 | -1, phase3 = false, flash = 0, scale = 0.86) {
-  const A = man.boss.anims;
-  const base = phase3 && A[anim + "_p3"] ? anim + "_p3" : anim;
-  const a = A[face < 0 && A[base + "_L"] ? base + "_L" : base];
+  const a = bossPose(anim, face, phase3);
   const i = a && img.get(a.file);
-  if (!i || !a.cell || !a.anchor) return;
+  if (!a || !i || !a.cell || !a.anchor) {
+    if (FLAGS.priorityArt) drawPlainBoss(c, x, y, flash, scale);
+    return;
+  }
   const k = man.boss.pxPerUnit / scale, [w, h] = a.cell;
   c.save();
   if (flash > 0) c.filter = `brightness(${1 + flash * 2.5})`;

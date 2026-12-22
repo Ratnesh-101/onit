@@ -10,6 +10,8 @@ import { autoInput } from "../../lib/boss/auto.ts";
 import { statusLine } from "../../lib/boss/status.ts";
 import { draw, noteEvents, resetFightFx, setFinale } from "../../lib/boss/render.ts";
 import { bossArtProgress, preloadBossArt } from "../../lib/boss/art.ts";
+import { BOSS_GUARD_MS, isConfirmKey, useConfirm } from "../../lib/confirm.ts";
+import { FLAGS } from "../../lib/flags.ts";
 import { startLoop, stopLoop } from "../../lib/boss/intro/loop.ts";
 import { BOSS, HZ, WEAPONS } from "../../lib/boss/contract.ts";
 import type { Fight, FightSetup, Input, LieCase } from "../../lib/boss/contract.ts";
@@ -28,6 +30,7 @@ const STATUS_MS = 1000;
 const JUDGE_TIMEOUT_MS = 9500; // longer than the server's 8.5 s provider chain
 const RETRY_MS = 2000;
 const PRESS_GUARD_MS = 300; // a key or tap meant for the screen before must not press a new button
+const ART_HOLD_MS = 12000; // the fight starts by now, whatever is still downloading
 const STEP = 1 / HZ;
 const DUCK_HINT_LIFT = 105;
 
@@ -94,6 +97,8 @@ export default function BossFight({ setup, onDone, tour }: Props) {
   const mainBtn = useRef<HTMLButtonElement | null>(null);
   const armedAt = useRef(Infinity); // when the tour's current main button became pressable
   const pressMainRef = useRef(() => {});
+  const confirmOpen = useRef(false); // an overlay button owns Space/Enter/E
+  const copyBtn = useRef<HTMLButtonElement | null>(null);
   const statusShown = useRef("");
   const statusAt = useRef(-STATUS_MS);
 
@@ -135,7 +140,7 @@ export default function BossFight({ setup, onDone, tour }: Props) {
   const [copied, setCopied] = useState(false);
   const [card, setCard] = useState<{ hearts: number; seconds: number } | null>(null);
   const [status, setStatus] = useState("");
-  const [loading, setLoading] = useState(() => !bossArtProgress().ready);
+  const [loading, setLoading] = useState(() => !bossArtProgress(setup.weapon).ready);
   const [loadPct, setLoadPct] = useState(0);
   const isTour = !!tour;
   const mainReady = isTour && ((overlay === "truth" && verdict !== null) || (overlay === "win" && winStage === "ready"));
@@ -197,9 +202,12 @@ export default function BossFight({ setup, onDone, tour }: Props) {
       const target = e.target as HTMLElement | null;
       // keyup still goes through, so a key released while typing is not left held
       if (down && target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA")) return;
+      // the confirm hook handles these; they must not also jump or drink when the fight resumes
+      if (down && confirmOpen.current && isConfirmKey(e)) return;
       // tour: Space and Enter press the main button, focused or not; keyup is stopped too, so it cannot click twice
       const mode = fightRef.current?.mode;
       if (
+        !FLAGS.confirmEverywhere &&
         tourRef.current &&
         (e.code === "Space" || e.key === "Enter") &&
         ((mode === "truth" && verdictRef.current) || (mode === "won" && !cardRef.current))
@@ -210,7 +218,7 @@ export default function BossFight({ setup, onDone, tour }: Props) {
         return;
       }
       // a focused button (truth "say it") keeps Space, so the keyboard can press it
-      if (e.code === "Space" && target?.tagName === "BUTTON" && tourRef.current && fightRef.current?.mode === "truth") {
+      if (e.code === "Space" && target?.tagName === "BUTTON" && (tourRef.current || FLAGS.confirmEverywhere) && fightRef.current?.mode === "truth") {
         keys.current.jumpHeld = false;
         return;
       }
@@ -354,13 +362,15 @@ export default function BossFight({ setup, onDone, tour }: Props) {
     artReady.current = false;
     let gone = false;
     const begin = () => {
-      if (gone) return;
+      if (gone || artReady.current) return;
       edges.current = { jump: false, slash: false, dash: false, chai: false };
       artReady.current = true;
       setLoading(false);
     };
     // one retry if the manifest fails, then fight with whatever can be drawn
-    void preloadBossArt().catch(() => preloadBossArt()).catch((e) => console.warn("boss art unavailable", e)).then(begin);
+    if (FLAGS.priorityArt) later(ART_HOLD_MS, begin);
+    const preload = () => preloadBossArt(setupRef.current.weapon);
+    void preload().catch(preload).catch((e) => console.warn("boss art unavailable", e)).then(begin);
     const canvas = canvasRef.current;
     let raf = 0;
     let last = -1;
@@ -368,7 +378,7 @@ export default function BossFight({ setup, onDone, tour }: Props) {
     const loop = (ms: number) => {
       // The world waits for the art: nothing may hurt a player who cannot see it yet.
       if (!artReady.current) {
-        const p = bossArtProgress();
+        const p = bossArtProgress(setupRef.current.weapon);
         setLoadPct(p.total ? Math.floor((p.loaded / p.total) * 100) : 0);
         last = -1;
         raf = requestAnimationFrame(loop);
@@ -493,6 +503,11 @@ export default function BossFight({ setup, onDone, tour }: Props) {
     });
   }
 
+  function finish() {
+    const c = cardRef.current;
+    if (c) onDoneRef.current({ won: true, hearts: c.hearts, seconds: c.seconds });
+  }
+
   // Tour only: Space, Enter and tap all come through here.
   function pressMain() {
     if (performance.now() - armedAt.current < PRESS_GUARD_MS || armedAt.current === Infinity) return;
@@ -507,6 +522,29 @@ export default function BossFight({ setup, onDone, tour }: Props) {
     const text = `THE YES-MAN: ${WEAPONS[setup.weapon].name}, ${f.player.hearts} hearts, ${mmss(f.time)}, ${setup.lies.length} lies`;
     void navigator.clipboard?.writeText(text).then(() => setCopied(true), () => setCopied(false));
   }
+
+  // ---- Space / Enter on the overlay buttons ----
+  const confirmTarget = !FLAGS.confirmEverywhere
+    ? null
+    : overlay === "truth" && verdict
+      ? "truth"
+      : overlay === "win" && winStage === "ready"
+        ? "win"
+        : overlay === "card"
+          ? "card"
+          : null;
+  confirmOpen.current = confirmTarget !== null;
+  useConfirm(
+    () => {
+      if (confirmTarget === "card") {
+        if (document.activeElement === copyBtn.current) copyResult(); // tabbed to "copy"
+        else finish();
+      } else if (tour) pressMain();
+      else if (confirmTarget === "truth") continueTruth();
+      else pressHonestly();
+    },
+    { enabled: confirmTarget !== null, guardMs: BOSS_GUARD_MS, screenKey: confirmTarget ?? "" },
+  );
 
   // ---- touch ----
   const holdBtn = (k: "left" | "right" | "down" | "jumpHeld", on: boolean) => {
@@ -697,13 +735,10 @@ export default function BossFight({ setup, onDone, tour }: Props) {
                 <span>{setup.lies.length}</span>
               </div>
               <div className={styles.btnRow}>
-                <button className={styles.btn} onClick={copyResult}>
+                <button className={styles.btn} ref={copyBtn} onClick={copyResult}>
                   {copied ? "copied" : "copy"}
                 </button>
-                <button
-                  className={styles.btn}
-                  onClick={() => onDoneRef.current({ won: true, hearts: finalCard.hearts, seconds: finalCard.seconds })}
-                >
+                <button className={styles.btn} onClick={finish}>
                   continue
                 </button>
               </div>

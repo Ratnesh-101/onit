@@ -1,6 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useConfirm } from "../lib/confirm.ts";
+import { FLAGS } from "../lib/flags.ts";
 import Face from "./Avatar.tsx";
 import { GROUP_NAME, NAMES, pace } from "../lib/leak.ts";
 import type { ChatLine } from "../lib/leak.ts";
@@ -129,7 +131,14 @@ export default function Leak({ lines, receipts, title = GROUP_NAME, doneLabel, f
     onDone();
   }, [onDone]);
 
+  // One press: the next message while the chat runs, Continue once the button is up.
+  useConfirm(() => {
+    if (ready) done();
+    else if (!panel) advance();
+  }, { enabled: FLAGS.confirmEverywhere, screenKey: ready ? "ready" : panel ? "receipts" : "chat" });
+
   useEffect(() => {
+    if (FLAGS.confirmEverywhere) return;
     const ours = (e: KeyboardEvent) => e.code === "Space" || e.key === "Enter";
     const onKey = (e: KeyboardEvent) => {
       if (!ours(e)) return;
@@ -211,10 +220,10 @@ export default function Leak({ lines, receipts, title = GROUP_NAME, doneLabel, f
                 done();
               }}
             >
-              {doneLabel ?? "CONTINUE (Enter)"}
+              {doneLabel ?? (FLAGS.confirmEverywhere ? "CONTINUE (SPACE)" : "CONTINUE (Enter)")}
             </button>
           ) : (
-            <span>{panel && receipts.length ? "Reading the receipts" : "Click or press Space to speed up"}</span>
+            <span>{panel && receipts.length ? "Reading the receipts" : `Click or press ${FLAGS.confirmEverywhere ? "SPACE" : "Space"} to speed up`}</span>
           )}
         </footer>
       </section>

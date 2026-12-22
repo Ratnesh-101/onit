@@ -1,6 +1,6 @@
 import { PEOPLE, makeTasks } from "../../../lib/content.ts";
 import { detectClaims, mergeClaims } from "../../../lib/detect.ts";
-import { complete } from "../../../lib/llm.ts";
+import { complete, logAi } from "../../../lib/llm.ts";
 import { offlineReply } from "../../../lib/offline.ts";
 import { parseReply } from "../../../lib/parse.ts";
 import { allowReply, clientIp, readJsonBody } from "../../../lib/ratelimit.ts";
@@ -110,10 +110,13 @@ export async function POST(request: Request): Promise<Response> {
   if (!body) return Response.json({ error: "bad request" }, { status: 400 });
 
   const ip = clientIp(request);
-  if (allowReply(ip) && body.text.trim()) {
+  const allowed = allowReply(ip);
+  if (!allowed) logAi("reply", "none", 0, "rate_limit_ip");
+  if (allowed && body.text.trim()) {
     try {
-      const out = await complete(systemPrompt(body.personId), userPrompt(body));
-      const parsed = out && parseReply(out.text, body.text, body.taskId, TASKS, body.ask, body.personId);
+      const parse = (text: string) => parseReply(text, body.text, body.taskId, TASKS, body.ask, body.personId);
+      const out = await complete(systemPrompt(body.personId), userPrompt(body), "reply", (t) => parse(t) !== null);
+      const parsed = out && parse(out.text);
       if (out && parsed) return answer(finalizeResult(parsed, body), out.provider, out.model);
     } catch {
       // fall through to the offline tagger

@@ -8,7 +8,9 @@ import type { TourOutcome } from "../../lib/tour/tour.ts";
 import { detectClaims, mergeClaims } from "../../lib/detect.ts";
 import { offlineReply } from "../../lib/offline.ts";
 import type { ReplyRequest, ReplyResult } from "../../lib/types.ts";
-import { preloadBossArt } from "../../lib/boss/art.ts";
+import { pauseArt, preloadBossArt, resumeArt } from "../../lib/boss/art.ts";
+import { useConfirm } from "../../lib/confirm.ts";
+import { FLAGS } from "../../lib/flags.ts";
 import Face from "../Avatar.tsx";
 import BossFight from "../boss/BossFight.tsx";
 import Leak from "../Leak.tsx";
@@ -24,6 +26,8 @@ const REPLY_MS = 9500;
 async function ask(req: ReplyRequest): Promise<ReplyResult> {
   const stop = new AbortController();
   const timer = setTimeout(() => stop.abort(), REPLY_MS);
+  // Art downloads wait, so the reply is not stuck behind them.
+  if (FLAGS.priorityArt) pauseArt();
   try {
     const res = await fetch("/api/reply", {
       method: "POST",
@@ -42,6 +46,7 @@ async function ask(req: ReplyRequest): Promise<ReplyResult> {
     const kept = r.claims.filter((c) => c.type !== "place" && c.type !== "progress");
     return { ...r, claims: r.followup ? [] : mergeClaims(kept, detectClaims(req.text, req.taskId), req.text) };
   } finally {
+    resumeArt();
     clearTimeout(timer);
   }
 }
@@ -101,6 +106,14 @@ function Run({ autopilot, onAgain }: { autopilot: boolean; onAgain(): void }) {
   const [truth, setTruth] = useState<Truth | null>(null);
   const sent = useRef(false);
   const guard = useKeyGuard(phase);
+  const screen = useRef<HTMLElement>(null);
+
+  // Press the focused button, else the screen's first choice. The text box keeps its own keys.
+  useConfirm(() => {
+    const at = document.activeElement;
+    const own = at instanceof HTMLButtonElement && screen.current?.contains(at) ? at : null;
+    (own ?? screen.current?.querySelector<HTMLButtonElement>("[data-primary]"))?.click();
+  }, { enabled: FLAGS.confirmEverywhere && phase !== "leak" && phase !== "fight", screenKey: phase });
 
   async function send(value: string) {
     const clean = value.trim().slice(0, 200);
@@ -182,7 +195,7 @@ function Run({ autopilot, onAgain }: { autopilot: boolean; onAgain(): void }) {
   }
 
   return (
-    <main className={styles.screen} {...guard}>
+    <main ref={screen} className={styles.screen} {...guard}>
       {label}
       {phase === "ask" && (
         <section className={styles.panel}>
@@ -219,7 +232,7 @@ function Run({ autopilot, onAgain }: { autopilot: boolean; onAgain(): void }) {
           </form>
           <div className={styles.starters}>
             {TOUR_PROMPT.starters.map((s, i) => (
-              <button key={s} type="button" autoFocus={i === 0} className={styles.starter} disabled={busy} onClick={() => void send(s)}>
+              <button key={s} type="button" autoFocus={i === 0} data-primary={i === 0 || undefined} className={styles.starter} disabled={busy} onClick={() => void send(s)}>
                 <b aria-hidden>{i + 1}</b> {s}
               </button>
             ))}
@@ -230,7 +243,7 @@ function Run({ autopilot, onAgain }: { autopilot: boolean; onAgain(): void }) {
       {phase === "honest" && (
         <section className={styles.panel}>
           <h1 className={styles.ask}>Nothing to bust.</h1>
-          <button type="button" className={styles.btn} autoFocus onClick={showExample}>
+          <button type="button" className={styles.btn} autoFocus data-primary onClick={showExample}>
             see an example lie leak
           </button>
         </section>
@@ -267,7 +280,7 @@ function Run({ autopilot, onAgain }: { autopilot: boolean; onAgain(): void }) {
             </p>
           )}
           <div className={styles.row}>
-            <button type="button" className={styles.btn} autoFocus onClick={() => window.location.assign("/")}>
+            <button type="button" className={styles.btn} autoFocus data-primary onClick={() => window.location.assign("/")}>
               Play the full day
             </button>
             <button type="button" className={styles.btn} onClick={onAgain}>

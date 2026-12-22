@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { useConfirm } from "../lib/confirm.ts";
+import { FLAGS } from "../lib/flags.ts";
 import { isMusicMuted, setScene, startMusic } from "../lib/music.ts";
 import { isMuted } from "../lib/sound.ts";
 import type { Mode } from "../lib/types.ts";
@@ -86,8 +88,13 @@ export default function Title({ onStart }: { onStart: (mode: Mode) => void }) {
   // Browsers block sound until a gesture, so say so. Set after mount: the mute choice lives in the browser.
   const [hint, setHint] = useState(false);
   // Menu items in order: NORMAL, DAILY, 90-SECOND STORY. Arrows move focus between them;
-  // Enter and Space then activate the focused button natively (one activation, no double fire).
+  // Enter and Space then press the focused button (one activation, no double fire).
   const items = useRef<Array<HTMLButtonElement | null>>([]);
+  // Press the focused mode, or NORMAL if focus is elsewhere.
+  useConfirm(() => {
+    const at = items.current.find((b) => b === document.activeElement);
+    (at ?? items.current[0])?.click();
+  }, { enabled: FLAGS.confirmEverywhere });
   useEffect(() => {
     const onArrow = (e: KeyboardEvent) => {
       if (e.ctrlKey || e.metaKey || e.altKey) return;
@@ -158,7 +165,9 @@ export default function Title({ onStart }: { onStart: (mode: Mode) => void }) {
         </div>
 
         <p className={styles.controls}>
-          WASD/Arrows move · S/Down duck · E interact · Space fast-forward · Enter send · R restart
+          {FLAGS.confirmEverywhere
+            ? "WASD/Arrows move · S/Down duck · SPACE interact · hold SPACE to speed up work · Enter send · R restart"
+            : "WASD/Arrows move · S/Down duck · E interact · Space fast-forward · Enter send · R restart"}
         </p>
         {/* visibility, not removal, so nothing jumps */}
         <p className={styles.soundHint} style={{ visibility: hint ? "visible" : "hidden" }} data-testid="sound-hint">

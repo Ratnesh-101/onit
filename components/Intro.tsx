@@ -260,7 +260,7 @@ export default function Intro({ onDone, taskTitles }: IntroProps) {
                 className={styles.yesBtn}
                 style={complete ? { animation: "introPulse 0.9s infinite" } : undefined}
               >
-                [E] on it 👍
+                SPACE on it 👍
               </button>
             </div>
           </div>
@@ -276,7 +276,7 @@ export default function Intro({ onDone, taskTitles }: IntroProps) {
                 className={styles.yesBtn}
                 style={complete ? { animation: "introPulse 0.9s infinite" } : undefined}
               >
-                [E] on it 👍
+                SPACE on it 👍
               </button>
             </div>
           </div>
@@ -292,7 +292,7 @@ export default function Intro({ onDone, taskTitles }: IntroProps) {
                 className={styles.yesBtn}
                 style={complete ? { animation: "introPulse 0.9s infinite" } : undefined}
               >
-                [E] on it 👍
+                SPACE on it 👍
               </button>
               <button
                 key={shakeKey}
@@ -334,7 +334,7 @@ export default function Intro({ onDone, taskTitles }: IntroProps) {
           <div className={styles.titleBeat}>
             <h1 className={styles.title}>ON IT</h1>
             <p className={styles.rohanLine}>{line}&nbsp;</p>
-            <p className={styles.hint}>Move: WASD / arrows. Work: E.</p>
+            <p className={styles.hint}>Move: WASD / arrows. Work: SPACE.</p>
           </div>
         )}
       </div>

@@ -1,7 +1,9 @@
 "use client";
 
 // Film (public/boss/film/intro.mp4), forging scene, title film, then the loop. Esc / Skip moves one step on.
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
+import { BOSS_GUARD_MS, useConfirm } from "../../confirm.ts";
+import { FLAGS } from "../../flags.ts";
 import type { FightSetup, Pips } from "../contract.ts";
 import { loadBossArt } from "../art.ts";
 import { bossMusic, forgeNote } from "../audio.ts";
@@ -39,6 +41,9 @@ export default function Intro(props: Props) {
   const latest = useRef(props);
   latest.current = props;
   const skip = useRef<() => void>(() => {});
+  // A new step is a new screen: the guard starts again and a held key must be released.
+  const [screen, setScreen] = useState(0);
+  useConfirm(() => skip.current(), { enabled: FLAGS.confirmEverywhere, guardMs: BOSS_GUARD_MS, screenKey: screen });
 
   useEffect(() => {
     const c = canvasRef.current?.getContext("2d");
@@ -98,6 +103,7 @@ export default function Intro(props: Props) {
 
     const enter = (next: Step) => {
       step = next;
+      setScreen((n) => n + 1);
       clock = 0;
       still = 0;
       seen = -1;
@@ -182,7 +188,7 @@ export default function Intro(props: Props) {
     };
     const onKey = (e: KeyboardEvent) => {
       unlock();
-      if (e.key !== "Escape" && e.key !== "Enter" && e.key !== " ") return;
+      if (e.key !== "Escape" && (FLAGS.confirmEverywhere || (e.key !== "Enter" && e.key !== " "))) return;
       e.preventDefault();
       if (!e.repeat && clock >= 0.3) advance();
     };

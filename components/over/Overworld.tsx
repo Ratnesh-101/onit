@@ -50,6 +50,7 @@ import {
   outsideColor,
 } from "./sprites.ts";
 import styles from "./Overworld.module.css";
+import { FLAGS } from "../../lib/flags.ts";
 
 export type OverworldProps = {
   maps: Record<MapId, TileMap>;
@@ -343,7 +344,8 @@ function drawFrame(
   if (facedStation) {
     const task = findStationTask(tasks, facedStation);
     // Day-stat stations have no task, so they show no percentage.
-    let text = task ? `E: ${facedStation.label} ${taskPct(task)}%` : `E: ${facedStation.label}`;
+    const key = FLAGS.confirmEverywhere ? "SPACE" : "E";
+    let text = task ? `${key}: ${facedStation.label} ${taskPct(task)}%` : `${key}: ${facedStation.label}`;
     if (statOf(facedStation.taskId) === "focus" && props.seatOpen === false) {
       const next = nextClassStart(minute);
       text = next === null ? `${facedStation.label}: classes are over` : `${facedStation.label}: class ${clockText(next)}`;

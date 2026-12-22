@@ -5,6 +5,8 @@ import { Fragment, useEffect, useRef, useState } from "react";
 import { PEOPLE, earlierTodayIndex } from "../lib/content.ts";
 import { detectClaims, mergeClaims } from "../lib/detect.ts";
 import { offlineReply } from "../lib/offline.ts";
+import { useConfirm } from "../lib/confirm.ts";
+import { FLAGS } from "../lib/flags.ts";
 import { play } from "../lib/sound.ts";
 import type { PersonId, ReplyRequest, ReplyResult, TextPrompt } from "../lib/types.ts";
 import Avatar from "./Avatar.tsx";
@@ -127,6 +129,8 @@ export default function Phone({ prompt, followupUsed, minute, chats, onMessage, 
     finish.current = null;
     done?.();
   }
+
+  useConfirm(close, { enabled: FLAGS.confirmEverywhere && stage === "closing" });
 
   useEffect(() => {
     const log = logRef.current;

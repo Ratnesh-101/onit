@@ -21,6 +21,8 @@ import {
 } from "../../lib/over/train.ts";
 import type { TrainState } from "../../lib/over/train.ts";
 import type { Dir, MapId, NpcId, Tile, TileMap } from "../../lib/over/types.ts";
+import { useConfirm } from "../../lib/confirm.ts";
+import { FLAGS } from "../../lib/flags.ts";
 import { play } from "../../lib/sound.ts";
 import type { GameState, Where } from "../../lib/types.ts";
 import Overworld from "./Overworld.tsx";
@@ -126,7 +128,7 @@ function sameTile(a: Tile, b: Tile): boolean {
   return a.x === b.x && a.y === b.y;
 }
 
-// The prop the mover faces, if E would open it. A task station or an NPC on that tile always wins.
+// The prop the mover faces, if a confirm press would open it. A task station or an NPC on that tile always wins.
 function facedProp(s: Session, maps: Record<MapId, TileMap>): { id: PropId } | null {
   if (s.work !== null || s.mover.stepping || s.fade > 0) return null;
   const target = facingTile(s.mover);
@@ -268,6 +270,26 @@ export default function OverGame({ game, paused, onFrame, runId, yesman, propSta
     }
   }, [paused, dialogue]);
 
+  // One press, one action. The open dialogue takes it; otherwise the world does.
+  useConfirm(
+    () => {
+      if (!dialogue) return;
+      if (dialogue.kind === "prop") {
+        if (dialogue.hasMore) pressProp(dialogue.propId);
+        else closeDialogue();
+      } else if (dialogue.selected === 0 && !dialogue.askedInfo) {
+        chooseWhatsGoingOn();
+      } else {
+        closeDialogue();
+      }
+    },
+    // A new line is a new box, so its guard starts again.
+    { enabled: FLAGS.confirmEverywhere && dialogue !== null && !paused, screenKey: dialogue ? `${dialogue.kind}:${dialogue.line}` : "" },
+  );
+  useConfirm(() => {
+    ePressedRef.current = true;
+  }, { enabled: FLAGS.confirmEverywhere && dialogue === null && !paused, guardMs: 0 });
+
   // Keyboard listeners for movement, E tap, Space fast-forward, and dialogue navigation.
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -278,6 +300,17 @@ export default function OverGame({ game, paused, onFrame, runId, yesman, propSta
         if (e.code === "Escape") {
           e.preventDefault();
           closeDialogue();
+          return;
+        }
+        if (FLAGS.confirmEverywhere) {
+          // Confirm keys are handled above; only the choice moves here.
+          const dir = DIR_KEYS[e.code];
+          if (dir === "up" || dir === "down") {
+            e.preventDefault();
+            if (!dlg.askedInfo && !e.repeat) {
+              setDialogue((prev) => (prev ? { ...prev, selected: prev.selected === 0 ? 1 : 0 } : prev));
+            }
+          }
           return;
         }
         if (dlg.kind === "prop") {
@@ -321,11 +354,13 @@ export default function OverGame({ game, paused, onFrame, runId, yesman, propSta
 
       if (e.code === "Space") {
         e.preventDefault();
+        // With one button, only a fresh press counts as a hold.
+        if (FLAGS.confirmEverywhere && e.repeat) return;
         spaceRef.current = true;
         return;
       }
 
-      if (e.code === "KeyE" && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      if (!FLAGS.confirmEverywhere && e.code === "KeyE" && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) {
         ePressedRef.current = true;
       }
     };
@@ -379,7 +414,8 @@ export default function OverGame({ game, paused, onFrame, runId, yesman, propSta
 
       if (ePressed && !p && !dlg) {
         const maps = yesman ? VIEW_MAPS : MAPS;
-        const npc = facedNpc(sessionRef.current, maps);
+        // Task station before NPC before prop.
+        const npc = FLAGS.confirmEverywhere && facedStation(sessionRef.current, maps) ? null : facedNpc(sessionRef.current, maps);
         if (npc) {
           ePressed = false;
           // Bunty has one line and no questions: the dialogue opens on Leave.
@@ -566,7 +602,7 @@ export default function OverGame({ game, paused, onFrame, runId, yesman, propSta
 
       {propSpot && (
         <div role="status" data-testid="prop-prompt" style={{ position: "absolute", left: "50%", bottom: 12, transform: "translateX(-50%)", background: "rgba(0, 0, 0, 0.75)", color: "#fff", padding: "4px 10px", fontSize: 14, whiteSpace: "nowrap", pointerEvents: "none" }}>
-          E: {propVerb}
+          {FLAGS.confirmEverywhere ? "SPACE" : "E"}: {propVerb}
         </div>
       )}
 
