@@ -108,6 +108,8 @@ export default function BossFight({ setup, onDone }: Props) {
   const [deathNote, setDeathNote] = useState("");
   const [duckHint, setDuckHint] = useState(false);
   const handHintSeen = useRef(false);
+  const [slashHint, setSlashHint] = useState(false);
+  const excuseHintSeen = useRef(false);
   const duckHintEl = useRef<HTMLParagraphElement | null>(null);
   const duckHintAt = useRef({ x: 960, y: 810 });
   const [retryLeft, setRetryLeft] = useState(2);
@@ -228,6 +230,13 @@ export default function BossFight({ setup, onDone }: Props) {
       step(f, input, STEP);
 
       placeDuckHint(duckHintEl.current, f.player.x, f.player.y);
+
+      if (!excuseHintSeen.current && deaths.current === 0 && f.hazards.some((h) => h.kind === "excuse")) {
+        excuseHintSeen.current = true;
+        duckHintAt.current = { x: f.player.x, y: f.player.y };
+        setSlashHint(true);
+        later(3000, () => setSlashHint(false));
+      }
 
       if (
         !handHintSeen.current &&
@@ -415,6 +424,18 @@ export default function BossFight({ setup, onDone }: Props) {
         <canvas ref={canvasRef} width={1920} height={1080} className={styles.canvas} />
 
         <div className={styles.fit}>
+          {slashHint && !duckHint && overlay === "none" && (
+            <p
+              className={styles.duckHint}
+              data-testid="slash-hint"
+              ref={(el) => {
+                duckHintEl.current = el;
+                if (el) placeDuckHint(el, duckHintAt.current.x, duckHintAt.current.y);
+              }}
+            >
+              J: slash the excuses
+            </p>
+          )}
           {duckHint && overlay === "none" && (
             <p
               className={styles.duckHint}

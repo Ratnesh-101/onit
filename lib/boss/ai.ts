@@ -12,15 +12,15 @@ const W = ARENA.w;
 
 export const IDLE_GAP = 1.2; // open window between attacks, seconds
 export const RECOVER = 0.8; // boss recovers after an ordinary attack
-export const ACT: Record<Attack, number> = { thumb: 0.5, excuses: 1.6, deadline: 1.2, notify: 1.6, replyall: 3.0 };
+export const ACT: Record<Attack, number> = { thumb: 0.5, excuses: 2.0, deadline: 1.2, notify: 1.6, replyall: 3.0 };
 
 // Every hazard has a clear answer. A standing body spans FLOOR-64..FLOOR (366..430). A full jump lifts the
 // feet about 128 px (jumpV^2 / 2g). A dash is invincible for dashTime. Sizes are checked in test/boss-ai.test.ts.
 export const SHOCK = { w: 36, h: 56, speed: 240, life: 4 };
 export const SLAM = { w: 80, h: 60, life: 0.12 };
 export const EXCUSE = {
-  w: 96, speed: 300, life: 4,
-  high: { y: FLOOR - 100, h: 32 }, // bottom at FLOOR-68: clears a standing head (top FLOOR-64); a jump runs into it
+  w: 88, speed: 300, life: 4,
+  high: { y: FLOOR - 150, h: 32 }, // bottom at FLOOR-118: visibly over the drawn head; a jump still runs into it
   low: { y: FLOOR - 30, h: 30 }, // at the feet: jump, dash or slash
 };
 export const HAND = { w: 24, h: 60, gap: 66, speed: 300, life: 6 };
@@ -28,7 +28,7 @@ export const COLUMN = { w: 64, h: 200, gap: 120, fall: 520, life: 3 };
 export const COLUMN_REST_Y = FLOOR - COLUMN.h;
 
 const REPLY_EXCUSE_DELAY = 1.0; // Reply All: the excuses follow the slam by this much
-const LANE_LAG = 0.5; // the second excuse of a volley follows the first by this much
+const LANE_LAG = 0.9; // the second excuse of a volley follows the first by this much
 
 const clamp = (v: number, lo: number, hi: number): number => Math.max(lo, Math.min(hi, v));
 

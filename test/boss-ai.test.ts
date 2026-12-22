@@ -374,3 +374,35 @@ test("route answers with ok, quote, reason and offline for an empty answer", asy
   assert.equal(typeof body.reason, "string");
 });
 
+
+test("excuses: jumping the low quote then standing leaves a window of at least 0.25 s, in both lane orders", async () => {
+  const { createFight, step } = await import("../lib/boss/engine.ts");
+  const { startAttack } = await import("../lib/boss/ai.ts");
+  const seen = new Set<string>();
+  for (let seed = 1; seed <= 40 && seen.size < 2; seed++) {
+    const make = () => {
+      const f = createFight({ stats: { food: 1, strength: 1, focus: 0 }, weapon: "rare", lies: [], cracks: 0, chaiBonus: 0, seed });
+      f.boss.phase = "idle"; f.boss.t = 999;
+      startAttack(f, "excuses");
+      return f;
+    };
+    const probe = make().hazards.filter((h) => h.kind === "excuse");
+    const order = probe[0].rect.y > probe[1].rect.y ? "low-first" : "high-first";
+    if (seen.has(order)) continue;
+    seen.add(order);
+    let good = 0, best = 0;
+    for (let start = 0; start < 240; start++) {
+      const f = make();
+      const hearts = f.player.hearts;
+      for (let i = 0; i < 240; i++) {
+        const jumping = i >= start && i < start + 30;
+        f.boss.t = Math.max(f.boss.t, 1);
+        step(f, { left: false, right: false, down: false, jump: i === start, jumpHeld: jumping, slash: false, dash: false, chai: false }, 1 / 60);
+      }
+      good = f.player.hearts === hearts ? good + 1 : 0;
+      best = Math.max(best, good);
+    }
+    assert.ok(best / 60 >= 0.25, `${order}: window ${(best / 60).toFixed(3)} s`);
+  }
+  assert.equal(seen.size, 2, "both lane orders covered");
+});
