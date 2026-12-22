@@ -142,7 +142,8 @@ export default function Meeting({ lies, onResolve }: Props) {
     setReply(text);
     setOffline(isOffline);
     if (ids.length > 0) {
-      play("done");
+      play("chime");
+      play("chimeLow");
       setPhase("hitstop");
     } else {
       play("busted");
@@ -453,6 +454,14 @@ export default function Meeting({ lies, onResolve }: Props) {
             </p>
             {offline && phase === "resolved" && <span className={styles.offlineTag}>offline</span>}
             <div className={styles.actions}>
+              <button
+                type="button"
+                className={styles.cantBtn}
+                disabled={!allOwned}
+                onClick={handleContinue}
+              >
+                honestly, I can&apos;t
+              </button>
               <button
                 ref={continueBtnRef}
                 type="button"

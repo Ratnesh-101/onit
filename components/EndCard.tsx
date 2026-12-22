@@ -4,10 +4,27 @@ import { useState } from "react";
 import type { Card } from "../lib/leak.ts";
 import styles from "./EndCard.module.css";
 
-type Props = { card: Card; won: boolean; onRestart: () => void; onTitle: () => void };
+type Props = {
+  card: Card;
+  won: boolean;
+  ending: string;
+  onRestart: () => void;
+  onTitle: () => void;
+  onWatchIntro: () => void;
+};
 
-export default function EndCard({ card, won, onRestart, onTitle }: Props) {
+const LIAR_ENDING = "11:58 PM.";
+
+export default function EndCard({
+  card,
+  won,
+  ending,
+  onRestart,
+  onTitle,
+  onWatchIntro,
+}: Props) {
   const [copied, setCopied] = useState<"" | "yes" | "no">("");
+  const liarEnding = ending === LIAR_ENDING;
 
   async function copy() {
     try {
@@ -19,9 +36,10 @@ export default function EndCard({ card, won, onRestart, onTitle }: Props) {
   }
 
   return (
-    <div className={styles.screen}>
-      <div className={styles.card}>
+    <div className={liarEnding ? `${styles.screen} ${styles.liarScreen}` : styles.screen}>
+      <div className={liarEnding ? `${styles.card} ${styles.liar}` : styles.card}>
         <p className={won ? styles.won : styles.lost}>{won ? "You survived the day" : "You lost the day"}</p>
+        <p className={styles.ending}>{ending}</p>
         <h1>{card.rank}</h1>
         <blockquote className={styles.quote}>&quot;{card.worstQuote}&quot;</blockquote>
         <dl>
@@ -33,6 +51,7 @@ export default function EndCard({ card, won, onRestart, onTitle }: Props) {
         <div className={styles.buttons}>
           <button type="button" onClick={copy}>{copied === "yes" ? "Copied" : "Copy result"}</button>
           <button type="button" onClick={onRestart}>Again</button>
+          <button type="button" onClick={onWatchIntro}>Watch intro</button>
           <button type="button" onClick={onTitle}>Title</button>
         </div>
         <span className={styles.status} role="status" aria-live="polite">

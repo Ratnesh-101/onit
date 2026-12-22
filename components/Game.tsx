@@ -2,18 +2,19 @@
 
 import { Component, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
-import { PEOPLE } from "../lib/content.ts";
+import { makeTasks, PEOPLE } from "../lib/content.ts";
 import { applyOwned } from "../lib/finale.ts";
 import { buildCard, buildEnding, buildLeak, GROUP_NAME } from "../lib/leak.ts";
 import type { ChatLine } from "../lib/leak.ts";
 import { setLayers, startMusic, stopMusic } from "../lib/music.ts";
 import { answer, expire, newGame, reckon, tick } from "../lib/rules.ts";
 import { isMuted, play, setMuted } from "../lib/sound.ts";
+import { ARJUN_BANNER, beat, endingLine, introSeen, markIntroSeen, resetBeats } from "../lib/story.ts";
 import type { GameState, Mode, PersonId, Receipt, ReplyResult, Where } from "../lib/types.ts";
 import BustedFlash from "./BustedFlash.tsx";
 import EndCard from "./EndCard.tsx";
 import Hud from "./Hud.tsx";
-import IntroCard from "./IntroCard.tsx";
+import Intro from "./Intro.tsx";
 import Leak from "./Leak.tsx";
 import Meeting from "./Meeting.tsx";
 import OverGame from "./over/OverGame.tsx";
@@ -73,15 +74,17 @@ const emptyChats = (): Chats => ({ iyer: [], kavya: [], arjun: [] });
 
 export default function Game() {
   const [game, setGame] = useState<GameState | null>(null);
+  const [pendingIntroMode, setPendingIntroMode] = useState<Mode | null>(null);
   const [runId, setRunId] = useState(0);
   const [chats, setChats] = useState<Chats>(emptyChats);
   const [overlay, setOverlay] = useState<Overlay>(null);
   const [meetingDone, setMeetingDone] = useState(false);
   const [showCard, setShowCard] = useState(false);
   const [offline, setOffline] = useState(false);
-  const [met, setMet] = useState<PersonId[]>([]);
   const [flashed, setFlashed] = useState<Receipt[] | null>(null);
   const [notice, setNotice] = useState("");
+  const [storyNotice, setStoryNotice] = useState("");
+  const [arjunBanner, setArjunBanner] = useState(false);
   const [quiet, setQuiet] = useState(false);
   const [plain, setPlain] = useState(false);
 
@@ -118,20 +121,33 @@ export default function Game() {
     said.current = [];
     before.current = null;
     openPhone.current = "";
+    resetBeats();
     setRunId(run.current);
     setQuiet(isMuted());
     setChats(emptyChats());
     setOverlay(null);
-    setMet([]);
     setFlashed(null);
     setMeetingDone(false);
     setShowCard(false);
     setOffline(false);
     setNotice("");
+    setStoryNotice("");
+    setArjunBanner(true);
     setLayers(0);
     startMusic();
     setGame({ ...newGame(mode, seedFor(mode)), place: "hostel" });
   }, []);
+
+  const requestStart = useCallback(
+    (mode: Mode) => {
+      if (!introSeen()) {
+        setPendingIntroMode(mode);
+        return;
+      }
+      start(mode);
+    },
+    [start],
+  );
 
   const toTitle = useCallback(() => {
     run.current += 1;
@@ -139,6 +155,9 @@ export default function Game() {
     stopMusic();
     setOverlay(null);
     setMeetingDone(false);
+    setPendingIntroMode(null);
+    setArjunBanner(false);
+    setStoryNotice("");
     setGame(null);
   }, []);
 
@@ -230,6 +249,24 @@ export default function Game() {
     return () => clearTimeout(timer);
   }, [notice]);
 
+  useEffect(() => {
+    if (!arjunBanner) return;
+    const timer = setTimeout(() => setArjunBanner(false), 6000);
+    return () => clearTimeout(timer);
+  }, [arjunBanner]);
+
+  useEffect(() => {
+    if (!game || game.over) return;
+    const line = beat(game.minute, game);
+    if (line) setStoryNotice(line);
+  }, [game]);
+
+  useEffect(() => {
+    if (!storyNotice) return;
+    const timer = setTimeout(() => setStoryNotice(""), 4500);
+    return () => clearTimeout(timer);
+  }, [storyNotice]);
+
   // R restarts, except while the phone is open (a late keystroke must not wipe the run).
   const mode = game?.mode;
   const phoneOpen = !!game?.activeText && !game.over;
@@ -296,13 +333,45 @@ export default function Game() {
 
   const ending = useMemo(() => (showEndingChat && game ? buildEnding(game, said.current) : []), [showEndingChat, runId]);
 
-  if (!game) return <Title onStart={start} />;
+  if (!game) {
+    if (pendingIntroMode) {
+      const introMode = pendingIntroMode;
+      return (
+        <Intro
+          taskTitles={makeTasks(0, introMode).map((t) => t.title)}
+          onDone={() => {
+            markIntroSeen();
+            setPendingIntroMode(null);
+            start(introMode);
+          }}
+        />
+      );
+    }
+    return <Title onStart={requestStart} />;
+  }
 
   if (ended && showCard) {
     return (
       <div data-testid="end-card">
-        <EndCard key={runId} card={buildCard(game, said.current)} won={game.over === "won"}
-          onRestart={() => start(game.mode)} onTitle={toTitle} />
+        <EndCard
+          key={runId}
+          card={buildCard(game, said.current)}
+          won={game.over === "won"}
+          ending={endingLine(game)}
+          onRestart={() => start(game.mode)}
+          onTitle={toTitle}
+          onWatchIntro={() => {
+            const watchMode = game.mode;
+            stopMusic();
+            setOverlay(null);
+            setMeetingDone(false);
+            setShowCard(false);
+            setArjunBanner(false);
+            setStoryNotice("");
+            setGame(null);
+            setPendingIntroMode(watchMode);
+          }}
+        />
       </div>
     );
   }
@@ -325,6 +394,18 @@ export default function Game() {
         <span>R restarts</span>
       </header>
 
+      {arjunBanner && (
+        <div className={styles.arjunBanner} role="status" data-testid="arjun-banner">
+          <b>Arjun:</b> {ARJUN_BANNER}
+        </div>
+      )}
+
+      {storyNotice && (
+        <div className={styles.storyBeat} role="status" data-testid="story-beat">
+          {storyNotice}
+        </div>
+      )}
+
       <div className={styles.world}>
         <div className={styles.map}>
           {plain ? rooms : (
@@ -336,12 +417,7 @@ export default function Game() {
         <Hud game={game} offline={offline} />
       </div>
 
-      {phoneOpen && game.activeText && !met.includes(game.activeText.personId) && (
-        <IntroCard key={`${runId}-${game.activeText.personId}`} who={game.activeText.personId}
-          onDone={() => setMet((m) => [...m, game.activeText!.personId])} />
-      )}
-
-      {phoneOpen && game.activeText && met.includes(game.activeText.personId) && (
+      {phoneOpen && game.activeText && (
         <div className={styles.layer} data-testid="phone">
           <Phone key={phoneKey} prompt={game.activeText} followupUsed={game.followupUsed}
             minute={game.minute} chats={chats} onMessage={onMessage} onAnswer={onAnswer} onExpire={onExpire} />
