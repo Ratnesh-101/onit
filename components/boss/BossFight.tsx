@@ -534,7 +534,7 @@ export default function BossFight({ setup, onDone, tour }: Props) {
                       {verdict.offline ? "offline" : "AI"}: {verdict.reason || "no reason given"}
                     </p>
                   )}
-                  {verdict.ok && verdict.quote && <p className={styles.dim}>&ldquo;{verdict.quote}&rdquo;</p>}
+                  {!tour && verdict.ok && verdict.quote && <p className={styles.dim}>&ldquo;{verdict.quote}&rdquo;</p>}
                   <div className={styles.btnRow}>
                     <button
                       className={styles.btn}

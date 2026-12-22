@@ -176,3 +176,8 @@
 @media (max-height: 500px) {
   .dock { flex-direction: column; align-items: flex-end; }
 }
+/* an empty bar must look empty */
+.meter progress { appearance: none; -webkit-appearance: none; border: 2px solid var(--line); background: var(--ink); }
+.meter progress::-webkit-progress-bar { background: var(--ink); }
+.meter progress::-webkit-progress-value { background: var(--lime); }
+.meter progress::-moz-progress-bar { background: var(--lime); }

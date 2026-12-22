@@ -251,3 +251,10 @@
 @media (min-width: 801px) {
   .controlsHint { padding: 0 220px; }
 }
+/* touch screens have buttons: no keyboard help over the health bar; keep hints on screen */
+@media (pointer: coarse) {
+  .controlsHint { display: none; }
+}
+@media (max-width: 600px) {
+  .duckHint { left: 50% !important; }
+}
