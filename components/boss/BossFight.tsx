@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { PointerEvent as ReactPointerEvent } from "react";
 import styles from "./BossFight.module.css";
-import { createFight, resolveTruth, step } from "../../lib/boss/engine.ts";
+import { createFight, resolveTruth, step, withCheckpoint } from "../../lib/boss/engine.ts";
 import { sfx } from "../../lib/boss/audio.ts";
 import { MAX_ANSWER, judgeOffline } from "../../lib/boss/judge.ts";
 import { autoInput } from "../../lib/boss/auto.ts";
@@ -12,8 +12,9 @@ import { draw, noteEvents, resetFightFx, setFinale } from "../../lib/boss/render
 import { bossArtComplete, bossArtProgress, bossArtVisible, pauseArt, preloadBossArt, resumeArt } from "../../lib/boss/art.ts";
 import { BOSS_GUARD_MS, isConfirmKey, useConfirm } from "../../lib/confirm.ts";
 import { FLAGS } from "../../lib/flags.ts";
+import { BOSS_FLAGS } from "../../lib/boss/flags.ts";
 import { startLoop, stopLoop } from "../../lib/boss/intro/loop.ts";
-import { BOSS, HZ, WEAPONS } from "../../lib/boss/contract.ts";
+import { BOSS, CHECKPOINT_TEXT, HZ, WEAPONS } from "../../lib/boss/contract.ts";
 import type { Fight, FightSetup, Input, LieCase } from "../../lib/boss/contract.ts";
 
 type Result = { won: boolean; hearts: number; seconds: number };
@@ -146,8 +147,42 @@ export default function BossFight({ setup, onDone, tour }: Props) {
   const [status, setStatus] = useState("");
   const [loading, setLoading] = useState(() => !bossArtProgress(setup.weapon).ready);
   const [loadPct, setLoadPct] = useState(0);
+  const [portrait, setPortrait] = useState(false);
+  const [rotateDismissed, setRotateDismissed] = useState(false);
+  // the fight waits while the "turn your phone" prompt is up
+  const rotatePrompt = useRef(false);
+  rotatePrompt.current = BOSS_FLAGS.phoneLayout && portrait && !rotateDismissed;
+  const [compact, setCompact] = useState(false);
+  const compactRef = useRef(false);
+  const [domHud, setDomHud] = useState(() => ({
+    hearts: fightRef.current?.player.hearts ?? 3,
+    maxHearts: fightRef.current?.player.maxHearts ?? 3,
+    chai: fightRef.current?.player.chai ?? 0,
+    bossHp: fightRef.current?.boss.hp ?? 120,
+    bossMax: fightRef.current?.boss.maxHp ?? 120,
+  }));
   const isTour = !!tour;
   const mainReady = isTour && ((overlay === "truth" && verdict !== null) || (overlay === "win" && winStage === "ready"));
+
+  useEffect(() => {
+    if (!BOSS_FLAGS.phoneLayout) return;
+    const syncViewport = () => {
+      const w = window.innerWidth;
+      const h = window.innerHeight;
+      const isPhone = w <= 920 || window.matchMedia("(pointer: coarse)").matches;
+      setPortrait(isPhone && h > w);
+      const isCompact = w < 1024 || h < 600;
+      compactRef.current = isCompact;
+      setCompact(isCompact);
+    };
+    syncViewport();
+    window.addEventListener("resize", syncViewport);
+    window.addEventListener("orientationchange", syncViewport);
+    return () => {
+      window.removeEventListener("resize", syncViewport);
+      window.removeEventListener("orientationchange", syncViewport);
+    };
+  }, []);
 
   // Tour: each new main button takes focus and starts its own short guard.
   useEffect(() => {
@@ -191,7 +226,9 @@ export default function BossFight({ setup, onDone, tour }: Props) {
       } else if (f.mode === "dead") {
         deaths.current += 1;
         const next = bonusFor(deaths.current);
-        setDeathNote(next > bonus.current ? "Rohan slides in a chai. +1 heart." : "");
+        const cpNote = BOSS_FLAGS.checkpoints && f.boss.truthDone > 0 ? CHECKPOINT_TEXT : "";
+        const chaiNote = next > bonus.current ? "Rohan slides in a chai. +1 heart." : "";
+        setDeathNote([cpNote, chaiNote].filter(Boolean).join(" "));
         bonus.current = next;
         retryAt.current = now + RETRY_MS;
         setRetryLeft(2);
@@ -350,10 +387,30 @@ export default function BossFight({ setup, onDone, tour }: Props) {
         }
       }
 
+      if (compactRef.current) {
+        setDomHud((prev) =>
+          prev.hearts === f.player.hearts &&
+          prev.maxHearts === f.player.maxHearts &&
+          prev.chai === f.player.chai &&
+          prev.bossHp === f.boss.hp &&
+          prev.bossMax === f.boss.maxHp
+            ? prev
+            : {
+                hearts: f.player.hearts,
+                maxHearts: f.player.maxHearts,
+                chai: f.player.chai,
+                bossHp: f.boss.hp,
+                bossMax: f.boss.maxHp,
+              },
+        );
+      }
+
       if (f.mode === "dead" && now >= retryAt.current) {
         const b = bonusFor(deaths.current);
         resetFightFx();
-        fightRef.current = createFight({ ...setupRef.current, chaiBonus: b });
+        const nextSetup = withCheckpoint(setupRef.current, f.boss);
+        setupRef.current = nextSetup;
+        fightRef.current = createFight({ ...nextSetup, chaiBonus: b });
         bonus.current = b;
         lastMode.current = null;
         startLoop();
@@ -398,7 +455,7 @@ export default function BossFight({ setup, onDone, tour }: Props) {
     const loop = (ms: number) => {
       raf = requestAnimationFrame(loop); // first, so an error below cannot end the loop
       // The world waits for the art: nothing may hurt a player who cannot see it yet.
-      if (!artReady.current) {
+      if (!artReady.current || rotatePrompt.current) {
         const p = bossArtProgress(setupRef.current.weapon);
         setLoadPct(p.total ? Math.floor((p.loaded / p.total) * 100) : 0);
         last = -1;
@@ -419,7 +476,7 @@ export default function BossFight({ setup, onDone, tour }: Props) {
       const ctx = canvas?.getContext("2d");
       if (ctx && f && artReady.current) {
         try {
-          draw(ctx, f, ms / 1000);
+          draw(ctx, f, ms / 1000, { compact: compactRef.current });
         } catch (e) {
           // one bad frame must not stop the loop: undo half-finished canvas state and go on
           for (let i = 0; i < 8; i++) ctx.restore();
@@ -640,6 +697,28 @@ export default function BossFight({ setup, onDone, tour }: Props) {
           </div>
         )}
 
+        {BOSS_FLAGS.phoneLayout && compact && !loading && (
+          <div className={styles.phoneHud} data-testid="phone-hud">
+            <span>♥ {domHud.hearts}/{domHud.maxHearts} · chai {domHud.chai}</span>
+            <span>THE YES-MAN {Math.ceil(domHud.bossHp)}/{domHud.bossMax}</span>
+          </div>
+        )}
+
+        {BOSS_FLAGS.phoneLayout && portrait && !rotateDismissed && (
+          <div className={styles.rotateOverlay} data-testid="rotate-overlay">
+            <div className={styles.panel}>
+              <p className={styles.rotateText}>Turn your phone sideways for the fight</p>
+              <button
+                type="button"
+                className={styles.rotateAnyway}
+                onClick={() => setRotateDismissed(true)}
+              >
+                play anyway
+              </button>
+            </div>
+          </div>
+        )}
+
         {overlay === "truth" && (
           <div className={styles.overlay}>
             <div className={styles.panel}>
@@ -780,36 +859,40 @@ export default function BossFight({ setup, onDone, tour }: Props) {
       </p>
 
       <div className={styles.touch}>
-        <button className={styles.key} {...btnProps(() => holdBtn("left", true), () => holdBtn("left", false))}>
-          ←
-        </button>
-        <button className={styles.key} {...btnProps(() => holdBtn("right", true), () => holdBtn("right", false))}>
-          →
-        </button>
-        <button className={styles.key} {...btnProps(() => holdBtn("down", true), () => holdBtn("down", false))}>
-          ↓ duck
-        </button>
-        <button
-          className={styles.key}
-          {...btnProps(
-            () => {
-              tapBtn("jump");
-              holdBtn("jumpHeld", true);
-            },
-            () => holdBtn("jumpHeld", false),
-          )}
-        >
-          jump
-        </button>
-        <button className={styles.key} {...btnProps(() => tapBtn("slash"), () => undefined)}>
-          slash
-        </button>
-        <button className={styles.key} {...btnProps(() => tapBtn("dash"), () => undefined)}>
-          dash
-        </button>
-        <button className={styles.key} {...btnProps(() => tapBtn("chai"), () => undefined)}>
-          chai
-        </button>
+        <div className={styles.touchLeft}>
+          <button className={styles.key} {...btnProps(() => holdBtn("left", true), () => holdBtn("left", false))}>
+            ←
+          </button>
+          <button className={styles.key} {...btnProps(() => holdBtn("right", true), () => holdBtn("right", false))}>
+            →
+          </button>
+          <button className={styles.key} {...btnProps(() => holdBtn("down", true), () => holdBtn("down", false))}>
+            ↓ duck
+          </button>
+        </div>
+        <div className={styles.touchRight}>
+          <button
+            className={styles.key}
+            {...btnProps(
+              () => {
+                tapBtn("jump");
+                holdBtn("jumpHeld", true);
+              },
+              () => holdBtn("jumpHeld", false),
+            )}
+          >
+            jump
+          </button>
+          <button className={styles.key} {...btnProps(() => tapBtn("slash"), () => undefined)}>
+            slash
+          </button>
+          <button className={styles.key} {...btnProps(() => tapBtn("dash"), () => undefined)}>
+            dash
+          </button>
+          <button className={styles.key} {...btnProps(() => tapBtn("chai"), () => undefined)}>
+            chai
+          </button>
+        </div>
       </div>
     </div>
   );

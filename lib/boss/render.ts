@@ -138,7 +138,7 @@ function plainHazard(ctx: CanvasRenderingContext2D, r: Rect): void {
 
 function hazardBox(h: Hazard): Rect { return h.rect; }
 
-export function draw(ctx: CanvasRenderingContext2D, f: Fight, now: number): void {
+export function draw(ctx: CanvasRenderingContext2D, f: Fight, now: number, opts?: { compact?: boolean }): void {
   const dt = lastNow < 0 ? 0 : Math.min(0.1, Math.max(0, now - lastNow));
   lastNow = now;
   shake *= Math.exp(-dt * 14);
@@ -256,5 +256,6 @@ export function draw(ctx: CanvasRenderingContext2D, f: Fight, now: number): void
     bossHp: f.boss.hp,
     bossMax: f.boss.maxHp,
     marks: [0.6, 0.25],
+    compact: opts?.compact,
   });
 }
