@@ -129,8 +129,16 @@ export function answer(s: GameState, text: string, result: ReplyResult): GameSta
   }
   // A second follow up counts as vague, and unclear text is never held against the player.
   const unclear = result.followup;
-  const tag = unclear ? "vague" : result.tag;
   const claims = unclear ? [] : result.claims;
+  // The truth is frozen at the moment of sending.
+  const truth = {
+    actualPlace: s.place,
+    doneTaskIds: s.tasks.filter((t) => t.status === "done").map((t) => t.id),
+  };
+  // Only true, checkable statements and no reason given: not an excuse, so no lie and no extension.
+  const allTrue = result.tag === "excuse" && (result.excuse_type ?? "other") === "other" && claims.length > 0
+    && claims.every((c) => c.type !== "reason" && !isFalse(c, truth));
+  const tag = unclear || allTrue ? "vague" : result.tag;
 
   let trust = s.trust;
   let honestUsed = s.honestUsed;
@@ -146,7 +154,7 @@ export function answer(s: GameState, text: string, result: ReplyResult): GameSta
     }
   } else if (tag === "excuse") {
     extend = 90;
-  } else {
+  } else if (!claims.some((c) => c.type === "task_done" && !isFalse(c, truth))) {
     trust = addTrust(trust, prompt.personId, -10);
     drop = tag === "decline";
   }
@@ -157,11 +165,6 @@ export function answer(s: GameState, text: string, result: ReplyResult): GameSta
     return extend ? { ...t, deadline: t.deadline + extend } : t;
   });
 
-  // The truth is frozen at the moment of sending.
-  const truth = {
-    actualPlace: s.place,
-    doneTaskIds: s.tasks.filter((t) => t.status === "done").map((t) => t.id),
-  };
   const lied = tag === "excuse" || claims.some((c) => isFalse(c, truth));
 
   let next: GameState = { ...s, trust, honestUsed, tasks, activeText: null, followupUsed: false };

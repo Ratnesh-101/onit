@@ -20,6 +20,7 @@ import styles from "./Game.module.css";
 
 const TICK_MS = 100;
 const BANTER_MS = 2500;
+const NO_RECEIPTS: Receipt[] = [];
 
 type Overlay = null | { lines: ChatLine[] | null; receipts: Receipt[] }; // lines null = banter loading
 
@@ -78,6 +79,7 @@ export default function Game() {
   const run = useRef(0);
   const frozen = useRef(false);
   const before = useRef<GameState | null>(null);
+  const openPhone = useRef(""); // key of the phone allowed to answer, "" = none
   frozen.current = overlay !== null;
 
   const start = useCallback((mode: Mode) => {
@@ -85,6 +87,7 @@ export default function Game() {
     input.current = { place: "hostel", working: false };
     said.current = [];
     before.current = null;
+    openPhone.current = "";
     setRunId(run.current);
     setPlain(new URLSearchParams(window.location.search).has("rooms"));
     setQuiet(isMuted());
@@ -98,6 +101,7 @@ export default function Game() {
 
   const toTitle = useCallback(() => {
     run.current += 1;
+    openPhone.current = "";
     setOverlay(null);
     setGame(null);
   }, []);
@@ -114,7 +118,8 @@ export default function Game() {
       const now = performance.now();
       const dt = Math.min(0.25, (now - last) / 1000);
       last = now;
-      if (!frozen.current) setGame((g) => (g ? tick(g, dt, input.current) : g));
+      // A hidden tab pauses the day: the map stops there too, so the clock must not run on alone.
+      if (!frozen.current && !document.hidden) setGame((g) => (g ? tick(g, dt, input.current) : g));
     }, TICK_MS);
     return () => clearInterval(timer);
   }, [playing, runId]);
@@ -131,7 +136,13 @@ export default function Game() {
     void getBanter(receipts).then((banter) => {
       if (run.current !== id) return;
       if (receipts.some((r) => r.verdict === "BUSTED")) play("busted");
-      setOverlay({ lines: buildLeak(receipts, state.lies, banter), receipts });
+      let lines: ChatLine[] = [];
+      try {
+        lines = buildLeak(receipts, state.lies, banter);
+      } catch {
+        // The receipts still open without the chat, and the day goes on.
+      }
+      setOverlay({ lines, receipts });
     });
   }, [game?.leakPending]);
 
@@ -156,7 +167,6 @@ export default function Game() {
       if (change) notes.push(`${PEOPLE[id].name} trust ${change}`);
     }
     if (notes.length) setNotice(notes.join(". "));
-    if (game.over && !old.over) play(game.over === "won" ? "win" : "lose");
   }, [game]);
 
   useEffect(() => {
@@ -180,27 +190,51 @@ export default function Game() {
     return () => window.removeEventListener("keydown", onKey);
   }, [mode, phoneOpen, start]);
 
-  const onMessage = useCallback((person: PersonId, msg: Msg) => {
+  // Every phone gets handlers tied to its own text. Once that text is settled, expired or
+  // wiped by a restart, anything it still sends is ignored.
+  const phoneKey = phoneOpen && game?.activeText ? `${runId}:${game.activeText.id}` : "";
+  useEffect(() => {
+    openPhone.current = phoneKey;
+  }, [phoneKey]);
+
+  const onMessage = (person: PersonId, msg: Msg) => {
+    if (run.current !== runId) return;
     if (msg.offline) setOffline(true);
     setChats((c) => ({ ...c, [person]: [...c[person], msg] }));
-  }, []);
+  };
 
-  const onAnswer = useCallback((text: string, result: ReplyResult) => {
+  const onAnswer = (text: string, result: ReplyResult) => {
+    if (!phoneKey || openPhone.current !== phoneKey) return;
+    // Only a first follow up keeps the phone open.
+    if (!result.followup || game?.followupUsed) openPhone.current = "";
     said.current.push(text);
-    setGame((g) => (g ? answer(g, text, result) : g));
-  }, []);
+    // The map may have moved one last frame after the final tick: record where the player stands now.
+    const { place } = input.current;
+    setGame((g) => (g ? answer({ ...g, place }, text, result) : g));
+  };
 
-  const onExpire = useCallback(() => setGame((g) => (g ? expire(g) : g)), []);
+  const onExpire = () => {
+    if (!phoneKey || openPhone.current !== phoneKey) return;
+    openPhone.current = "";
+    setGame((g) => (g ? expire(g) : g));
+  };
 
   const ended = !!game?.over && !overlay;
+  // Played once the last leak is closed, so the sound never gives the result away early.
+  useEffect(() => {
+    if (ended) play(game?.over === "won" ? "win" : "lose");
+  }, [ended, runId]);
+
   const ending = useMemo(() => (ended && game ? buildEnding(game, said.current) : []), [ended, runId]);
 
   if (!game) return <Title onStart={start} />;
 
   if (ended && showCard) {
     return (
-      <EndCard key={runId} card={buildCard(game, said.current)} won={game.over === "won"}
-        onRestart={() => start(game.mode)} onTitle={toTitle} />
+      <div data-testid="end-card">
+        <EndCard key={runId} card={buildCard(game, said.current)} won={game.over === "won"}
+          onRestart={() => start(game.mode)} onTitle={toTitle} />
+      </div>
     );
   }
 
@@ -226,7 +260,7 @@ export default function Game() {
         <div className={styles.map}>
           {plain ? rooms : (
             <MapBoundary key={runId} fallback={rooms}>
-              <CampusMap tasks={game.tasks} paused={paused} onState={onState} />
+              <CampusMap tasks={game.tasks} minute={game.minute} paused={paused} onState={onState} />
             </MapBoundary>
           )}
         </div>
@@ -234,16 +268,27 @@ export default function Game() {
       </div>
 
       {phoneOpen && game.activeText && (
-        <Phone key={`${runId}:${game.activeText.id}`} prompt={game.activeText} followupUsed={game.followupUsed}
-          minute={game.minute} chats={chats} onMessage={onMessage} onAnswer={onAnswer} onExpire={onExpire} />
+        <div className={styles.layer} data-testid="phone">
+          <Phone key={phoneKey} prompt={game.activeText} followupUsed={game.followupUsed}
+            minute={game.minute} chats={chats} onMessage={onMessage} onAnswer={onAnswer} onExpire={onExpire} />
+        </div>
       )}
 
-      {overlay && !overlay.lines && <div className={styles.buzz} role="status">Your phone is buzzing. A new group.</div>}
-      {overlay?.lines && (
-        <Leak lines={overlay.lines} receipts={overlay.receipts} title={GROUP_NAME} onDone={() => setOverlay(null)} />
+      {overlay && (
+        <div className={styles.layer} data-testid="leak">
+          {overlay.lines ? (
+            <Leak lines={overlay.lines} receipts={overlay.receipts} title={GROUP_NAME} onDone={() => setOverlay(null)} />
+          ) : (
+            <div className={styles.buzz} role="status">Your phone is buzzing. A new group.</div>
+          )}
+        </div>
       )}
       {ended && (
-        <Leak key={runId} lines={ending} receipts={[]} title={GROUP_NAME} onDone={() => setShowCard(true)} />
+        <div className={styles.layer} data-testid="leak">
+          {/* In No Lies the first lie ends the run on the spot, so its receipt is shown here. */}
+          <Leak key={runId} lines={ending} receipts={game.mode === "nolies" ? game.receipts : NO_RECEIPTS}
+            title={GROUP_NAME} onDone={() => setShowCard(true)} />
+        </div>
       )}
     </main>
   );

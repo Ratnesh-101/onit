@@ -60,9 +60,7 @@
   width: 36px;
   height: 36px;
   border: 3px solid #1a1c2c;
-  font-weight: 900;
-  color: #1a1c2c;
-  box-shadow: inset -4px -4px 0 rgba(0, 0, 0, 0.25);
+  overflow: hidden;
 }
 
 .iyer {
@@ -133,6 +131,17 @@
   background: #262b44;
   border-left: 5px solid #a7f070;
   color: #d8f8c0;
+  overflow: hidden;
+  white-space: pre-wrap;
+}
+
+.quote mark {
+  background: #b13e53;
+  color: #fff;
+  box-shadow: 0 0 0 2px #b13e53;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+  animation: flash 0.3s steps(3) both;
 }
 
 .quote span {
@@ -249,6 +258,14 @@
   color: #b13e53;
 }
 
+.total {
+  padding: 10px 16px;
+  text-align: right;
+  font-size: 18px;
+  font-weight: 900;
+  border-top: 4px dashed #1a1c2c;
+}
+
 .stamp {
   flex: none;
   width: 132px;
@@ -285,6 +302,12 @@
   }
 }
 
+@keyframes flash {
+  from {
+    background: #ffcd75;
+  }
+}
+
 @keyframes slam {
   from {
     opacity: 0;
@@ -314,6 +337,7 @@
   .receipts,
   .receipts li,
   .stamp,
+  .quote mark,
   .dots i {
     animation: none;
   }

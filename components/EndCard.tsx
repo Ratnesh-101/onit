@@ -23,7 +23,7 @@ export default function EndCard({ card, won, onRestart, onTitle }: Props) {
       <div className={styles.card}>
         <p className={won ? styles.won : styles.lost}>{won ? "You survived the day" : "You lost the day"}</p>
         <h1>{card.rank}</h1>
-        <blockquote>&quot;{card.worstQuote}&quot;</blockquote>
+        <blockquote className={styles.quote}>&quot;{card.worstQuote}&quot;</blockquote>
         <dl>
           <dt>Caught by</dt>
           <dd>{card.caughtBy}</dd>
@@ -32,10 +32,14 @@ export default function EndCard({ card, won, onRestart, onTitle }: Props) {
         </dl>
         <div className={styles.buttons}>
           <button type="button" onClick={copy}>{copied === "yes" ? "Copied" : "Copy result"}</button>
-          <button type="button" onClick={onRestart}>Again (R)</button>
+          <button type="button" onClick={onRestart}>Again</button>
           <button type="button" onClick={onTitle}>Title</button>
         </div>
+        <span className={styles.status} role="status" aria-live="polite">
+          {copied === "yes" ? "copied to clipboard" : copied === "no" ? "copy failed, select the text below" : ""}
+        </span>
         {copied === "no" && <pre className={styles.manual}>{card.text}</pre>}
+        <p className={styles.hint}>R to restart</p>
       </div>
     </div>
   );

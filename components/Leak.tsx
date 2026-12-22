@@ -1,7 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { GROUP_NAME, NAMES } from "../lib/leak.ts";
+import Face from "./Avatar.tsx";
+import { GROUP_NAME, NAMES, pace } from "../lib/leak.ts";
 import type { ChatLine } from "../lib/leak.ts";
 import type { PersonId, Receipt, Verdict } from "../lib/types.ts";
 import styles from "./Leak.module.css";
@@ -13,31 +14,76 @@ const STAMP: Record<Verdict, string> = { BUSTED: "BUSTED", WIFI_AGAIN: "WIFI AGA
 function Avatar({ who }: { who: PersonId }) {
   return (
     <span className={`${styles.avatar} ${styles[who]}`} aria-hidden>
-      {NAMES[who].replace("Prof ", "")[0]}
+      <Face who={who} size={36} />
     </span>
   );
 }
 
+const proofIn = (line: ChatLine, receipts: Receipt[]) =>
+  receipts.find((r) => r.verdict !== "CLOSE_CALL" && r.personId === line.who && r.quote.trim() && line.quote?.includes(r.quote.trim()))
+    ?.quote.trim();
+
+// Once the reply lands, the words that gave the player away light up inside their own message.
+function Quote({ text, proof }: { text: string; proof?: string }) {
+  const at = proof ? text.indexOf(proof) : -1;
+  return (
+    <blockquote className={styles.quote} dir="auto">
+      <span>You</span>
+      {proof && at >= 0 ? (
+        <>
+          {text.slice(0, at)}
+          <mark>{proof}</mark>
+          {text.slice(at + proof.length)}
+        </>
+      ) : (
+        text
+      )}
+    </blockquote>
+  );
+}
+
+const ARM_MS = 700;
+
 export default function Leak({ lines, receipts, title = GROUP_NAME, onDone }: Props) {
-  const [shown, setShown] = useState(0);
+  // Messages already on screen are kept here, so late banter can only change what is still to come.
+  const [seen, setSeen] = useState<ChatLine[]>([]);
+  const [dots, setDots] = useState(false);
   const [panel, setPanel] = useState(false);
+  const [ready, setReady] = useState(false);
   const feed = useRef<HTMLDivElement>(null);
   const finished = useRef(false);
-  const typing = shown < lines.length;
-  const next = lines[shown];
+  const next = lines[seen.length] as ChatLine | undefined;
+  const prev = seen.at(-1);
+  const total = receipts.reduce((sum, r) => sum + r.trustChange, 0);
 
   const advance = useCallback(() => {
-    if (shown < lines.length) setShown(shown + 1);
+    setDots(false);
+    if (next) setSeen([...seen, next]);
     else setPanel(true);
-  }, [shown, lines.length]);
+  }, [next, seen]);
 
-  // Messages arrive on their own; the receipts open after a beat.
+  // Silence to read the last message, then dots, then the next one. The receipts open after a beat.
   useEffect(() => {
     if (panel) return;
-    const delay = next ? Math.min(1700, 550 + next.text.length * 16) : 900;
-    const timer = setTimeout(advance, delay);
+    if (!next) {
+      const timer = setTimeout(advance, receipts.length ? 1300 : 300);
+      return () => clearTimeout(timer);
+    }
+    const { pause, typing } = pace(prev, next);
+    const start = setTimeout(() => setDots(true), pause);
+    const land = setTimeout(advance, pause + typing);
+    return () => {
+      clearTimeout(start);
+      clearTimeout(land);
+    };
+  }, [advance, next, panel, prev, receipts.length]);
+
+  // Continue unlocks a moment after the end, so mashing a key never skips the receipts.
+  useEffect(() => {
+    if (!panel) return;
+    const timer = setTimeout(() => setReady(true), ARM_MS);
     return () => clearTimeout(timer);
-  }, [advance, next, panel]);
+  }, [panel]);
 
   const done = useCallback(() => {
     if (finished.current) return;
@@ -45,28 +91,25 @@ export default function Leak({ lines, receipts, title = GROUP_NAME, onDone }: Pr
     onDone();
   }, [onDone]);
 
-  const ready = !typing && (panel || receipts.length === 0);
-
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.code !== "Space" && e.key !== "Enter") return;
       e.preventDefault();
       if (e.repeat) return;
-      // Space only speeds up, so mashing it never skips past the receipts.
       if (e.key === "Enter" && ready) done();
-      else if (!ready) advance();
+      else if (!panel) advance();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [advance, done, ready]);
+  }, [advance, done, panel, ready]);
 
   useEffect(() => {
     const el = feed.current;
     if (el) el.scrollTop = el.scrollHeight;
-  }, [shown]);
+  }, [seen, dots]);
 
   return (
-    <div className={styles.overlay} onClick={advance} role="dialog" aria-modal="true" aria-label={title}>
+    <div className={styles.overlay} onClick={panel ? undefined : advance} role="dialog" aria-modal="true" aria-label={title}>
       <section className={styles.phone}>
         <header className={styles.header}>
           <div className={styles.stack}>
@@ -76,28 +119,23 @@ export default function Leak({ lines, receipts, title = GROUP_NAME, onDone }: Pr
           </div>
           <div>
             <h2>{title}</h2>
-            <p>{typing ? `${NAMES[next.who]} is typing` : "Kavya, Prof Iyer, Arjun"}</p>
+            <p>{dots && next ? `${NAMES[next.who]} is typing` : "Kavya, Prof Iyer, Arjun"}</p>
           </div>
         </header>
 
         <div className={styles.feed} ref={feed} aria-live="polite">
           <div className={styles.system}>Kavya created the group &quot;{GROUP_NAME}&quot;</div>
-          {lines.slice(0, shown).map((line, i) => (
+          {seen.map((line, i) => (
             <div className={styles.row} key={i}>
               <Avatar who={line.who} />
               <div className={styles.bubble}>
                 <b className={styles[`${line.who}Name`]}>{NAMES[line.who]}</b>
-                {line.quote && (
-                  <blockquote className={styles.quote}>
-                    <span>You</span>
-                    {line.quote}
-                  </blockquote>
-                )}
+                {line.quote && <Quote text={line.quote} proof={i < seen.length - 1 ? proofIn(line, receipts) : undefined} />}
                 <p>{line.text}</p>
               </div>
             </div>
           ))}
-          {typing && (
+          {dots && next && (
             <div className={styles.row}>
               <Avatar who={next.who} />
               <div className={`${styles.bubble} ${styles.dots}`} aria-label={`${NAMES[next.who]} is typing`}>
@@ -122,7 +160,7 @@ export default function Leak({ lines, receipts, title = GROUP_NAME, onDone }: Pr
               CONTINUE (Enter)
             </button>
           ) : (
-            <span>Click or press Space to speed up</span>
+            <span>{panel && receipts.length ? "Reading the receipts" : "Click or press Space to speed up"}</span>
           )}
         </footer>
       </section>
@@ -132,22 +170,23 @@ export default function Leak({ lines, receipts, title = GROUP_NAME, onDone }: Pr
           <h3>RECEIPTS</h3>
           <ol>
             {receipts.map((r, i) => (
-              <li key={`${r.lieId}-${i}`} style={{ animationDelay: `${i * 0.25}s` }}>
+              <li key={`${r.lieId}-${i}`} style={{ animationDelay: `${i * 0.45}s` }}>
                 <dl>
-                  <dt>You told {NAMES[r.personId]}</dt>
-                  <dd className={styles.words}>{r.quote ? `"${r.quote}"` : "Something too vague to quote"}</dd>
-                  <dt>Claim</dt>
+                  <dt>Your words to {NAMES[r.personId]}</dt>
+                  <dd className={styles.words} dir="auto">{r.quote.trim() ? `"${r.quote}"` : "Something too vague to quote"}</dd>
+                  <dt>What you claimed</dt>
                   <dd>{r.claim}</dd>
-                  <dt>Actual fact</dt>
-                  <dd className={styles.fact}>{r.fact}</dd>
+                  <dt>What was true</dt>
+                  <dd className={r.verdict === "CLOSE_CALL" ? undefined : styles.fact}>{r.fact}</dd>
                 </dl>
-                <div className={`${styles.stamp} ${styles[r.verdict]}`} style={{ animationDelay: `${i * 0.25 + 0.3}s` }}>
+                <div className={`${styles.stamp} ${styles[r.verdict]}`} style={{ animationDelay: `${i * 0.45 + 0.3}s` }}>
                   {STAMP[r.verdict]}
-                  {r.trustChange !== 0 && <small>{r.trustChange} trust</small>}
+                  <small>{r.trustChange === 0 ? "no trust lost" : `${NAMES[r.personId]} ${r.trustChange} trust`}</small>
                 </div>
               </li>
             ))}
           </ol>
+          <p className={styles.total}>{total === 0 ? "NOTHING PROVED. THIS TIME." : `TOTAL ${total} TRUST`}</p>
         </aside>
       )}
     </div>

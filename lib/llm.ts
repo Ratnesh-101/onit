@@ -1,17 +1,17 @@
-// Server side only. Provider chain: Cerebras, then Groq, then Gemini.
+// Server side only. Provider chain: Cerebras, then Groq, then OpenAI, then Gemini.
 // Model ids are never written here: each provider's list is fetched and picked from by pattern.
 
 export type Completion = { text: string; provider: string; model: string };
 
 type Provider = {
-  name: "cerebras" | "groq" | "gemini";
+  name: "cerebras" | "groq" | "openai" | "gemini";
   keyVar: string;
   base: string;
   prefer: RegExp[];
 };
 
 const PROVIDER_MS = 4000;
-const CHAIN_MS = 9000;
+const CHAIN_MS = 12000;
 const NOT_CHAT = /whisper|tts|speech|audio|guard|safeguard|embed|rerank|image|imagen|veo|live|vision|orpheus|compound|aqa|robotics|computer|research|lyria|nano/i;
 
 const PROVIDERS: Provider[] = [
@@ -28,15 +28,28 @@ const PROVIDERS: Provider[] = [
     prefer: [/llama.*70b.*versatile/i, /llama.*70b/i, /gpt-oss/i, /llama.*(scout|maverick)/i, /llama/i, /qwen/i, /./],
   },
   {
+    name: "openai",
+    keyVar: "OPENAI_API_KEY",
+    base: "https://api.openai.com/v1",
+    prefer: [/^gpt-[\d.]+-mini$/i, /^gpt-4o-mini$/i, /^gpt-[\d.]+-nano$/i],
+  },
+  {
     name: "gemini",
     keyVar: "GEMINI_API_KEY",
     base: "https://generativelanguage.googleapis.com/v1beta",
-    prefer: [/^gemini-[\d.]+-flash-lite$/i, /^gemini-[\d.]+-flash$/i, /flash-lite/i, /flash/i, /^gemini/i],
+    prefer: [
+      /^gemini-[\d.]+-flash-lite$/i,
+      /^gemini-[\d.]+-flash-lite-preview$/i,
+      /^gemini-[\d.]+-flash-preview$/i,
+      /^gemini-[\d.]+-flash$/i,
+      /flash/i,
+      /^gemini/i,
+    ],
   },
 ];
 
 const listCache = new Map<string, string[]>();
-const rejected = new Set<string>(); // models that refused a request, so the next call picks another
+const blockedUntil = new Map<string, number>(); // models that refused a request, so another is picked
 
 export function pickModel(ids: string[], prefer: RegExp[], skip: (id: string) => boolean = () => false): string | null {
   const usable = ids.filter((id) => !NOT_CHAT.test(id) && !skip(id));
@@ -50,11 +63,26 @@ export function pickModel(ids: string[], prefer: RegExp[], skip: (id: string) =>
 
 class HttpError extends Error {
   status: number;
-  constructor(status: number) {
+  daily: boolean;
+  constructor(status: number, daily = false) {
     super(`http ${status}`);
     this.status = status;
+    this.daily = daily;
   }
 }
+
+// How long to leave a model alone after it failed. 429 is often a per model quota.
+function cooldown(err: unknown, signal: AbortSignal): number {
+  const minute = 60_000;
+  if (signal.aborted) return 2 * minute; // too slow for this game
+  if (!refused(err)) return 0;
+  if (err.status === 503) return minute;
+  if (err.status === 429) return err.daily ? 30 * minute : minute;
+  return 60 * minute; // this model cannot serve the request
+}
+
+const refused = (err: unknown): err is HttpError =>
+  err instanceof HttpError && [400, 403, 404, 429, 503].includes(err.status);
 
 function headers(p: Provider, key: string): Record<string, string> {
   const auth: Record<string, string> =
@@ -64,7 +92,11 @@ function headers(p: Provider, key: string): Record<string, string> {
 
 async function getJson(url: string, init: RequestInit): Promise<any> {
   const res = await fetch(url, init);
-  if (!res.ok) throw new HttpError(res.status);
+  if (!res.ok) {
+    const body = await res.text().catch(() => "");
+    // A failed JSON generation says nothing about the model, so it must not block it.
+    throw new HttpError(res.status === 400 && /json/i.test(body) ? 422 : res.status, /per ?day/i.test(body));
+  }
   return res.json();
 }
 
@@ -85,7 +117,7 @@ async function listModels(p: Provider, key: string, signal: AbortSignal): Promis
 
 async function ask(p: Provider, key: string, system: string, user: string, signal: AbortSignal): Promise<Completion> {
   const ids = await listModels(p, key, signal);
-  const model = pickModel(ids, p.prefer, (id) => rejected.has(`${p.name}:${id}`));
+  const model = pickModel(ids, p.prefer, (id) => (blockedUntil.get(`${p.name}:${id}`) ?? 0) > Date.now());
   if (!model) throw new Error("no usable model");
   let text: unknown;
   try {
@@ -97,7 +129,13 @@ async function ask(p: Provider, key: string, system: string, user: string, signa
         body: JSON.stringify({
           systemInstruction: { parts: [{ text: system }] },
           contents: [{ role: "user", parts: [{ text: user }] }],
-          generationConfig: { responseMimeType: "application/json", temperature: 0.4, maxOutputTokens: 2048 },
+          generationConfig: {
+            responseMimeType: "application/json",
+            temperature: 0.4,
+            maxOutputTokens: 2048,
+            // Full flash models think for seconds unless asked not to.
+            ...(/^gemini-3[\d.]*-flash(?!-lite)/i.test(model) ? { thinkingConfig: { thinkingLevel: "minimal" } } : {}),
+          },
         }),
       });
       text = body.candidates?.[0]?.content?.parts?.map((x: any) => (x.thought ? "" : x.text ?? "")).join("");
@@ -113,14 +151,17 @@ async function ask(p: Provider, key: string, system: string, user: string, signa
             { role: "user", content: user },
           ],
           response_format: { type: "json_object" },
-          temperature: 0.4,
-          max_completion_tokens: 1024,
+          // OpenAI reasoning models reject temperature; effort none keeps them inside the timeout.
+          ...(p.name === "openai" && /^gpt-5/.test(model) ? { reasoning_effort: "none" } : { temperature: 0.4 }),
+          max_completion_tokens: 2048,
+          ...(/gpt-oss/i.test(model) ? { reasoning_effort: "low" } : {}),
         }),
       });
       text = body.choices?.[0]?.message?.content;
     }
   } catch (err) {
-    if (err instanceof HttpError && [400, 403, 404].includes(err.status)) rejected.add(`${p.name}:${model}`);
+    const wait = cooldown(err, signal);
+    if (wait) blockedUntil.set(`${p.name}:${model}`, Date.now() + wait);
     throw err;
   }
   if (typeof text !== "string" || !text.includes("{")) throw new Error("no JSON in answer");
@@ -129,15 +170,23 @@ async function ask(p: Provider, key: string, system: string, user: string, signa
 
 export async function complete(system: string, user: string): Promise<Completion | null> {
   const deadline = Date.now() + CHAIN_MS;
-  for (const p of PROVIDERS) {
-    const key = process.env[p.keyVar];
-    if (!key) continue;
+  const keyed = PROVIDERS.filter((p) => process.env[p.keyVar]);
+  for (const [i, p] of keyed.entries()) {
+    const key = process.env[p.keyVar]!;
     const budget = Math.min(PROVIDER_MS, deadline - Date.now());
     if (budget < 300) break;
     const ctl = new AbortController();
     const timer = setTimeout(() => ctl.abort(), budget);
+    // With nothing left to fall back to, a quick refusal may try another model in the same budget.
+    const attempts = i === keyed.length - 1 ? 5 : 1;
     try {
-      return await ask(p, key, system, user, ctl.signal);
+      for (let n = 1; ; n++) {
+        try {
+          return await ask(p, key, system, user, ctl.signal);
+        } catch (err) {
+          if (n >= attempts || !refused(err)) throw err;
+        }
+      }
     } catch {
       // move on to the next provider
     } finally {

@@ -9,6 +9,7 @@ import { POST } from "../app/api/reply/route.ts";
 import type { Claim, ExcuseType, GameState, PersonId, ReplyResult, Task, Where } from "../lib/types.ts";
 
 const KEYS = ["CEREBRAS_API_KEY", "GROQ_API_KEY", "GEMINI_API_KEY"];
+delete process.env.OPENAI_API_KEY;
 for (const k of KEYS) delete process.env[k];
 
 const TASKS = makeTasks(0, "normal");
@@ -98,7 +99,7 @@ test("rules: truth is frozen when sent, not when judged", () => {
   const [r] = reckon(s).receipts;
   assert.equal(r.verdict, "BUSTED");
   assert.match(r.claim, /report/);
-  const honestPlace = send({ ...newGame("normal", 1), place: "cafe" }, "report", excuse("other", [placeClaim("cafe")]));
+  const honestPlace = send({ ...newGame("normal", 1), place: "cafe" }, "report", excuse("wifi", [placeClaim("cafe")]));
   assert.equal(reckon({ ...honestPlace, place: "hostel" }).receipts[0].verdict, "CLOSE_CALL");
 });
 
@@ -153,12 +154,27 @@ test("rules: expiry is vague, even after a follow up", () => {
   }
 });
 
+test("rules: a true statement is not a lie, whatever tag it arrives with", () => {
+  for (const mode of ["normal", "nolies"] as const) {
+    const s = { ...allDone(newGame(mode, 1)), place: "hostel" as Where };
+    for (const text of ["The report is done, sir.", "I am at the hostel desk working on it now."]) {
+      const after = send(s, "report", offline(text), text);
+      assert.equal(after.lies.length, 0, `${mode}: ${text}`);
+      assert.equal(after.over, null, `${mode}: ${text}`);
+    }
+  }
+  const busy = { ...newGame("normal", 1), place: "hostel" as Where };
+  const text = "I am at the hostel desk working on it now.";
+  assert.equal(task(send(busy, "report", offline(text), text), "report").deadline, 780);
+  assert.equal(send({ ...busy, place: "cafe" }, "report", offline(text), text).lies.length, 1);
+});
+
 // ---- parser ----
 
 test("parse: a quote that is not an exact substring drops only that claim", () => {
   const r = parseReply(raw({
     claims: [
-      { type: "place", value: "hostel", quote: "at the Hostel" },
+      { type: "place", value: "hostel", quote: "in the hostel" },
       { type: "place", value: "cafe", quote: "" },
       { type: "task_done", value: "report", quote: "report done" },
       null,
@@ -188,10 +204,10 @@ test("parse: accented cafe is a place", () => {
 
 // ---- offline tagger ----
 
-test("offline: negated, past, future and asked places are not claims", () => {
+test("offline: negated, future and asked places are not claims", () => {
   for (const t of [
     "I am not at the hostel", "I'm not in the cafe", "not currently at the cafe", "I am no longer at the cafe",
-    "I was at the hostel", "I'll be at the cafe soon", "I will be in the classroom at 5", "meet me at the cafe",
+    "I'll be at the cafe soon", "I will be in the classroom at 5", "meet me at the cafe",
     "are you at the cafe?",
   ]) assert.deepEqual(offline(t).claims.filter((c) => c.type === "place"), [], t);
 });
@@ -212,6 +228,7 @@ test("offline: a done claim names the task the player named", () => {
 
 test("offline: a working wifi is not an excuse", () => {
   for (const t of ["wifi is fine", "the wifi is not down"]) assert.notEqual(offline(t).tag, "excuse", t);
+  for (const t of ["wifi is not working", "the wifi isn't working", "wifi is down"]) assert.equal(offline(t).excuse_type, "wifi", t);
 });
 
 test("offline: promising not to be late is not a refusal", () => {

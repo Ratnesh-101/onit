@@ -6,3 +6,4 @@
 .world { display: flex; gap: 16px; align-items: flex-start; flex-wrap: wrap; justify-content: center; }
 .map { flex: 1; min-width: 320px; max-width: 800px; }
 .buzz { position: fixed; inset: 0; z-index: 30; display: flex; align-items: center; justify-content: center; background: rgba(10, 11, 20, 0.85); font-size: 22px; color: var(--gold); text-align: center; padding: 20px; }
+.layer { position: fixed; inset: 0; z-index: 30; }

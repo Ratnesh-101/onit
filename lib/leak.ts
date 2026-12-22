@@ -1,6 +1,6 @@
 // The leaked group chat. Code owns every fact and verdict; banter is decoration.
 import { score as scoreOf } from "./rules.ts";
-import type { ExcuseType, GameState, Lie, PersonId, Receipt } from "./types.ts";
+import type { GameState, Lie, PersonId, Receipt } from "./types.ts";
 
 export type ChatLine = { who: PersonId; text: string; quote?: string };
 export type Card = { rank: string; worstQuote: string; caughtBy: string; score: number; text: string };
@@ -11,48 +11,100 @@ export const NAMES: Record<PersonId, string> = { iyer: "Prof Iyer", kavya: "Kavy
 // Banter line N is spoken by BANTER_ORDER[N].
 export const BANTER_ORDER: PersonId[] = ["kavya", "arjun", "iyer", "kavya"];
 
-const EXCUSE_WORD: Record<ExcuseType, string> = {
-  wifi: "wifi",
-  health: "health",
-  family: "family",
-  transport: "transport",
-  other_work: "other work",
-  tech: "laptop",
-  other: "that excuse",
-};
+const PEOPLE_IDS: PersonId[] = ["iyer", "kavya", "arjun"];
+type Voices = Record<PersonId, string[]>;
 
 const pick = <T>(list: T[], i: number): T => list[i % list.length];
+const fill = (s: string, words: Record<string, string>) => s.replace(/\{(\w+)\}/g, (_, k) => words[k] ?? "");
+const upperFirst = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 const lowerFirst = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
-const sentence = (s: string) => s.trim().replace(/[.!?]+$/, "");
+const visible = (s: string | undefined) => (s && /[\p{L}\p{N}\p{P}\p{S}]/u.test(s) ? s.trim() : "");
+
+// ---------- variety ----------
+// Each new leak or run takes the next number, so two in a row never pick the same lines.
+// Rebuilding with the same objects (a re-render, or banter arriving late) keeps its number.
+
+let turn = Math.floor(Math.random() * 1000);
+const turns = new WeakMap<object, number>();
+
+function turnFor(key: object | undefined): number {
+  if (!key) return 0;
+  const known = turns.get(key);
+  if (known !== undefined) return known;
+  turns.set(key, ++turn);
+  return turn;
+}
 
 // ---------- banter ----------
 
-export function templateBanter(receipts: Receipt[]): string[] {
-  if (receipts.some((r) => r.verdict === "BUSTED"))
-    return [
+// Each set is a small exchange, in BANTER_ORDER. Every line must survive cleanBanter.
+const BANTER: Record<Receipt["verdict"], string[][]> = {
+  BUSTED: [
+    [
       "i am not angry. i am making a spreadsheet",
-      "bro pivoted from student to fiction startup",
-      "I have marked fiction before. This was not the strongest.",
-      "new rule. he says on it, we ask on WHAT",
-    ];
-  if (receipts.some((r) => r.verdict === "WIFI_AGAIN"))
-    return [
+      "share the sheet. i will add a column for plot holes",
+      "Add one for remorse. Leave it blank.",
+      "new rule!! he says on it, we ask on WHAT",
+    ],
+    [
+      "ok hands up who still believes him :)",
+      "my hands are at capacity right now",
+      "I am holding a red pen. I shall not be lowering it.",
+      "zero hands!! i love when we all agree!!",
+    ],
+    [
+      "do we tell him we know? or do we let him keep going",
+      "let him cook. i want to see the next release",
+      "Let him continue. I am learning a great deal.",
+      "ok nobody say anything. act NORMAL",
+    ],
+  ],
+  WIFI_AGAIN: [
+    [
       "his excuses have a loyalty card at this point",
-      "zero iteration on the messaging. investors would cry",
-      "Originality carries marks. Please note that.",
+      "one more stamp and he gets a free coffee",
+      "He gets nothing.",
       "one more copy paste and i am printing it on a shirt",
-    ];
-  return [
-    "i believe him. i also check under my bed",
-    "vibes are sus but the data room is empty",
-    "I shall require rather more than suspicion.",
-    "he lives today. i have set a reminder",
-  ];
+    ],
+    [
+      "does he think we do not TALK to each other",
+      "he siloed his stakeholders. rookie move",
+      "Originality carries marks. He has declined them.",
+      "next time i want a NEW one. i deserve effort",
+    ],
+  ],
+  CLOSE_CALL: [
+    [
+      "i have a good feeling about this!! not for him",
+      "no evidence. only vibes. terrible vibes",
+      "I shall require rather more than suspicion.",
+      "he lives today. i have set a reminder :)",
+    ],
+    [
+      "what if he is telling the truth. imagine",
+      "huge if true. not pricing it in",
+      "I have imagined it. I was not moved.",
+      "ok back to work everyone!! except him apparently",
+    ],
+  ],
+};
+
+function banterFor(receipts: Receipt[], n: number): string[] {
+  const worst = (["BUSTED", "WIFI_AGAIN"] as const).find((v) => receipts.some((r) => r.verdict === v));
+  return [...pick(BANTER[worst ?? "CLOSE_CALL"], n)];
+}
+
+export function templateBanter(receipts: Receipt[]): string[] {
+  return banterFor(receipts, turnFor(receipts[0]));
 }
 
 const EMOJI = /[\p{Extended_Pictographic}\u{FE0F}\u{200D}\u{20E3}]/gu;
 
-/** Model output is untrusted: parse, strip, cap. Returns null when fewer than 3 usable lines. */
+/**
+ * Model output is untrusted: parse, strip, cap. Position decides the speaker, so the list
+ * ends at the first unusable line instead of shifting later lines into the wrong mouth.
+ * Returns null when fewer than 3 usable lines are left.
+ */
 export function cleanBanter(raw: unknown): string[] | null {
   let items: unknown = raw;
   if (typeof raw === "string") {
@@ -69,7 +121,7 @@ export function cleanBanter(raw: unknown): string[] | null {
 
   const out: string[] = [];
   for (const item of items) {
-    if (typeof item !== "string") continue;
+    if (typeof item !== "string") break;
     const line = item
       .replace(EMOJI, "")
       .replace(/^\s*(?:\d+[.)]\s*)?(?:(?:prof\.?\s*)?(?:iyer|kavya|arjun)\s*:\s*)?/i, "")
@@ -78,141 +130,351 @@ export function cleanBanter(raw: unknown): string[] | null {
       .replace(/\s+/g, " ")
       .trim();
     // Verdicts and scores belong to the code, links belong nowhere.
-    if (!line || line.length > 90 || /https?:|www\.|\bbusted\b|\bverdict\b|\btrust\b|close call/i.test(line)) continue;
+    if (!line || line.length > 90 || /https?:|www\.|\bbusted\b|\bverdict\b|\btrust\b|close call/i.test(line)) break;
     out.push(line);
     if (out.length === 4) break;
   }
   return out.length >= 3 ? out : null;
 }
 
-// ---------- leak ----------
+// ---------- leak: what the receipt says ----------
 
 type Kind = "done" | "place" | "story";
 
-function kindOf(r: Receipt): Kind {
-  if (/ was done$/i.test(r.claim)) return "done";
-  if (/^said they were /i.test(r.claim)) return "place";
-  return "story";
-}
+// Reads the wording judge() uses in rules.ts:
+//   "Said they were at the cafe" / "Was outside"
+//   "Said the lab record was done" / "The lab record was not done"
+//   "Blamed wifi" / "Told Kavya it was health", "Told Kavya the same thing", "Nobody can prove otherwise"
+type Parsed = { kind: Kind; words: Record<string, string>; told?: PersonId };
 
-const quoteOf = (r: Receipt, lie?: Lie) => (r.quote || "").trim() || (lie?.text || "").trim();
-
-const OPENERS: Record<PersonId, string> = {
-  kavya: "exhibit A. he sent this to ME. with his whole chest",
-  arjun: "ok dropping the primary source. he sent me this",
-  iyer: "I received the following. I am told it was sincere.",
+const NATURAL: Record<string, string> = {
+  "it was wifi": "it was the wifi",
+  "it was health": "it was his health",
+  "it was family": "it was his family",
 };
 
-const NO_QUOTE: Record<PersonId, string> = {
-  kavya: "he sent me something so slippery i cannot even quote it",
-  arjun: "his message had no extractable content. pure fluff",
-  iyer: "His message contained nothing quotable, which is itself a feat.",
-};
-
-// Someone other than the person who was told usually drops the fact.
-const WITNESS: Record<PersonId, PersonId> = { iyer: "kavya", kavya: "arjun", arjun: "kavya" };
-
-// Facts from the rules look like "Was at the cafe", "The report was not done",
-// "Told Kavya the same thing" or "Nobody can prove otherwise".
-function reveal(r: Receipt): ChatLine {
-  const fact = sentence(r.fact);
-  const told = PEOPLE_IDS.find((p) => fact.startsWith(`Told ${NAMES[p]} `));
-  if (told) {
-    const rest = fact.slice(`Told ${NAMES[told]} `.length);
-    const text: Record<PersonId, string> = {
-      kavya: `um. he told ME ${rest}`,
-      arjun: `wait. he told ME ${rest}`,
-      iyer: `Curious. He told me ${rest}.`,
-    };
-    return { who: told, text: text[told] };
-  }
-  const who = WITNESS[r.personId];
-  const plain = /^(was|were) /i.test(fact) ? `he ${lowerFirst(fact)}` : lowerFirst(fact);
-  if (r.verdict === "CLOSE_CALL")
-    return who === "arjun"
-      ? { who, text: `ran an audit. ${plain}. annoying` }
-      : { who, text: `i checked. ${plain}. yet` };
-  return who === "arjun"
-    ? { who, text: `quick ground truth sync: ${plain}` }
-    : { who, text: `funny. because in real life ${plain}. i have eyes everywhere` };
+function parse(r: Receipt): Parsed {
+  const fact = r.fact.trim().replace(/[.!?]+$/, "");
+  const at = fact.match(/^was (.+)$/i);
+  const claimed = r.claim.match(/^said they were (?:at )?(.+)$/i);
+  if (at && claimed) return { kind: "place", words: { at: at[1], claimed: claimed[1] } };
+  const item = fact.match(/^(the .+) was not done$/i);
+  if (item) return { kind: "done", words: { item: lowerFirst(item[1]), Item: upperFirst(item[1]) } };
+  const told = PEOPLE_IDS.find((p) => p !== r.personId && fact.startsWith(`Told ${NAMES[p]} `));
+  if (!told) return { kind: "story", words: { fact: lowerFirst(fact), Fact: upperFirst(fact) } };
+  const it = fact.slice(`Told ${NAMES[told]} `.length);
+  return { kind: "story", told, words: { it: NATURAL[it] ?? it } };
 }
 
-const BUSTED: Record<Kind, Record<PersonId, string[]>> = {
+/** The whole message hurts more than the snippet, so use it whenever the snippet really came from it. */
+function quoteOf(r: Receipt, lie?: Lie): string {
+  const part = visible(r.quote);
+  const whole = visible(lie?.text);
+  return whole && whole.includes(part) ? whole : part;
+}
+
+// ---------- leak: the lines ----------
+
+const INTROS: ChatLine[][] = [
+  [
+    { who: "kavya", text: "hiii!! made a group so we can all compare notes :)" },
+    { who: "iyer", text: "I did not consent to this group. Proceed." },
+    { who: "arjun", text: "love this. total alignment on the guy who is not aligned" },
+  ],
+  [
+    { who: "kavya", text: "welcome!! this is a support group. for us. because of him" },
+    { who: "arjun", text: "great standup. one blocker. it is him" },
+    { who: "iyer", text: "I have a lecture in ten minutes. They can wait." },
+  ],
+  [
+    { who: "kavya", text: "hi bestie!! hi sir!! quick question about our mutual friend" },
+    { who: "arjun", text: "oh no. are we all his number one priority" },
+    { who: "iyer", text: "I had assumed it was me. I see there is a queue." },
+  ],
+];
+
+const REOPEN: ChatLine[] = [
+  { who: "kavya", text: "reopening the group!! he has released new material" },
+  { who: "arjun", text: "heads up. he pushed an update to the story" },
+  { who: "iyer", text: "I had muted this group. I have unmuted it. Continue." },
+  { who: "kavya", text: "SEASON TWO!!! everybody sit down" },
+];
+
+const OPENERS: Voices = {
+  kavya: [
+    "he sent this to ME. with his whole chest",
+    "i screenshotted this the second it arrived :)",
+    "i would like to read this one out at his wedding",
+  ],
+  arjun: [
+    "ok dropping the primary source",
+    "forwarding the investor update i got. verbatim",
+    "i gave this a thumbs up. a THUMBS UP. i feel sick",
+  ],
+  iyer: [
+    "I received the following. I am told it was sincere.",
+    "This was sent to me, a person with a doctorate.",
+    "I reproduce his words as sent. I have corrected nothing.",
+  ],
+};
+
+// Openers that react to how the player actually typed. {w} is the player's own word.
+const TELLS: { find(text: string): string | null; lines: Partial<Record<PersonId, string>> }[] = [
+  {
+    find: (t) => ([...t].length <= 12 ? t : null),
+    lines: {
+      kavya: "that is the WHOLE message. i scrolled. there is no more",
+      arjun: "that is the entire update. very lean comms",
+      iyer: "That is the entire message. I waited for the rest.",
+    },
+  },
+  {
+    find: (t) => t.match(/\b(?:honestly|literally|trust me|believe me|i swear|i promise|promise|actually|basically|almost|nearly|soon)\b/i)?.[0] ?? null,
+    lines: {
+      kavya: 'he typed "{w}". nobody MADE him type "{w}"',
+      arjun: '"{w}" is doing all the heavy lifting here',
+      iyer: 'Note his use of "{w}". I certainly did.',
+    },
+  },
+  {
+    find: (t) => t.match(/\bsorry\b/i)?.[0] ?? null,
+    lines: {
+      kavya: "he said sorry!! so sweet!! sorry for WHAT though",
+      arjun: "opened a refund before the sale. interesting model",
+      iyer: "I accept the apology. I am still considering the rest.",
+    },
+  },
+  {
+    find: (t) => (/\p{Lu}{4}/u.test(t) && t === t.toUpperCase() ? t : null),
+    lines: {
+      kavya: "why is he SHOUTING. shouting is MY thing",
+      arjun: "all caps. bold go to market strategy",
+      iyer: "He appears to have been shouting.",
+    },
+  },
+  {
+    find: (t) => ([...t].length > 120 ? t : null),
+    lines: {
+      kavya: "he wrote me an ESSAY. so he CAN write",
+      arjun: "a full whitepaper. zero deliverables attached",
+      iyer: "At this length I expected citations.",
+    },
+  },
+  {
+    find: (t) => t.match(/\bsir\b/i)?.[0] ?? null,
+    lines: { iyer: "He called me sir. I was briefly charmed." },
+  },
+];
+
+const NO_QUOTE: Voices = {
+  kavya: ["he sent me something so slippery i cannot even quote it", "i would quote him but there is nothing to hold on to"],
+  arjun: ["his message had no extractable content. pure fluff", "i got an update with no update in it"],
+  iyer: ["His message contained nothing quotable, which is itself a feat.", "I would quote him, had he said anything."],
+};
+
+const WAIT: Record<PersonId, string> = { kavya: "wait", arjun: "hold on", iyer: "One moment." };
+
+const REVEAL: Record<"place" | "done" | "close" | "other", Voices> = {
   place: {
-    kavya: ["HE WAS NOT THERE. he was so not there", "my guy lied about a LOCATION. we have legs. we walk places"],
-    arjun: ["so the geotag and the narrative are not aligned", "bro shipped a fake location to prod"],
-    iyer: ["One cannot occupy two places. I checked the syllabus.", "Your attendance, like your account of it, is fictional."],
+    kavya: [
+      "so funny!! because he was {at}. i have eyes everywhere :)",
+      "{claimed}?? he was {at}!! oh i LOVE this",
+      "he was {at}. i KNOW he was {at}. do not ask how i know",
+    ],
+    arjun: [
+      "quick ground truth sync. he was {at}",
+      "pulled the location data. he was {at}. that is not {claimed}",
+      "hate to pivot the narrative but he was {at}",
+    ],
+    iyer: [
+      "He was {at}. That is not {claimed}, even generously.",
+      "The record places him {at}. I trust the record.",
+      "He was {at}. I mention it only because it ruins everything.",
+    ],
   },
   done: {
-    kavya: ["DONE?? done where. in his heart??", "he said done. the file does not exist. i looked twice"],
-    arjun: ["bro announced the launch before writing line one", "that is not an MVP. that is not even a V"],
-    iyer: ["I have opened the submission. There is no submission.", "Completion generally requires commencement."],
+    kavya: ["cute!! {item} was not done. i checked. i ALWAYS check", "{item} was NOT done. i want everyone to sit with that"],
+    arjun: ["checked the build. {item} was not done", "small correction to the changelog. {item} was not done"],
+    iyer: ["{Item} was not done. I looked for it. I looked politely.", "{Item} was not done. I believe the technical term is no."],
   },
-  story: {
-    kavya: ["he gave us DIFFERENT stories. we TALK to each other", "two versions of his day and both are fan fiction"],
-    arjun: ["running two narratives with no version control. brave", "his story does not reconcile across stakeholders"],
-    iyer: ["The accounts are inconsistent. So, evidently, is he.", "Two explanations for one failure. Admirably inefficient."],
+  close: {
+    kavya: ["i checked everything. nobody can prove otherwise. YET", "ugh. nobody can prove otherwise. and i TRIED"],
+    arjun: ["ran an audit. nobody can prove otherwise. annoying", "due diligence came back empty. nobody can prove otherwise"],
+    iyer: ["Nobody can prove otherwise. How convenient for him.", "Nobody can prove otherwise. The same is said of ghosts."],
+  },
+  other: { kavya: ["ok but the facts say {fact}"], arjun: ["source of truth says {fact}"], iyer: ["The record is clear. {Fact}."] },
+};
+
+// The other person who was told something, answering with their own message.
+const PARTNER: Record<"different" | "same" | "repeat", Voices> = {
+  different: {
+    kavya: ["um. he told ME {it}", "that is SO weird because he told me {it}"],
+    arjun: ["i am on a different build. he told me {it}", "merge conflict. he told me {it}"],
+    iyer: ["Curious. He told me {it}.", "That is not the edition I received. He told me {it}."],
+  },
+  same: {
+    kavya: ["he told me the same thing!! i felt SPECIAL"],
+    arjun: ["he told me the same thing. i thought we had exclusivity"],
+    iyer: ["He told me the same thing. I had thought it was mine."],
+  },
+  repeat: {
+    kavya: ["scroll up!! he told ME {it}"],
+    arjun: ["see above. he told me {it}"],
+    iyer: ["As established, he told me {it}."],
   },
 };
 
-function reaction(r: Receipt, lie: Lie | undefined, i: number): ChatLine[] {
-  const told = r.personId;
-  if (r.verdict === "BUSTED") return [{ who: told, text: pick(BUSTED[kindOf(r)][told], i) }];
+const REACTION: Record<Kind | "same" | "close", Voices> = {
+  place: {
+    kavya: [
+      "he lied about a LOCATION. we have legs. we can walk places",
+      "so he can teleport but he cannot answer a question",
+      "i would have brought him a snack!! to the WRONG PLACE!!",
+    ],
+    arjun: ["bro shipped a fake location to prod", "remote work is when you are remote from the work", "so being there is still on the roadmap"],
+    iyer: [
+      "Most people fail to be in two places. He failed to be in one.",
+      "His attendance, like his account of it, is fictional.",
+      "Geography is not my subject. Nor, it appears, his.",
+    ],
+  },
+  done: {
+    kavya: ["DONE?? done where. in his HEART??", "he says done the way i say i am calm", "i was going to CLAP for him. my hands were ready"],
+    arjun: ["bro threw the launch party before the launch", "that is not an MVP. that is an M", "he shipped the announcement. only the announcement"],
+    iyer: [
+      "Completion generally requires completing.",
+      "He has submitted the word done. I cannot grade the word done.",
+      "An ambitious use of the past tense.",
+    ],
+  },
+  story: {
+    kavya: ["he gave us DIFFERENT stories. we TALK to each other!!", "two excuses!! one guy!! pick a struggle!!", "did he think we would never MEET"],
+    arjun: ["oh my god he is A/B testing us", "two narratives, zero version control. brave", "a custom pitch for every stakeholder. that is just fraud with slides"],
+    iyer: [
+      "The accounts are inconsistent. So, evidently, is he.",
+      "Two explanations for one failure. Admirably inefficient.",
+      "I shall mark the better one. Neither passes.",
+    ],
+  },
+  same: {
+    kavya: ["not even a new font"],
+    arjun: ["same excuse, two clients. he is reusing assets", "recurring revenue but for excuses"],
+    iyer: ["I have now heard this twice. It did not improve.", "He is quoting himself without attribution."],
+  },
+  close: {
+    kavya: ["ok he lives. but i am smiling in a way he should fear", "i believe him!! i also check under my bed"],
+    arjun: ["parking this. will circle back aggressively", "fine. moving it to the suspicious backlog"],
+    iyer: ["I cannot disprove it. Do not mistake that for belief.", "I accept the explanation. I do not accept him."],
+  },
+};
 
-  if (r.verdict === "WIFI_AGAIN") {
-    const type = lie?.excuseType ?? "wifi";
-    const word = EXCUSE_WORD[type];
-    const first: ChatLine = { who: "kavya", text: type === "wifi" ? "wifi AGAIN??" : `${word} AGAIN?? that is just the new wifi` };
-    const second: ChatLine =
-      told === "iyer"
-        ? { who: "iyer", text: "I have now heard this twice. It did not improve." }
-        : { who: "arjun", text: "he is reusing assets. same excuse, two clients" };
-    return [first, second];
-  }
-
-  const shrug: Record<PersonId, string> = {
-    kavya: "ok you live. but i am smiling in a way you should fear",
-    arjun: "parking this as a close call. circling back aggressively",
-    iyer: "I cannot disprove it. Do not mistake that for belief.",
-  };
-  return [{ who: told, text: shrug[told] }];
-}
-
-export function buildLeak(receipts: Receipt[], lies: Lie[], banter?: string[]): ChatLine[] {
+/**
+ * One leak. Every lie is a three beat joke: his exact words, the fact, the reaction,
+ * with a different person on each beat. Mild ones go first so the worst lands last.
+ * `n` fixes the choice of lines; leave it out and each new leak differs from the last.
+ */
+export function buildLeak(receipts: Receipt[], lies: Lie[], banter?: string[], n = turnFor(receipts[0])): ChatLine[] {
   const current = new Set(receipts.map((r) => r.lieId));
   const again = lies.some((l) => l.punished && !current.has(l.id));
-  const lines: ChatLine[] = again
-    ? [{ who: "kavya", text: "reopening the group. he has released new material" }]
-    : [
-        { who: "kavya", text: "hiii!! made a group so we can compare notes :)" },
-        { who: "iyer", text: "I did not consent to this group. Proceed." },
-        { who: "arjun", text: "love this. total alignment on the guy who is not aligned" },
-      ];
+  const lines: ChatLine[] = again ? [{ ...pick(REOPEN, n) }] : pick(INTROS, n).map((l) => ({ ...l }));
 
   if (receipts.length === 0) {
     lines.push(
-      { who: "arjun", text: "quick pulse check. anyone have an actual deliverable from him" },
+      { who: "arjun", text: "quick pulse check. does anyone have an actual deliverable from him" },
       { who: "iyer", text: "I have a promise. It consisted of two words." },
     );
   }
 
-  receipts.forEach((r, i) => {
+  const quoted = new Set<string>();
+  const covered = new Set<Receipt>();
+  const usedTells = new Set<object>();
+  let waited = false;
+  const say = (who: PersonId, pool: Voices, i: number, words: Record<string, string> = {}) =>
+    lines.push({ who, text: fill(pick(pool[who], i), words) });
+
+  const show = (who: PersonId, quote: string, i: number) => {
+    if (!quote) return void say(who, NO_QUOTE, i);
+    for (const tell of TELLS) {
+      const line = tell.lines[who];
+      const w = line && !usedTells.has(tell) ? tell.find(quote) : null;
+      if (!line || w === null) continue;
+      usedTells.add(tell);
+      lines.push({ who, text: fill(line, { w: w.toLowerCase() }), quote });
+      return;
+    }
+    lines.push({ who, text: pick(OPENERS[who], i), quote });
+  };
+
+  [...receipts].sort((a, b) => b.trustChange - a.trustChange).forEach((r, k) => {
+    if (covered.has(r)) return;
+    const i = n + k;
     const lie = lies.find((l) => l.id === r.lieId);
-    const quote = quoteOf(r, lie);
-    lines.push(quote ? { who: r.personId, text: OPENERS[r.personId], quote } : { who: r.personId, text: NO_QUOTE[r.personId] });
-    lines.push(reveal(r), ...reaction(r, lie, i));
+    const { kind, told, words } = parse(r);
+    const others = PEOPLE_IDS.filter((p) => p !== r.personId);
+
+    show(r.personId, quoteOf(r, lie), i);
+    quoted.add(r.lieId);
+
+    // Two people, two messages, side by side.
+    if (told) {
+      const same = r.verdict === "WIFI_AGAIN";
+      const twin = lies.find(
+        (l) => l.personId === told && l.excuseType && l.excuseType !== "other" && (l.excuseType === lie?.excuseType) === same,
+      );
+      const twinReceipt = receipts.find((x) => x.lieId === twin?.id);
+      const seen = twin !== undefined && quoted.has(twin.id);
+      say(told, PARTNER[seen ? "repeat" : same ? "same" : "different"], i, words);
+      const twinQuote = twin && !seen ? (twinReceipt ? quoteOf(twinReceipt, twin) : visible(twin.text)) : "";
+      if (twin && twinQuote) {
+        lines[lines.length - 1].quote = twinQuote;
+        quoted.add(twin.id);
+        // Its own receipt says the same thing from the other side, so do not tell it twice.
+        if (twinReceipt?.verdict === r.verdict && parse(twinReceipt).told) covered.add(twinReceipt);
+      }
+      const third = others.find((p) => p !== told)!;
+      if (same) {
+        const word = r.claim.replace(/^blamed /i, "").toLowerCase();
+        lines.push({ who: "kavya", text: `${word} AGAIN??` });
+        say(third === "kavya" ? pick(others.filter((p) => p !== "kavya"), i) : third, REACTION.same, i);
+      } else say(third, REACTION.story, i);
+      return;
+    }
+
+    const [witness, reactor] = i % 2 ? others : [others[1], others[0]];
+    if (r.verdict === "CLOSE_CALL") {
+      say(witness, REVEAL.close, i);
+      say(reactor, REACTION.close, i);
+      return;
+    }
+    if (!waited) lines.push({ who: witness, text: WAIT[witness] });
+    waited = true;
+    say(witness, REVEAL[kind === "story" ? "other" : kind], i, words);
+    say(reactor, REACTION[kind], i);
   });
 
-  const extra = cleanBanter(banter) ?? templateBanter(receipts);
+  const extra = cleanBanter(banter) ?? banterFor(receipts, n);
   extra.forEach((text, i) => lines.push({ who: BANTER_ORDER[i], text }));
   return lines;
+}
+
+// ---------- timing ----------
+
+const TYPING: Record<PersonId, [number, number]> = { kavya: [250, 7], arjun: [350, 9], iyer: [750, 11] };
+
+/**
+ * Milliseconds before `next` appears. `pause` is silence, long enough to read `prev`
+ * (longest after the player's own words). `typing` shows the dots: Kavya is fast, Prof Iyer is not.
+ */
+export function pace(prev: ChatLine | undefined, next: ChatLine): { pause: number; typing: number } {
+  const read = prev ? 250 + prev.text.length * 9 + (prev.quote ? 500 + prev.quote.length * 14 : 0) : 200;
+  const [base, perChar] = TYPING[next.who];
+  return { pause: Math.min(2600, read), typing: Math.min(1400, base + next.text.length * perChar) };
 }
 
 // ---------- ending and card ----------
 // GameState only records the text of lies. Pass `said` (every reply the player
 // sent, in order) so honest runs can be quoted too.
 
-const PEOPLE_IDS: PersonId[] = ["iyer", "kavya", "arjun"];
 const caught = (r: Receipt) => r.verdict !== "CLOSE_CALL";
 
 function worstReceipt(receipts: Receipt[]): Receipt | undefined {
@@ -223,70 +485,107 @@ function worstReceipt(receipts: Receipt[]): Receipt | undefined {
 function worstOf(state: GameState, said: string[]): string {
   const r = worstReceipt(state.receipts);
   const fromReceipt = r ? quoteOf(r, state.lies.find((l) => l.id === r.lieId)) : "";
-  return fromReceipt || state.lies.at(-1)?.text.trim() || said.filter((s) => s.trim()).at(-1)?.trim() || "";
+  return fromReceipt || visible(state.lies.at(-1)?.text) || visible(said.filter(visible).at(-1));
 }
 
 const doneCount = (s: GameState) => s.tasks.filter((t) => t.status === "done").length;
 
+// No lies, but no honesty, no refusal and no work either.
+const ghosted = (s: GameState) =>
+  s.lies.length === 0 && s.honestUsed === 0 && doneCount(s) === 0 && !s.tasks.some((t) => t.status === "dropped");
+
+const LAST_WORD: Voices = {
+  kavya: ["i am not mad!! i have simply deleted his birthday from my phone", "he is dead to me!! anyway who wants lunch"],
+  arjun: ["i am removing him from the cap table of my life", "we are parting ways to pursue other opportunities. he is the other opportunity"],
+  iyer: ["He need not email me. I will know it is him.", "I have closed his file. It was mostly blank."],
+};
+
 export function buildEnding(state: GameState, said: string[] = []): ChatLine[] {
+  const n = turnFor(state.script); // one array per run, so this is stable within a run
   const won = state.over === "won";
   const done = doneCount(state);
-  const tally = `${done} of ${state.tasks.length}`;
+  const tally = `${done} of ${state.tasks.filter((t) => t.status !== "dropped").length}`;
   const quote = worstOf(state, said);
   const q = quote ? { quote } : {};
-  const gone = PEOPLE_IDS.find((p) => state.trust[p] <= 0);
+  const gone = PEOPLE_IDS.find((p) => state.trust[p] <= 0) ?? "kavya";
   const busts = state.receipts.filter(caught).length;
 
-  if (state.lies.length === 0) {
-    const kind: ChatLine[] = [
-      { who: "kavya", text: "ok so i went looking for a lie. for HOURS. nothing" },
+  if (ghosted(state))
+    return [
+      { who: "kavya", text: "technically he never lied. technically he never did ANYTHING" },
+      quote
+        ? { who: "kavya", text: "this was the update. this was the whole update", quote }
+        : { who: "kavya", text: "i have been left on read by a man with one job" },
+      { who: "arjun", text: `${tally} shipped. full stealth mode` },
+      { who: "iyer", text: "Silence is not a submission format." },
+      { who: gone, text: pick(LAST_WORD[gone], n) },
+    ];
+
+  if (state.lies.length === 0)
+    return [
+      {
+        who: "kavya",
+        text: pick(["ok so i went looking for a lie. for HOURS. nothing", "bad news!! i checked everything he said and it was all TRUE"], n),
+      },
       quote
         ? { who: "kavya", text: "he sent this and then it was just. true. disgusting", quote }
         : { who: "kavya", text: "not one invented router, fever or cousin. disgusting" },
-      { who: "arjun", text: `radical transparency. ${tally} shipped. i hate that it works` },
+      {
+        who: "arjun",
+        text: pick([`radical transparency. ${tally} shipped. i hate that it works`, `${tally} shipped and i always knew the real status. is this allowed`], n),
+      },
+      ...(won
+        ? ([
+            {
+              who: "iyer",
+              text: pick(["He was truthful. I find I cannot object, and I did try.", "He told me what was wrong before I found it. Unsettling. Good."], n),
+            },
+            {
+              who: "kavya",
+              text: pick(["fine. he can stay. do NOT tell him i said that", "renaming the group to people who are fine with him. do not make it weird"], n),
+            },
+          ] satisfies ChatLine[])
+        : ([
+            { who: "iyer", text: "He was honest to the end. Unfortunately, it was the end." },
+            { who: "kavya", text: "never lied once and still cooked. say no SOONER bestie" },
+          ] satisfies ChatLine[])),
     ];
-    if (won)
-      kind.push(
-        { who: "iyer", text: "He was truthful. I find I cannot object, and I did try." },
-        { who: "kavya", text: "fine. he can stay. do NOT tell him i said that" },
-      );
-    else
-      kind.push(
-        { who: "iyer", text: "He was honest to the end. Unfortunately it was the end." },
-        { who: "kavya", text: "never lied once and still cooked. say no sooner, bestie" },
-      );
-    return kind;
-  }
 
   if (!won) {
     const lines: ChatLine[] = [
-      { who: "kavya", text: "meeting adjourned. he is COOKED" },
-      { who: gone ?? "kavya", text: lastWord(gone ?? "kavya") },
-      quote ? { who: "kavya", text: "framing this one. for the memorial", ...q } : { who: "kavya", text: "no quote needed. the silence was enough" },
-      { who: "arjun", text: `final numbers: ${tally} shipped. we are sunsetting him` },
+      { who: "kavya", text: pick(["meeting adjourned!! he is COOKED", "ok that is everything!! he is finished!! great work team"], n) },
+      { who: "arjun", text: pick([`final numbers. ${tally} shipped. we are sunsetting him`, `${tally} shipped. writing the post mortem now. it is short`], n) },
+      quote
+        ? { who: "kavya", text: pick(["framing this one. for the memorial", "putting this on the cake"], n), ...q }
+        : { who: "kavya", text: "no quote needed. the silence was enough" },
     ];
     if (state.mode === "nolies") lines.push({ who: "iyer", text: "There was a single rule. It was in the name." });
     else if (gone !== "iyer") lines.push({ who: "iyer", text: "I shall remember this at recommendation letter time." });
+    lines.push({ who: gone, text: pick(LAST_WORD[gone], n) });
     return lines;
   }
 
   return [
-    { who: "kavya", text: "it is 9pm and he is somehow still alive" },
-    busts > 0
-      ? { who: "arjun", text: `${tally} shipped, caught ${busts === 1 ? "once" : `${busts} times`}. messy but it closed` }
-      : { who: "arjun", text: `${tally} shipped and nothing stuck. this man should raise a seed round` },
-    busts > 0
-      ? { who: "kavya", text: "never forget he typed this with a straight face", ...q }
-      : { who: "kavya", text: "we never proved it. but i know what you are", ...q },
-    { who: "iyer", text: "You have survived. I would not describe it as passing with distinction." },
-    { who: "kavya", text: "same time tomorrow!! keeping the group" },
+    { who: "kavya", text: pick(["it is 9pm and he is somehow still alive", "9pm!! he made it!! i am as upset as you are"], n) },
+    {
+      who: "arjun",
+      text: busts
+        ? `${tally} shipped, caught ${busts === 1 ? "once" : `${busts} times`}. messy but it closed`
+        : `${tally} shipped and nothing stuck. this man should raise a seed round`,
+    },
+    {
+      who: "kavya",
+      text: busts
+        ? pick(["never forget he typed this with a straight face", "i am making this my lock screen"], n)
+        : "we never proved this one. but i KNOW. and he knows i know",
+      ...q,
+    },
+    {
+      who: "iyer",
+      text: pick(["He has survived. I would not call it passing.", "He has reached the end of the day. So has my patience."], n),
+    },
+    { who: "kavya", text: pick(["same time tomorrow!! keeping the group", "nobody leave the group. he has a tomorrow :)"], n) },
   ];
-}
-
-function lastWord(p: PersonId): string {
-  if (p === "iyer") return "Do not email me. I will know it is you.";
-  if (p === "arjun") return "bro i am removing you from the cap table of my life";
-  return "i am not mad. i have simply deleted your birthday from my phone";
 }
 
 export function buildCard(state: GameState, said: string[] = []): Card {
@@ -294,14 +593,15 @@ export function buildCard(state: GameState, said: string[] = []): Card {
   const busts = state.receipts.filter(caught);
   const lied = state.lies.length > 0;
   let rank: string;
-  if (!lied) rank = won ? "Alarmingly Reliable" : "Honest Casualty";
+  if (ghosted(state)) rank = "Professional Ghost";
+  else if (!lied) rank = won ? "Alarmingly Reliable" : "Honest Casualty";
   else if (won) rank = busts.length ? "Survivor on Thin Ice" : "Unproven Menace";
   else if (state.mode === "nolies") rank = "One Lie Wonder";
   else rank = busts.length >= 2 ? "Chief Fiction Officer" : "Permanently On Read";
 
   const worst = worstReceipt(busts);
   const caughtBy = worst ? NAMES[worst.personId] : "Nobody";
-  const worstQuote = worstOf(state, said) || "on it";
+  const worstQuote = worstOf(state, said).replace(/\s+/g, " ") || "on it";
   const score = scoreOf(state);
   const text = [
     `ON IT: ${rank}`,

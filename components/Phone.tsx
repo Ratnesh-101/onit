@@ -16,6 +16,8 @@ export type Chats = Record<PersonId, Msg[]>;
 const FUSE_MS = 12000;
 const INCOMING_MS = 700;
 const READ_MS = 2800;
+const SEEN_MS = 500;
+const RED_MS = 4000;
 const FETCH_MS = 10000;
 const IDS: PersonId[] = ["iyer", "kavya", "arjun"];
 
@@ -60,6 +62,7 @@ export default function Phone({ prompt, followupUsed, minute, chats, onMessage, 
   const [text, setText] = useState("");
   const [left, setLeft] = useState(FUSE_MS);
   const [viewing, setViewing] = useState<PersonId>(person);
+  const [seen, setSeen] = useState(false);
   const finish = useRef<(() => void) | null>(null);
   const alive = useRef(true);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -101,6 +104,14 @@ export default function Phone({ prompt, followupUsed, minute, chats, onMessage, 
     return () => clearInterval(timer);
   }, [stage]);
 
+  // Ticks turn blue a beat after sending, before the reply lands.
+  useEffect(() => {
+    setSeen(false);
+    if (stage !== "waiting") return;
+    const timer = setTimeout(() => setSeen(true), SEEN_MS);
+    return () => clearTimeout(timer);
+  }, [stage]);
+
   // Leave the last message up long enough to read, then hand back to the game.
   useEffect(() => {
     if (stage !== "closing") return;
@@ -124,6 +135,7 @@ export default function Phone({ prompt, followupUsed, minute, chats, onMessage, 
     if (stage !== "compose" || !body) return;
     setStage("waiting");
     setText("");
+    setViewing(person);
     play("send");
     onMessage(person, { from: "me", text: body, minute });
     const result = await getReply({ personId: person, taskId: prompt.taskId, text: body, ask: prompt.ask });
@@ -142,10 +154,13 @@ export default function Phone({ prompt, followupUsed, minute, chats, onMessage, 
 
   const log = chats[viewing];
   const typing = viewing === person && (stage === "incoming" || stage === "waiting");
+  const lastReply = log.reduce((last, m, i) => (m.from === "them" ? i : last), -1);
+  const offline = IDS.some((id) => chats[id].some((m) => m.offline));
+  const urgent = left < RED_MS;
 
   return (
     <div className={styles.shade}>
-      <div className={styles.phone} role="dialog" aria-label={`Chat with ${PEOPLE[person].name}`}>
+      <div className={styles.phone} data-testid="phone-panel" role="dialog" aria-label={`Chat with ${PEOPLE[person].name}`}>
         <nav className={styles.contacts}>
           {IDS.map((id) => (
             <button key={id} type="button" className={id === viewing ? styles.on : ""} onClick={() => setViewing(id)}>
@@ -160,24 +175,32 @@ export default function Phone({ prompt, followupUsed, minute, chats, onMessage, 
             <b>{PEOPLE[viewing].name}</b>
             <small>{typing ? "typing" : "online"}</small>
           </div>
-          <time>{clock(minute)}</time>
+          <div className={styles.status}>
+            <time>{clock(minute)}</time>
+            {offline && <span className={styles.offline}>offline mode</span>}
+          </div>
         </header>
 
         <div className={styles.log} ref={logRef} aria-live="polite">
           {log.length === 0 && !typing && <p className={styles.note}>No messages yet</p>}
-          {log.map((m, i) =>
-            m.from === "note" ? (
-              <p key={i} className={styles.note}>{m.text}</p>
-            ) : (
+          {log.map((m, i) => {
+            if (m.from === "note") return <p key={i} className={styles.note}>{m.text}</p>;
+            // Read once they answered it, or while they are busy answering it.
+            const read = i < lastReply || (seen && viewing === person && i === log.length - 1);
+            return (
               <div key={i} className={m.from === "me" ? styles.me : styles.them}>
                 <p>{m.text}</p>
                 <small>
-                  {m.offline && <span className={styles.offline}>offline mode </span>}
-                  {clock(m.minute)}
+                  <time>{clock(m.minute)}</time>
+                  {m.from === "me" && (
+                    <span className={read ? styles.read : styles.sent} role="img" aria-label={read ? "read" : "delivered"}>
+                      {"\u2713\u2713"}
+                    </span>
+                  )}
                 </small>
               </div>
-            ),
-          )}
+            );
+          })}
           {typing && (
             <div className={`${styles.them} ${styles.dots}`} aria-label="typing">
               <i /><i /><i />
@@ -185,10 +208,11 @@ export default function Phone({ prompt, followupUsed, minute, chats, onMessage, 
           )}
         </div>
 
-        <div className={styles.fuse}>
-          {stage === "compose" && (
-            <i style={{ width: `${(left / FUSE_MS) * 100}%`, background: left < 4000 ? "var(--red)" : "var(--lime)" }} />
-          )}
+        <div className={urgent && stage === "compose" ? `${styles.fuse} ${styles.urgent}` : styles.fuse}>
+          <div className={styles.track}>
+            {stage === "compose" && <i style={{ width: `${(left / FUSE_MS) * 100}%` }} />}
+          </div>
+          <span role="timer">{stage === "compose" ? `${Math.ceil(left / 1000)}s` : "paused"}</span>
         </div>
 
         {stage === "closing" ? (
@@ -207,13 +231,15 @@ export default function Phone({ prompt, followupUsed, minute, chats, onMessage, 
               ))}
             </div>
             <form className={styles.form} onSubmit={(e) => { e.preventDefault(); void send(); }}>
-              <input ref={inputRef} value={text} maxLength={200} autoComplete="off"
+              <input ref={inputRef} data-testid="reply-input" value={text} maxLength={200} autoComplete="off" autoFocus
                 disabled={stage !== "compose"} placeholder="Type your reply" aria-label="Your reply"
-                onChange={(e) => setText(e.target.value)} />
-              <button type="submit" disabled={stage !== "compose" || !text.trim()}>Send</button>
+                onChange={(e) => setText(e.target.value)}
+                // A movement key still held from walking must not fill the reply.
+                onKeyDown={(e) => { if (e.repeat && !text) e.preventDefault(); }} />
+              <button type="submit" data-testid="send" disabled={stage !== "compose" || !text.trim()}>Send</button>
             </form>
             <div className={styles.meta}>
-              <span>{stage === "compose" ? `${Math.ceil(left / 1000)}s to reply` : "World paused"}</span>
+              <span>{stage === "compose" ? "Enter to send" : "World paused"}</span>
               <span>{text.length}/200</span>
             </div>
           </>

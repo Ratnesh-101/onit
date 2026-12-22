@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { BANTER_ORDER, buildCard, buildEnding, buildLeak, cleanBanter, templateBanter } from "../lib/leak.ts";
+import { BANTER_ORDER, buildCard, buildEnding, buildLeak, cleanBanter, pace, templateBanter } from "../lib/leak.ts";
 import type { ChatLine } from "../lib/leak.ts";
 import { answer, newGame, reckon } from "../lib/rules.ts";
 import type { GameState, Lie, Receipt } from "../lib/types.ts";
@@ -59,17 +59,18 @@ const BANNED = /\u2026|\.\.\.|[\u2012-\u2015]| - |\p{Extended_Pictographic}/u;
 
 test("leak quotes the exact words and reveals the fact", () => {
   const lines = buildLeak([rc()], [lie()]);
-  assert.ok(lines.some((l) => l.quote === "im at the hostel rn"));
-  assert.match(all(lines), /was at the cafe/);
+  assert.ok(lines.some((l) => l.quote === lie().text), "the whole message, not a snippet");
+  assert.ok(buildLeak([rc()], []).some((l) => l.quote === rc().quote));
+  for (let n = 0; n < 12; n++) assert.match(all(buildLeak([rc()], [lie()], undefined, n)), /at the cafe/);
 });
 
 test("verdicts read differently", () => {
   const busted = all(buildLeak([rc()], [lie()]));
-  const wifi = all(buildLeak([rc({ verdict: "WIFI_AGAIN", trustChange: -15 })], [lie()]));
-  const close = all(buildLeak([rc({ verdict: "CLOSE_CALL", trustChange: 0 })], [lie()]));
+  const wifi = all(buildLeak([rc({ verdict: "WIFI_AGAIN", trustChange: -15, claim: "Blamed wifi", fact: "Told Arjun the same thing" })], [lie()]));
+  const close = all(buildLeak([rc({ verdict: "CLOSE_CALL", trustChange: 0, claim: "Blamed wifi", fact: "Nobody can prove otherwise" })], [lie()]));
   assert.match(wifi, /wifi AGAIN/);
   assert.doesNotMatch(busted, /AGAIN\?/);
-  assert.match(close, /i am smiling/);
+  assert.match(close, /nobody can prove otherwise/i);
   assert.equal(new Set([busted, wifi, close]).size, 3);
 });
 
@@ -84,7 +85,7 @@ test("supplied banter is used in speaker order, bad banter falls back", () => {
   const tail = buildLeak([rc()], [lie()], banter).slice(-3);
   assert.deepEqual(tail.map((l) => l.text), banter);
   assert.deepEqual(tail.map((l) => l.who), BANTER_ORDER.slice(0, 3));
-  assert.equal(buildLeak([rc()], [lie()], ["x"]).at(-1)?.text, templateBanter([rc()]).at(-1));
+  assert.equal((() => { const r = [rc()]; return buildLeak(r, [lie()], ["x"]).at(-1)?.text === templateBanter(r).at(-1); })(), true);
 });
 
 test("cleanBanter validates and caps model output", () => {
@@ -92,13 +93,19 @@ test("cleanBanter validates and caps model output", () => {
   assert.equal(cleanBanter('["a","b"]'), null);
   assert.equal(cleanBanter([1, 2, 3]), null);
   const out = cleanBanter('```json\n["Kavya: wow \u{1F600}","well \u2014 no","hmm...","you are BUSTED","' + "x".repeat(120) + '","four","five"]\n```');
-  assert.deepEqual(out, ["wow", "well, no", "hmm.", "four"]);
+  assert.deepEqual(out, ["wow", "well, no", "hmm."]);
+  assert.equal(cleanBanter(["one", "you are BUSTED", "three", "four"]), null, "a dropped line must not shift the speakers");
+  for (const verdict of ["BUSTED", "WIFI_AGAIN", "CLOSE_CALL"] as const)
+    for (let i = 0; i < 6; i++) {
+      const set = templateBanter([rc({ verdict })]);
+      assert.deepEqual(cleanBanter(set), set);
+    }
 });
 
 test("honest run gets a kind ending quoting the player", () => {
-  const lines = buildEnding(state(), ["i have not started it"]);
+  const lines = buildEnding(state(), ["i have not started it", " \u200b"]);
   assert.ok(lines.some((l) => l.quote === "i have not started it"));
-  assert.match(all(lines), /he can stay/);
+  assert.match(all(lines), /he can stay|fine with him/);
   assert.ok(buildEnding(state()).length > 0);
   assert.equal(buildCard(state()).worstQuote, "on it");
   assert.equal(buildCard(state()).caughtBy, "Nobody");
@@ -113,21 +120,75 @@ test("win and loss endings, card picks the worst lie and catcher", () => {
   assert.equal(card.score, 91);
   assert.ok(card.text.includes("its done"));
   const lost = buildEnding(state({ lies: [lie()], receipts, over: "lost", trust: { iyer: 0, kavya: 30, arjun: 20 } }));
-  assert.ok(lost.some((l) => l.who === "iyer" && /Do not email me/.test(l.text)));
+  assert.ok(lost.some((l) => l.who === "iyer" && /need not email me|closed his file/.test(l.text)));
   assert.notEqual(all(lost), all(buildEnding(s)));
 });
 
-test("dialogue has no banned punctuation or emoji", () => {
+test("no line in any variant has banned punctuation, emoji or an unfilled slot", () => {
   const lines: ChatLine[] = [];
-  for (const verdict of ["BUSTED", "WIFI_AGAIN", "CLOSE_CALL"] as const)
-    for (const personId of ["iyer", "kavya", "arjun"] as const)
-      for (const claim of ["Said they were at the hostel", "Said the project report was done", "Blamed wifi"]) {
-        const r = rc({ verdict, personId, claim });
-        lines.push(...buildLeak([r, r], [lie()]), ...buildLeak([], []));
-      }
-  for (const over of ["won", "lost"] as const)
-    for (const lies of [[], [lie()]]) lines.push(...buildEnding(state({ over, lies, receipts: lies.length ? [rc()] : [] })));
-  for (const l of lines) assert.doesNotMatch(l.text, BANNED);
+  const facts = [
+    ["Said they were at the hostel", "Was outside"],
+    ["Said the project report was done", "The project report was not done"],
+    ["Blamed wifi", "Told Prof Iyer it was health"],
+    ["Blamed wifi", "Told Arjun the same thing"],
+    ["Gave an excuse", "Nobody can prove otherwise"],
+    ["Something new", "Something unexpected"],
+  ];
+  const texts = ["", "ok", "honestly wifi died", "sorry", "I AM ON MY WAY THERE", "sir it is coming", "x".repeat(200), "wifi died on me today"];
+  for (let n = 0; n < 12; n++)
+    for (const verdict of ["BUSTED", "WIFI_AGAIN", "CLOSE_CALL"] as const)
+      for (const personId of ["iyer", "kavya", "arjun"] as const)
+        for (const [claim, fact] of facts)
+          for (const quote of texts) lines.push(...buildLeak([rc({ verdict, personId, claim, fact, quote })], [], undefined, n));
+  for (let i = 0; i < 4; i++)
+    for (const over of ["won", "lost"] as const)
+      for (const lies of [[], [lie()]])
+        for (const tasks of [[], state().tasks]) lines.push(...buildEnding(state({ over, lies, tasks, receipts: lies.length ? [rc()] : [] })));
+  for (const l of lines) {
+    assert.doesNotMatch(l.text, BANNED);
+    assert.doesNotMatch(l.text, /[{}]|undefined|\s{2}/);
+    assert.ok(l.text.length > 0);
+    if (l.who === "iyer") assert.match(l.text, /^["A-Z].*[.?]$/s, l.text);
+  }
+});
+
+test("a new run gets new lines, a rebuild of the same leak does not", () => {
+  const first = [rc()];
+  const a = buildLeak(first, [lie()]);
+  assert.deepEqual(buildLeak(first, [lie({ punished: true })]), a);
+  assert.deepEqual(buildLeak(first, [lie()], ["one", "two", "three"]).slice(0, -3), a.slice(0, -4));
+  const b = buildLeak([rc()], [lie()]);
+  assert.notEqual(all(a), all(b));
+  assert.notEqual(a[0].text, b[0].text);
+  const s = state();
+  assert.deepEqual(buildEnding(s), buildEnding({ ...s }));
+  assert.notEqual(all(buildEnding(s)), all(buildEnding(state())));
+});
+
+test("odd quotes: invisible, huge, right to left, markup", () => {
+  assert.ok(buildLeak([rc({ quote: " \u200b " })], [lie({ text: "\u200b" })]).every((l) => l.quote === undefined));
+  for (const text of ["a".repeat(200), "{at} $& <b>hi</b>", "\u0645\u0631\u062d\u0628\u0627 \u0628\u0643\u0645 \u062c\u0645\u064a\u0639\u0627", '"on it"', "."])
+    assert.ok(buildLeak([rc({ quote: text })], [lie({ text })]).some((l) => l.quote === text));
+});
+
+test("the opener picks on the player's own word", () => {
+  const chat = buildLeak([rc({ quote: "" })], [lie({ text: "I am Literally at the hostel" })]);
+  assert.match(chat.find((l) => l.quote)!.text, /"literally"/);
+});
+
+test("the worst lie lands last", () => {
+  const mild = rc({ lieId: "l2", personId: "arjun", quote: "long story, tell you later", verdict: "CLOSE_CALL", trustChange: 0, claim: "Gave an excuse", fact: "Nobody can prove otherwise" });
+  const quotes = buildLeak([rc(), mild], []).flatMap((l) => l.quote ?? []);
+  assert.deepEqual(quotes, [mild.quote, rc().quote]);
+});
+
+test("pace: holds after the player's words, professor types slower, always bounded", () => {
+  const plain: ChatLine = { who: "kavya", text: "hello there" };
+  const long: ChatLine = { ...plain, quote: "x".repeat(200) };
+  assert.ok(pace(long, plain).pause > pace(plain, plain).pause * 3);
+  assert.ok(pace(plain, { ...plain, who: "iyer" }).typing > pace(plain, plain).typing);
+  const { pause, typing } = pace({ ...long, text: "y".repeat(500) }, { who: "iyer", text: "z".repeat(500) });
+  assert.ok(pause <= 2600 && typing <= 1400);
 });
 
 test("receipts from the real rules read correctly", () => {
@@ -140,6 +201,17 @@ test("receipts from the real rules read correctly", () => {
   const two = send(send(newGame("normal", 1), "iyer", "wifi", "wifi died"), "kavya", "health", "fever");
   const { state: after, receipts } = reckon(two);
   const chat = buildLeak(receipts, after.lies);
-  assert.match(all(chat), /he told ME it was health/i);
+  assert.match(all(chat), /he told ME it was his health/i);
   assert.ok(chat.some((l) => l.quote === "wifi died") && chat.some((l) => l.quote === "fever"));
+  // Both messages sit next to each other and neither is shown twice.
+  const at = chat.findIndex((l) => l.quote === "wifi died");
+  assert.equal(chat[at + 1].quote, "fever");
+  assert.equal(chat.filter((l) => l.quote).length, 2);
+
+  // The other half was judged in an earlier leak: it still gets quoted.
+  const early = reckon(send(newGame("normal", 1), "iyer", "wifi", "wifi died")).state;
+  const later = reckon(send(early, "kavya", "wifi", "the wifi is down"));
+  const second = buildLeak(later.receipts, later.state.lies);
+  assert.deepEqual(second.flatMap((l) => l.quote ?? []), ["the wifi is down", "wifi died"]);
+  assert.match(all(second), /wifi AGAIN\?\?/);
 });

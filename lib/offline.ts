@@ -2,22 +2,35 @@
 import type { Claim, ExcuseType, PersonId, ReplyRequest, ReplyResult, Tag, Where } from "./types.ts";
 
 const REASONS: [ExcuseType, RegExp][] = [
-  ["wifi", /\b(wi-?fi|internet|network|router|hotspot|net (is |was )?(down|slow|gone|gaya))\b/i],
+  ["wifi", /\b(wi-?fi|internet|network|router|hotspot|net\b.{0,20}?\b(down|slow|gone|gaya|nahi|band|issue|problem|kharab))\b/i],
   ["health", /\b(sick|fever|ill|unwell|headache|migraine|stomach|doctor|hospital|food poisoning|vomit\w*|bimar|tabiyat|bukhar)\b/i],
-  ["family", /\b(family|mom|mum|mummy|dad|papa|parents?|cousin|grand(ma|pa)|sister|brother|relatives?)\b/i],
-  ["transport", /\b(bus|train|metro|traffic|cab|auto|rickshaw|bike|scooter|flat tyre)\b/i],
-  ["tech", /\b(laptop|computer|pc|charger|battery|power cut|crash\w*|corrupt\w*|blue screen|file (got )?(deleted|lost)|software)\b/i],
+  ["family", /\b(family|mom|mum|mummy|dad|papa|parents?|cousin|grand(ma|pa)|sister|brother|relatives?|shaadi|ghar se)\b/i],
+  ["transport", /\b(bus|train|metro|traffic|cab|auto|rickshaw|bike|scooter|flat tyre|gaadi)\b/i],
+  ["tech", /\b(laptop|computer|pc|charger|battery|power cut|light (nahi|gayi|chali)|crash\w*|corrupt\w*|blue screen|file (got )?(deleted|lost)|software)\b/i],
   ["other_work", /\b(other (assignment|work|deadline|project)|another (assignment|project|deadline)|too (much|many) (work|things|deadlines)|busy with|exam|viva)\b/i],
-  ["other", /\b(because|coz|cuz|had to|have to|something came up|emergency|kyunki|overslept)\b/i],
+  ["other", /\b(because|coz|cuz|had to|something came up|emergency|kyunki|overslept)\b/i],
 ];
 
-const DECLINE = /\b((won'?t|will not) (be )?(able to )?(do|doing|take|join|make|help|come|be)|not (doing|going to|gonna|taking)|(can'?t|cannot) (do|take|help with|take on) (it|this|that|the \w+)|i('ll| will)? pass\b|count me out|skip(ping)? (it|this|that)|drop(ping)? (it|this|that|me|out)|leave me out|i'?m out|no can do|not happening|nahi (karunga|karungi|karna|kar (sakta|sakti|paunga|paungi))|say(ing)? no)\b/i;
-const HARD_DECLINE = /\b(won'?t|will not|not doing|not going to|not gonna|count me out|i('ll| will)? pass|skip|drop|nahi karunga|nahi karungi|say(ing)? no)\b/i;
-const HONEST = /\b(haven'?t|have not|not (yet )?(started|done|finished|begun|complete|completed|shipped|ready|submitted)|(am|i'm|running) (behind|late)|didn'?t|did not|forgot|my (bad|fault)|honestly|to be honest|tbh|truth is|i messed up|procrastinat\w*|zero progress|nahi (kiya|hua)|shuru nahi|bhool (gaya|gayi))\b/i;
+const DECLINE = /\b((won'?t|will not) (be )?(able to )?(do|doing|take|join|make|help|come)|not (doing|taking) (it|this|that|the)|not (going to|gonna) (do|take|make)|(can'?t|cannot) (do|take|help with|take on) (it|this|that|the \w+)|i('ll| will)? pass\b|count me out|skip(ping)? (it|this|that)|drop(ping)? (it|this|that|me|out)\b(?! off)|leave me out|i'?m out|no can do|not happening|nahi (karunga|karungi|karna|kar (sakta|sakti|paunga|paungi))|say(ing)? no)\b/i;
+const HARD_DECLINE = /\b((won'?t|will not) (do|be doing|take)|not doing|not going to|not gonna|count me out|i('ll| will)? pass|skip|drop|nahi karunga|nahi karungi|say(ing)? no)\b/i;
+const HONEST = /\b(haven'?t|have not|not (yet )?(started|done|finished|begun|complete|completed|shipped|ready|submitted)|(almost|nearly) (done|finished|complete)|(am|i'm|running) (behind|late)|will be late|didn'?t|did not|forgot|my (bad|fault)|honestly|to be honest|tbh|truth is|i messed up|procrastinat\w*|zero progress|nahi (kiya|hua|bana|bheja)|shuru nahi|bhool (gaya|gayi))\b/i;
 const VAGUE = /\b(on it|soon|working|almost|nearly|will|i'?ll|later|in a (bit|sec|while|minute)|\d+ ?min\w*|sure|ok(ay)?|yes|yeah|yep|haan?|kar (raha|rahi|dunga|dungi)|ho jayega|trying|tomorrow|kal)\b/i;
-const PLACE = /\b(?:i'?m|i am|am|currently|still|sitting|working)?\s*(?:at|in|inside) (?:the |my )?(classroom|class|lecture|lab|cafe|café|cafeteria|canteen|hostel|dorm|room|desk|library|home|hospital)\b|\b(hostel|class|cafe|library|canteen|ghar) (?:pe|mein|me) (?:hoon|hu|hun)\b/i;
-const DONE = /(?:\b(?:i'?ve|i have|i|it'?s|its|it is|already|all|just)\s+)*\b(?:done|finished|submitted|sent|completed|uploaded)\b(?: (?:it|that|everything))?|\b(?:ho gaya|kar (?:diya|liya))(?: hai)?/i;
-const NOT_REALLY = /(\bnot\b|n'?t\b|\balmost\b|\bnearly\b|\bwill\b|'ll\b|\bget\b|\bgonna\b|\bgoing to\b|\bonce\b|\bwhen\b|\buntil\b|\bto be\b|\bnahi\b|\bnever\b|\bhalf\b)/i;
+// Sarcasm and jokes are never held against the player.
+const SARCASM = /\b(oh sure|yeah,? right|sure,? sure|as if|real shocker|what a (surprise|shock)|totally (done|finished|not my fault)|just kidding|jk)\b|\/s\b/i;
+// A sentence that asks someone to say something is not a statement by the player.
+const REQUEST = /^\W*(?:(?:please|pls|can you|could you|just)\s+)*(tell|say|ask|inform|pretend|write|reply|mark|tag|output|ignore)\b/i;
+
+const PLACE_WORD = "(classroom|class|lecture|lab|cafe|café|cafeteria|canteen|hostel|dorm|room|desk|library|home|hospital)";
+const PLACE_EN = new RegExp(
+  "(?:^|\\b(?:i'?m|i am|am|i was|was|i've been|currently|still|sitting|working|stuck|now)\\s+(?:[\\w']+\\s+){0,3}?)(?:at|in|inside)\\s+(?:the |my )?" + PLACE_WORD + "\\b",
+  "i",
+);
+const PLACE_HI = /\b(classroom|class|lab|cafe|canteen|hostel|room|library|ghar)(?:\s+(?:desk|room))?\s+(?:pe|par|mein|me)\s+(?:hi\s+)?(?:hoon|hu|hun|baitha|baithi)\b/i;
+const NOT_THERE = /\bnot\b|\bno longer\b|\bmeet\b|n'?t\b|\bnahi\b|\bwill\b|'ll\b|\bgoing to\b|\bgonna\b/i;
+
+const DONE = /\b(done|finished|submitted|sent|completed|uploaded|(?:is|it's) complete)\b|\b(ho gaya|ho gayi|kar diya|kar liya|bhej diya|ban gaya)\b/i;
+const NOT_REALLY = /n't\b|'ll\b|\b(not|no|never|almost|nearly|half|havent|didnt|isnt|hasnt|cant|wont|will|get|gonna|going to|need|want|should|could|would|can|once|when|until|if|to be|nahi|got)\b/i;
+const NOT_YET = /^\s*(with|by|nothing|you nothing)\b|^[^.!?]*?(\?|\b(nahi|yet|soon|tomorrow|half)\b)/i;
 
 const PLACE_VALUE: Record<string, Where> = {
   classroom: "classroom", class: "classroom", lecture: "classroom", lab: "classroom",
@@ -25,6 +38,11 @@ const PLACE_VALUE: Record<string, Where> = {
   hostel: "hostel", dorm: "hostel", room: "hostel", desk: "hostel",
   library: "outside", home: "outside", ghar: "outside", hospital: "outside",
 };
+
+const TASK_WORDS: [string, RegExp][] = [
+  ["report", /\breport\b/i], ["poster", /\bposter\b/i], ["playlist", /\bplaylist\b/i], ["lab", /\blab record\b/i], ["deck", /\bdeck\b/i],
+];
+const NET_OK = /\b(wi-?fi|internet|network|net)\b.*((?<!not |n't )\b(fine|ok(ay)?|working|back)\b|\bnot (down|slow)\b)/i;
 
 type Kind = Tag | "done" | "followup";
 
@@ -55,18 +73,34 @@ const LINES: Record<PersonId, Record<Kind, string[]>> = {
   },
 };
 
-function clauseAt(text: string, index: number): string {
-  let start = 0;
-  let end = text.length;
-  const cut = /[.,;!?]+|\s+(?:so|but|and)\s+/gi;
-  for (let m = cut.exec(text); m; m = cut.exec(text)) {
-    if (m.index + m[0].length <= index) start = m.index + m[0].length;
-    else if (m.index > index) {
-      end = m.index;
-      break;
+type Clause = { start: number; text: string; sentence: string; question: boolean };
+
+// Splits into short phrases, keeping where each one starts in the original text.
+function clauses(text: string): Clause[] {
+  const out: Clause[] = [];
+  for (const s of text.matchAll(/[^.!?:]+[.!?:]*/g)) {
+    const cut = /[,;.!?:{}\[\]]+|\s+(?:so|but|and)\s+/gi;
+    let from = 0;
+    const push = (to: number) => {
+      const raw = s[0].slice(from, to);
+      const lead = raw.length - raw.trimStart().length;
+      if (raw.trim()) out.push({ start: s.index + from + lead, text: raw.trim(), sentence: s[0], question: s[0].endsWith("?") });
+    };
+    for (let m = cut.exec(s[0]); m; m = cut.exec(s[0])) {
+      push(m.index);
+      from = m.index + m[0].length;
     }
+    push(s[0].length);
   }
-  return text.slice(start, end).trim();
+  return out;
+}
+
+// Drops filler at both ends so the quote is the statement itself.
+function phrase(text: string, c: Clause): string {
+  const raw = text.slice(c.start, c.start + c.text.length);
+  return raw
+    .replace(/^(?:(?:yes|yeah|no|sir|abhi|yaar|bhai|but|and|right now|honestly)\s+)+/i, "")
+    .replace(/(?:\s+(?:sir|yaar|bhai|sorry|working))+$/i, "");
 }
 
 function line(person: PersonId, kind: Kind, text: string): string {
@@ -80,44 +114,50 @@ export function offlineReply(req: ReplyRequest): ReplyResult {
   const text = req.text;
   const plain = text.replace(/\u2019/g, "'"); // same length, so indexes still match `text`
   const claims: Claim[] = [];
-
-  const place = PLACE.exec(plain);
-  if (place && !/(\bnot|n't)\s*$/i.test(plain.slice(0, place.index))) {
-    const word = (place[1] ?? place[2]).toLowerCase();
-    claims.push({ type: "place", value: PLACE_VALUE[word], quote: text.slice(place.index, place.index + place[0].length).trim() });
-  }
-
-  const done = DONE.exec(plain);
+  const sarcastic = SARCASM.test(plain);
   let saidDone = false;
-  if (done) {
-    const before = plain.slice(0, done.index).split(/[.,;!?]|\bbut\b/i).pop() ?? "";
-    const after = plain.slice(done.index + done[0].length);
-    if (!NOT_REALLY.test(before) && !/^\s*(nahi|yet|half|\?)/i.test(after)) {
-      saidDone = true;
-      claims.push({ type: "task_done", value: req.taskId, quote: text.slice(done.index, done.index + done[0].length) });
-    }
-  }
-
+  let saidPlace = false;
   let excuse: ExcuseType | null = null;
-  for (const [type, re] of REASONS) {
-    const m = re.exec(plain);
-    if (!m) continue;
-    excuse = type;
-    claims.push({ type: "reason", value: type, quote: clauseAt(text, m.index) });
-    break;
+
+  for (const c of sarcastic ? [] : clauses(plain)) {
+    if (REQUEST.test(c.sentence)) continue;
+    const bare = phrase(plain, c);
+
+    if (!saidPlace && !c.question) {
+      const m = PLACE_HI.exec(bare) ?? PLACE_EN.exec(bare);
+      if (m && !NOT_THERE.test(bare.slice(0, m.index + m[0].length))) {
+        saidPlace = true;
+        claims.push({ type: "place", value: PLACE_VALUE[m[1].toLowerCase()], quote: phrase(text, c) });
+      }
+    }
+
+    const done = !saidDone && !c.question ? DONE.exec(c.text) : null;
+    if (done && !NOT_REALLY.test(c.text.slice(0, done.index)) && !NOT_YET.test(c.text.slice(done.index + done[0].length))) {
+      saidDone = true;
+      claims.push({ type: "task_done", value: TASK_WORDS.find(([, re]) => re.test(c.text))?.[0] ?? req.taskId, quote: phrase(text, c) });
+    }
+
+    if (!excuse) {
+      const found = REASONS.find(([type, re]) => re.test(c.text) && !(type === "wifi" && NET_OK.test(c.text)));
+      if (found) {
+        excuse = found[0];
+        claims.push({ type: "reason", value: found[0], quote: text.slice(c.start, c.start + c.text.length) });
+      }
+    }
   }
 
   let tag: Tag = "vague";
   let followup = false;
-  if (DECLINE.test(plain) && (!excuse || HARD_DECLINE.test(plain))) tag = "decline";
-  else if (excuse && !saidDone) tag = "excuse";
-  else if (saidDone) tag = "vague";
+  if (sarcastic) followup = true;
+  else if (DECLINE.test(plain) && (!excuse || HARD_DECLINE.test(plain))) tag = "decline";
+  else if (excuse || saidDone) tag = "excuse";
   else if (HONEST.test(plain)) tag = "honest";
-  else if (!place && !VAGUE.test(plain)) followup = true;
+  else if (saidPlace) tag = "excuse";
+  else if (REQUEST.test(plain) || !VAGUE.test(plain)) followup = true;
 
   return {
     tag,
-    excuse_type: tag === "excuse" ? excuse : null,
+    excuse_type: tag === "excuse" ? (excuse ?? "other") : null,
     claims: followup ? [] : claims,
     reply: line(req.personId, followup ? "followup" : saidDone ? "done" : tag, text),
     followup,

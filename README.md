@@ -59,6 +59,7 @@ Other scripts:
 
 - `CEREBRAS_API_KEY`
 - `GROQ_API_KEY`
+- `OPENAI_API_KEY`
 - `GEMINI_API_KEY`
 
 Each is optional. A missing key only skips that provider.

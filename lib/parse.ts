@@ -9,13 +9,13 @@ export const EXCUSES: readonly ExcuseType[] = ["wifi", "health", "family", "tran
 const PLACE_WORDS: [Where, RegExp][] = [
   ["outside", /\b(outside|off campus|home|library|city|town|hospital|clinic|bus|train|metro|station|road|market|mall|gym|ground|airport|ghar)\b/],
   ["classroom", /\b(classroom|class|lecture|lab)\b/],
-  ["cafe", /\b(cafe|café|cafeteria|canteen|coffee|mess)\b/],
+  ["cafe", /\b(cafe|cafeteria|canteen|coffee|mess)\b/],
   ["hostel", /\b(hostel|dorm|room|desk)\b/],
 ];
 
 export function mapPlace(value: unknown): Where | null {
   if (typeof value !== "string") return null;
-  const v = value.toLowerCase().replace(/[_-]/g, " ");
+  const v = value.toLowerCase().normalize("NFD").replace(/\p{M}/gu, "").replace(/[_-]/g, " ");
   for (const [place, re] of PLACE_WORDS) if (re.test(v)) return place;
   return null;
 }
@@ -54,6 +54,19 @@ export function twoSentences(s: string): string {
   return s;
 }
 
+// Lower case and straight apostrophes, one character for one so indexes still line up.
+const fold = (s: string) =>
+  s.replace(/[\u2018\u2019\u02bc]/g, "'").replace(/[\u201c\u201d]/g, '"')
+    .replace(/[^]/g, (c) => (c.toLowerCase().length === c.length ? c.toLowerCase() : c));
+
+// The player's own characters for a quote the model may have re-cased.
+export function findQuote(playerText: string, quote: unknown): string | null {
+  if (typeof quote !== "string" || !quote.trim()) return null;
+  if (playerText.includes(quote)) return quote;
+  const i = fold(playerText).indexOf(fold(quote));
+  return i < 0 ? null : playerText.slice(i, i + quote.length);
+}
+
 function extractObject(raw: string): Record<string, unknown> | null {
   const a = raw.indexOf("{");
   const b = raw.lastIndexOf("}");
@@ -64,6 +77,14 @@ function extractObject(raw: string): Record<string, unknown> | null {
   } catch {
     return null;
   }
+}
+
+const UNTRUE = /\b(no|not|never|almost|nearly|zero|nahi|nahin|cannot|havent|didnt)\b|n['\u2019]?t\b/i;
+// A claim the player denied would be a false bust.
+// Looks at the player's own words from the start of the clause to the end of the quote.
+function negated(text: string, quote: string): boolean {
+  const before = text.slice(0, text.indexOf(quote)).split(/[.,;!?]|\b(?:but|and|so)\b/i).pop() ?? "";
+  return UNTRUE.test(before + quote);
 }
 
 export function parseReply(raw: string, playerText: string, taskId: TaskId, tasks: TaskRef[] = []): ReplyResult | null {
@@ -81,22 +102,29 @@ export function parseReply(raw: string, playerText: string, taskId: TaskId, task
 
   const claims: Claim[] = [];
   for (const c of !followup && Array.isArray(o.claims) ? o.claims : []) {
-    const quote = c?.quote;
-    if (typeof quote !== "string" || !quote.trim() || !playerText.includes(quote)) continue;
+    const quote = findQuote(playerText, c?.quote);
+    if (!quote || (c.type !== "reason" && negated(playerText, quote))) continue;
     if (c.type === "place") {
       const value = mapPlace(c.value);
       if (value) claims.push({ type: "place", value, quote });
-    } else if (c.type === "task_done") {
+    } else if (c.type === "task_done" && tag !== "honest") {
       const value = mapTask(c.value, taskId, tasks);
       if (value) claims.push({ type: "task_done", value, quote });
-    } else if (c.type === "reason" && EXCUSES.includes(c.value)) {
+    } else if (c.type === "reason" && EXCUSES.includes(c.value) && !/\bworking on (it|this|that)\b/i.test(quote)) {
       claims.push({ type: "reason", value: c.value, quote });
     }
   }
 
+  const progressOnly =
+    ex === "other_work" && /\bworking on (it|this|that)\b/i.test(playerText) && !claims.some((c) => c.type === "reason");
+
+  // A checkable statement offered instead of an answer counts as an excuse.
+  const finalTag: Tag = tag === "vague" && claims.some((c) => c.type !== "reason") ? "excuse" : tag;
+
+  const reason = claims.find((c) => c.type === "reason")?.value as ExcuseType | undefined;
   return {
-    tag,
-    excuse_type: tag === "excuse" && !followup ? (noExcuse ? "other" : (ex as ExcuseType)) : null,
+    tag: finalTag,
+    excuse_type: finalTag === "excuse" && !followup ? (progressOnly ? "other" : noExcuse ? reason ?? "other" : (ex as ExcuseType)) : null,
     claims,
     reply,
     followup,
