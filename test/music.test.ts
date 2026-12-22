@@ -364,3 +364,31 @@ test(
     assert.equal(s.duck, true);
   }),
 );
+
+test(
+  "title campus scene: pre-gesture setScene does not autoplay, idempotent start, intro transition, and return to title",
+  withEngine(() => {
+    useFakeAudio();
+    setScene("campus");
+    assert.equal(FakeAudioContext.created, 0);
+    assert.equal(musicDebugState().running, false);
+
+    startMusic();
+    assert.equal(musicDebugState().current, "campus");
+    assert.equal(musicDebugState().live, 1);
+
+    startMusic();
+    assert.equal(musicDebugState().live, 1);
+
+    setScene("intro");
+    assert.equal(musicDebugState().scene, "intro");
+    assert.equal(musicDebugState().current, "intro");
+
+    stopMusic();
+    setScene("campus");
+    startMusic();
+    const s = musicDebugState();
+    assert.equal(s.current, "campus");
+    assert.equal(s.live, 1);
+  }),
+);

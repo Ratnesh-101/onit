@@ -1,5 +1,7 @@
 "use client";
 
+import { useEffect } from "react";
+import { setScene, startMusic } from "../lib/music.ts";
 import type { Mode } from "../lib/types.ts";
 import styles from "./Title.module.css";
 
@@ -80,6 +82,21 @@ function Logo() {
 }
 
 export default function Title({ onStart }: { onStart: (mode: Mode) => void }) {
+  useEffect(() => {
+    const startOnGesture = () => {
+      setScene("campus");
+      startMusic();
+      window.removeEventListener("pointerdown", startOnGesture);
+      window.removeEventListener("keydown", startOnGesture);
+    };
+    window.addEventListener("pointerdown", startOnGesture);
+    window.addEventListener("keydown", startOnGesture);
+    return () => {
+      window.removeEventListener("pointerdown", startOnGesture);
+      window.removeEventListener("keydown", startOnGesture);
+    };
+  }, []);
+
   return (
     <main className={styles.title}>
       <div className={styles.inner}>

@@ -171,7 +171,9 @@ export default function Game() {
   const toTitle = useCallback(() => {
     run.current += 1;
     openPhone.current = "";
-    stopMusic();
+    setScene("campus");
+    setQuiet(isMuted());
+    startMusic();
     setOverlay(null);
     setMeetingDone(false);
     setBossStage(null);
@@ -343,7 +345,7 @@ export default function Game() {
   const showEndingChat = ended && !showMeeting && !showCard;
 
   // One track at a time, picked from what is on screen.
-  const scene = !game ? "intro" : overlay ? "leak" : game.activeText ? "text" : game.over ? (game.over === "won" ? "win" : "lose")
+  const scene = !game ? (pendingIntroMode ? "intro" : "campus") : overlay ? "leak" : game.activeText ? "text" : game.over ? (game.over === "won" ? "win" : "lose")
     : game.place === "outside" ? "campus" : game.place;
   const urgent = !!game && game.tasks.some((t) => t.status === "open" && t.deadline - game.minute < 30);
   useEffect(() => {
