@@ -176,7 +176,7 @@ export function draw(ctx: CanvasRenderingContext2D, f: Fight, now: number): void
     else if (h.kind === "slam") drawFx(ctx, "thumb_down", cx, r.y + r.h, { anchor: [0.5, 1], scale: 0.7 });
     else if (h.kind === "excuse") drawQuote(ctx, h.text ?? "on it", cx, r.y + r.h / 2);
     // the hand hangs from above the arena and sweeps across with its tip at the floor
-    else if (h.kind === "hand") drawFx(ctx, "clock_hand", cx, FLOOR - 300, { rot: Math.PI / 2, anchor: [80 / 1660, 0.5], scale: 0.38 });
+    else if (h.kind === "hand") drawFx(ctx, "clock_hand", cx, FLOOR - 553, { rot: Math.PI / 2, anchor: [80 / 1660, 0.5], scale: 0.7 });
     else drawFx(ctx, h.id % 2 ? "notif" : "notif_bump", cx, r.y + r.h, { anchor: [0.5, 1], scale: Math.min(0.8, r.w / 120) });
   }
   for (const w of f.waves) {
