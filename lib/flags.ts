@@ -5,4 +5,8 @@ export const FLAGS = {
   fairWeakBuild: true, // minimum damage floor so weak builds aren't a 340-hit slog
   honestyPays: true, // honest -4/-6 trust, +10 on completing honest tasks, 3s reply feedback, never reveal lies early
   gibberishGuard: true, // "unclear" result for gibberish/symbols/non-answers, 1 retry in story/day, short real answers never unclear
+  firstMinute: true, // first run: no text until 5 s of desk work, three short hints, 25 s on the first reply
+  loudReactions: true, // face pop-up after a reply, loud missed deadlines, 30-minute pulse
+  claimBoard: true, // "what you told them" panel; a claim made true before the leak is not punished
+  caughtInPerson: true, // after a false place claim they may walk over and check
 };

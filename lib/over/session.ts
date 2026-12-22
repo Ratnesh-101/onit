@@ -144,6 +144,9 @@ export function frame(
     && !spaceLock
     && game.activeText === null
     && !game.leakPending
+    // Time runs normally while somebody is on the way over, and until the first text has come.
+    && game.chase?.stage !== "coming"
+    && !(game.tutorial && !game.tutorial.released)
     && !game.banner
     && !hasUrgentDeadline(game);
   const dt = (dtClamped / 1000) * (fast ? 3 : 1);

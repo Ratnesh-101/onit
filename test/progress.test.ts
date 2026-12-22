@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { FLAGS } from "../lib/flags.ts";
 import { MAPS } from "../lib/over/maps.ts";
 import { createSession, frame } from "../lib/over/session.ts";
 import type { Dir } from "../lib/over/types.ts";
@@ -76,7 +77,10 @@ test("95% + 'it's done' is false and shows 95% in receipt", () => {
   assert.match(receipts[0].fact, /^Party playlist was at 95% when you said this \(2:10 PM\)$/);
 });
 
-test("0% at send, 95% at leak shows 0% with time plus ', now 95%' and chat uses snapshot", () => {
+test("0% at send, 95% at leak shows 0% with time plus ', now 95%' and chat uses snapshot (claimBoard off)", (t) => {
+  // The pre-campus rule. With claimBoard on, work finished before the leak counts (test/campus.test.ts).
+  FLAGS.claimBoard = false;
+  t.after(() => { FLAGS.claimBoard = true; });
   const base = { ...newGame("normal", 1), minute: 850 }; // 2:10 PM, playlist at 0%
   const sent = answer(
     open(base, "playlist"),

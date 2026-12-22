@@ -1,6 +1,7 @@
 // Audit of the rules, the parser, the offline tagger, the provider chain and the reply route against the spec.
 import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
+import { FLAGS } from "../lib/flags.ts";
 import { answer, expire, newGame, reckon, tick } from "../lib/rules.ts";
 import { offlineReply } from "../lib/offline.ts";
 import { mapPlace, parseReply } from "../lib/parse.ts";
@@ -92,7 +93,10 @@ test("rules: decline drops the optional task only, and a mandatory one can still
   assert.equal(s.trust.iyer, 15);
 });
 
-test("rules: truth is frozen when sent, not when judged", () => {
+test("rules: truth is frozen when sent, not when judged (claimBoard off)", (t) => {
+  // The pre-campus rule. With claimBoard on, work finished before the leak counts (test/campus.test.ts).
+  FLAGS.claimBoard = false;
+  t.after(() => { FLAGS.claimBoard = true; });
   let s: GameState = { ...newGame("normal", 1), place: "cafe" };
   s = send(s, "report", result({ claims: [doneClaim("report"), placeClaim("cafe")] }));
   s = { ...allDone(s), place: "hostel" };
