@@ -53,16 +53,24 @@ function clip(s: string, max = 48): string {
   return s.length <= max ? s : `${s.slice(0, max - 3).trimEnd()}...`;
 }
 
+// The height the attack is aimed at: the platform the player is standing on, else the floor.
+// Without this a platform is a safe spot that nothing reaches.
+export function groundOf(f: Fight): number {
+  const p = f.player;
+  return p.grounded && p.y < FLOOR - 60 ? p.y : FLOOR;
+}
+
 // Attack 1: a giant thumb comes down on the player's column; shockwaves run both ways along the floor.
 function spawnThumb(f: Fight, warn: number): void {
   const x = clamp(f.player.x, 40, W - 40);
+  const ground = groundOf(f);
   spawn(f, {
-    kind: "slam", rect: { x: x - SLAM.w / 2, y: FLOOR - SLAM.h, w: SLAM.w, h: SLAM.h },
+    kind: "slam", rect: { x: x - SLAM.w / 2, y: ground - SLAM.h, w: SLAM.w, h: SLAM.h },
     vx: 0, vy: 0, warn, life: SLAM.life,
   });
   for (const vx of [-SHOCK.speed, SHOCK.speed]) {
     spawn(f, {
-      kind: "shockwave", rect: { x: x - SHOCK.w / 2, y: FLOOR - SHOCK.h, w: SHOCK.w, h: SHOCK.h },
+      kind: "shockwave", rect: { x: x - SHOCK.w / 2, y: ground - SHOCK.h, w: SHOCK.w, h: SHOCK.h },
       vx, vy: 0, warn, life: SHOCK.life,
     });
   }
@@ -73,12 +81,13 @@ function spawnExcuses(f: Fight, warn: number): void {
   const b = f.boss;
   const dir: 1 | -1 = f.player.x >= b.x ? 1 : -1;
   const quotes = quotesOf(f);
+  const lift = FLOOR - groundOf(f);
   const lanes: ("high" | "low")[] = rand(f) < 0.5 ? ["high", "low"] : ["low", "high"];
   lanes.forEach((lane, i) => {
     const cfg = lane === "high" ? EXCUSE.high : EXCUSE.low;
     const text = clip(quotes[Math.floor(rand(f) * quotes.length)]);
     spawn(f, {
-      kind: "excuse", rect: { x: b.x - EXCUSE.w / 2, y: cfg.y, w: EXCUSE.w, h: cfg.h },
+      kind: "excuse", rect: { x: b.x - EXCUSE.w / 2, y: cfg.y - lift, w: EXCUSE.w, h: cfg.h },
       vx: dir * EXCUSE.speed, vy: 0, warn: warn + i * LANE_LAG, life: EXCUSE.life,
       text, slashable: true, reflected: false,
     });
@@ -89,7 +98,7 @@ function spawnExcuses(f: Fight, warn: number): void {
 function spawnHand(f: Fight, warn: number): void {
   const dir = f.player.x < W / 2 ? -1 : 1;
   spawn(f, {
-    kind: "hand", rect: { x: dir < 0 ? W : -HAND.w, y: FLOOR - HAND.h, w: HAND.w, h: HAND.h },
+    kind: "hand", rect: { x: dir < 0 ? W : -HAND.w, y: groundOf(f) - HAND.h, w: HAND.w, h: HAND.h },
     vx: dir * HAND.speed, vy: 0, warn, life: HAND.life,
   });
 }
@@ -143,6 +152,7 @@ function pickAttack(f: Fight): Attack {
   const h = b.history;
   const banned = h.length >= 2 && h[h.length - 1] === h[h.length - 2] ? h[h.length - 1] : null;
   const options = pool.filter((a) => a !== banned);
+  if (groundOf(f) < FLOOR && banned !== "thumb" && rand(f) < 0.6) return "thumb";
   return options[Math.min(options.length - 1, Math.floor(rand(f) * options.length))];
 }
 

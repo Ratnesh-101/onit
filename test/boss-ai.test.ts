@@ -332,3 +332,17 @@ test("route answers with ok, quote, reason and offline for an empty answer", asy
   assert.equal(body.offline, true);
   assert.equal(typeof body.reason, "string");
 });
+
+test("a platform is not a safe spot: every aimed attack reaches a player standing on one", async () => {
+  const { createFight } = await import("../lib/boss/engine.ts");
+  const { startAttack } = await import("../lib/boss/ai.ts");
+  const { ARENA, P } = await import("../lib/boss/contract.ts");
+  for (const attack of ["thumb", "excuses", "deadline", "replyall"] as const) {
+    const f = createFight({ stats: { food: 1, strength: 1, focus: 1 }, weapon: "rare", lies: [], cracks: 0, chaiBonus: 0, seed: 3 });
+    const plat = ARENA.platforms[0];
+    f.player.x = plat.x + plat.w / 2; f.player.y = plat.y; f.player.grounded = true;
+    startAttack(f, attack);
+    const top = plat.y - P.h;
+    assert.ok(f.hazards.some((h) => h.rect.y < plat.y && h.rect.y + h.rect.h > top), attack);
+  }
+});
