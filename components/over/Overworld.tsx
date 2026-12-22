@@ -45,6 +45,7 @@ export type OverworldProps = {
   extraFollowers?: number;
   lieCount?: number;
   npcShout?: { npcId: NpcId; line: string } | null;
+  helpableNpcs?: readonly NpcId[];
 };
 
 const BG = "#0b0b10";
@@ -71,6 +72,7 @@ function drawFrame(
     extraFollowers = 0,
     lieCount = 0,
     npcShout = null,
+    helpableNpcs = [],
   } = props;
 
   ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -145,14 +147,17 @@ function drawFrame(
     }
   }
 
-  // NPC name labels within 2 tiles
+  // NPC name labels within 2 tiles, "..." bubble when they can help, and shouts at any distance
   for (const npc of map.npcs) {
+    const n = toScreen(npc.at.x * TILE_SIZE + TILE_SIZE / 2, npc.at.y * TILE_SIZE);
+    if (helpableNpcs.includes(npc.id)) {
+      drawSpeechLabel(ctx, n.x, n.y - 24, "...");
+    }
     if (isNearTile(mover.tile, npc.at, 2)) {
-      const n = toScreen(npc.at.x * TILE_SIZE + TILE_SIZE / 2, npc.at.y * TILE_SIZE);
       drawSpeechLabel(ctx, n.x, n.y - 12, NPC_NAMES[npc.id]);
-      if (npcShout && npcShout.npcId === npc.id) {
-        drawSpeechLabel(ctx, n.x, n.y - 32, npcShout.line);
-      }
+    }
+    if (npcShout && npcShout.npcId === npc.id) {
+      drawSpeechLabel(ctx, n.x, n.y - 38, npcShout.line);
     }
   }
 

@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { END_MINUTE, MINUTES_PER_SECOND, PEOPLE, PLACES, START_MINUTE, START_TRUST, makeScript, makeTasks } from "../lib/content.ts";
-import { answer, expire, newGame, reckon, score, tick } from "../lib/rules.ts";
+import { answer, applyNpcHelp, canNpcHelp, expire, newGame, reckon, score, tick } from "../lib/rules.ts";
 import type { Claim, ExcuseType, GameState, PersonId, ReplyResult, Task, Where } from "../lib/types.ts";
 
 const reply = (over: Partial<ReplyResult> = {}): ReplyResult => ({
@@ -36,7 +36,7 @@ function deepFreeze<T>(o: T): T {
 }
 
 test("world: constants, people, places, five tasks", () => {
-  assert.equal(seconds(END_MINUTE - START_MINUTE), 180);
+  assert.equal(seconds(END_MINUTE - START_MINUTE), 240);
   assert.deepEqual(Object.keys(PEOPLE), ["iyer", "kavya", "arjun"]);
   assert.equal(Object.keys(PLACES).length, 3);
   const s = newGame("normal", 1);
@@ -52,7 +52,7 @@ test("script: six texts, first at second 6, covers the optional task, two per pe
       const script = makeScript(seed, mode);
       const tasks = makeTasks(seed, mode);
       assert.equal(script.length, 6);
-      assert.equal(script[0].at, 564);
+      assert.equal(script[0].at, START_MINUTE + 6 * MINUTES_PER_SECOND);
       assert.equal(script[0].ask, "Started the report?");
       assert.equal(script[0].personId, tasks.find((t) => t.id === "report")!.owner);
       assert.ok(script.some((p) => tasks.find((t) => t.id === p.taskId)!.optional));
@@ -90,10 +90,12 @@ test("impossible to finish all 5 on time without negotiating, even with free wal
   }
 });
 
-test("clock: 4 game minutes per second, frozen while phone, leak or end", () => {
+test("clock: MINUTES_PER_SECOND scales day to 4 minutes and freezes while phone, leak or end", () => {
+  assert.equal(MINUTES_PER_SECOND, 3);
+  assert.equal((1260 - 540) / MINUTES_PER_SECOND, 240);
   const s = quiet(newGame("normal", 1));
   const after = tick(s, 2, idle);
-  assert.equal(after.minute, START_MINUTE + 8);
+  assert.equal(after.minute, START_MINUTE + 2 * MINUTES_PER_SECOND);
   assert.equal(after.realSeconds, 2);
   for (const frozen of [open(s, "report"), { ...s, leakPending: true }, { ...s, over: "won" as const }]) {
     assert.equal(tick(frozen, 5, idle), frozen);
@@ -102,7 +104,7 @@ test("clock: 4 game minutes per second, frozen while phone, leak or end", () => 
 
 test("a text opens at its minute and a long step does not skip it", () => {
   const s = tick(newGame("normal", 1), 60, idle);
-  assert.equal(s.minute, 564);
+  assert.equal(s.minute, START_MINUTE + 6 * MINUTES_PER_SECOND);
   assert.equal(s.realSeconds, 6);
   assert.equal(s.activeText?.ask, "Started the report?");
   assert.equal(s.nextText, 1);
@@ -111,24 +113,25 @@ test("a text opens at its minute and a long step does not skip it", () => {
 test("work: needs the right place and the key held, progress is kept", () => {
   let s = quiet(newGame("normal", 1));
   s = tick(s, 5, { place: "hostel", working: true });
-  assert.equal(task(s, "report").progress, 20);
+  assert.equal(task(s, "report").progress, 5 * MINUTES_PER_SECOND);
   s = tick(s, 5, { place: "hostel", working: false });
   s = tick(s, 5, { place: "outside", working: true });
-  assert.equal(task(s, "report").progress, 20);
+  assert.equal(task(s, "report").progress, 5 * MINUTES_PER_SECOND);
   s = tick(s, 5, { place: "hostel", working: true });
-  assert.equal(task(s, "report").progress, 40);
+  assert.equal(task(s, "report").progress, 10 * MINUTES_PER_SECOND);
 });
 
 test("work: one task at a time, earliest deadline first", () => {
   let s = quiet(newGame("normal", 1));
   s = tick(s, 5, { place: "cafe", working: true });
-  assert.equal(task(s, "poster").progress, 20);
+  assert.equal(task(s, "poster").progress, 5 * MINUTES_PER_SECOND);
   assert.equal(task(s, "deck").progress, 0);
-  s = tick(s, 11.25, { place: "cafe", working: true });
+  const remain = (task(s, "poster").workMinutes - task(s, "poster").progress) / MINUTES_PER_SECOND;
+  s = tick(s, remain, { place: "cafe", working: true });
   assert.equal(task(s, "poster").status, "done");
   assert.equal(task(s, "deck").progress, 0);
   s = tick(s, 5, { place: "cafe", working: true });
-  assert.equal(task(s, "deck").progress, 20);
+  assert.equal(task(s, "deck").progress, 5 * MINUTES_PER_SECOND);
 });
 
 test("deadline: mandatory miss costs 35 once and stays missed", () => {
@@ -144,7 +147,7 @@ test("deadline: mandatory miss costs 35 once and stays missed", () => {
 
 test("deadline: finishing exactly on time counts, optional miss is free", () => {
   let s = quiet(newGame("normal", 1));
-  s = { ...s, minute: 730 };
+  s = { ...s, minute: 795 - task(s, "poster").workMinutes, tasks: s.tasks.map((t) => (t.id === "report" ? { ...t, status: "done" } : t)) };
   s = tick(s, 100, { place: "cafe", working: true });
   assert.equal(task(s, "poster").status, "done");
   assert.equal(s.minute, 795);
@@ -512,7 +515,7 @@ test("double excuse: earlier separately false still BUSTED, later BUSTED", () =>
 test("tick taskId directs work to that open task at this place", () => {
   const s = quiet(newGame("normal", 1));
   const after = tick(s, 5, { place: "classroom", working: true, taskId: "lab" });
-  assert.equal(task(after, "lab").progress, 20);
+  assert.equal(task(after, "lab").progress, 5 * MINUTES_PER_SECOND);
   assert.equal(task(after, "playlist").progress, 0);
 });
 
@@ -533,7 +536,7 @@ test("tick deferTexts: first text opens immediately, later texts become 8s banne
   // Clock keeps running while banner is showing; after 4s, bannerLeft is 4.
   const minBefore = s.minute;
   s = tick(s, 4, { place: "outside", working: false, deferTexts: true });
-  assert.equal(s.minute, minBefore + 16);
+  assert.equal(s.minute, minBefore + 4 * MINUTES_PER_SECOND);
   assert.equal(s.banner?.id, "text-2");
   assert.equal(s.bannerLeft, 4);
   assert.equal(s.activeText, null);
@@ -543,4 +546,59 @@ test("tick deferTexts: first text opens immediately, later texts become 8s banne
   assert.equal(s.banner, null);
   assert.equal(s.bannerLeft, 0);
   assert.equal(s.activeText?.id, "text-2");
+});
+
+test("npc help: applies once per NPC, caps at 90%, never finished, chotu 1.5x, restart resets", () => {
+  let s = quiet(newGame("normal", 1));
+  assert.equal(canNpcHelp(s, "rohan"), true);
+  assert.equal(canNpcHelp(s, "meera"), true);
+  assert.equal(canNpcHelp(s, "chotu"), true);
+
+  // Rohan +20% on hostel task (report)
+  s = applyNpcHelp(s, "rohan");
+  assert.equal(task(s, "report").progress, 0.2 * task(s, "report").workMinutes);
+  assert.equal(canNpcHelp(s, "rohan"), false);
+  // Applying again is a no-op
+  assert.equal(applyNpcHelp(s, "rohan"), s);
+
+  // Never past 90% and never finishes a task
+  const at85: GameState = {
+    ...quiet(newGame("normal", 1)),
+    tasks: newGame("normal", 1).tasks.map((t) => (t.id === "report" ? { ...t, progress: 0.85 * t.workMinutes } : t)),
+  };
+  const capped = applyNpcHelp(at85, "rohan");
+  assert.equal(task(capped, "report").progress, 0.9 * task(capped, "report").workMinutes);
+  assert.equal(task(capped, "report").status, "open");
+
+  const at95: GameState = {
+    ...quiet(newGame("normal", 1)),
+    tasks: newGame("normal", 1).tasks.map((t) => (t.id === "report" ? { ...t, progress: 0.95 * t.workMinutes } : t)),
+  };
+  assert.equal(canNpcHelp(at95, "rohan"), false);
+  assert.equal(applyNpcHelp(at95, "rohan"), at95);
+
+  // Meera +20% on classroom task (earliest open = playlist)
+  s = applyNpcHelp(s, "meera");
+  assert.equal(task(s, "playlist").progress, 0.2 * task(s, "playlist").workMinutes);
+  assert.equal(canNpcHelp(s, "meera"), false);
+
+  // Chotu 1.5x on next task worked, clears when switching or finishing
+  s = tick(s, 0.1, { place: "cafe", working: false, taskId: "help:chotu" });
+  assert.equal(s.chaiBoost, true);
+  assert.equal(canNpcHelp(s, "chotu"), false);
+  const beforeWork = task(s, "poster").progress;
+  s = tick(s, 2, { place: "cafe", working: true });
+  assert.equal(task(s, "poster").progress, beforeWork + 2 * MINUTES_PER_SECOND * 1.5);
+  assert.equal(s.chaiTaskId, "poster");
+  // Switching to hostel clears chaiBoost
+  s = tick(s, 1, { place: "hostel", working: true });
+  assert.equal(s.chaiBoost, false);
+  assert.equal(s.chaiTaskId, null);
+
+  // Restart resets all help
+  const fresh = newGame("normal", 1);
+  assert.equal(canNpcHelp(fresh, "rohan"), true);
+  assert.equal(canNpcHelp(fresh, "meera"), true);
+  assert.equal(canNpcHelp(fresh, "chotu"), true);
+  assert.equal(fresh.chaiBoost, false);
 });

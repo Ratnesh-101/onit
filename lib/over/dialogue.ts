@@ -1,6 +1,7 @@
 import type { NpcId } from "./types.ts";
 import type { GameState, PersonId, PlaceId, Where } from "../types.ts";
 import { PEOPLE } from "../content.ts";
+import { canNpcHelp } from "../rules.ts";
 import { workedAt, type Log } from "./log.ts";
 import { NPCS } from "./npc.ts";
 
@@ -71,51 +72,46 @@ export function greet(npc: NpcId): string {
   return say(npc, `Arre, beta! Come, sit. Chai is fresh.`);
 }
 
+const HELP_LINE: Record<NpcId, string> = {
+  rohan: "I fixed your formatting. You're welcome.",
+  meera: "Take my notes. Don't tell anyone.",
+  chotu: "Chai. Now go.",
+};
+
 export function whatsGoingOn(npc: NpcId, state: GameState): string {
   const angry = angriestName(state);
   const due = nextDeadlineText(state);
   const lies = state.lies.length;
   const lieWord = lies === 1 ? `lie` : `lies`;
   const parts: string[] = [];
-  if (npc === "rohan") {
-    parts.push(`Bro, ${angry} is angry with you.`);
-    if (due === null) {
-      parts.push(`You have no open tasks, relax.`);
+
+  if (lies > 0) {
+    const duePart = due === null ? "" : ` (${due})`;
+    if (npc === "rohan") {
+      parts.push(`Bro, ${angry} is angry${duePart} and you have ${lies} ${lieWord} out.`);
+    } else if (npc === "meera") {
+      parts.push(`${angry} is upset${duePart}, and you have ${lies} ${lieWord}.`);
     } else {
-      parts.push(`Next thing is due at ${due}, so move.`);
+      parts.push(`Arre, ${angry} is angry${duePart} and ${lies} ${lieWord} out, beta.`);
     }
-    if (lies === 0) {
-      parts.push(`You are keeping it honest so far, good stuff.`);
-    } else {
-      parts.push(`You are at ${lies} ${lieWord} already.`);
-      parts.push(`Not cool, man.`);
-    }
+  } else if (npc === "rohan") {
+    parts.push(due === null ? `Bro, ${angry} is chill. No open tasks.` : `Bro, ${angry} is waiting. Next task is due at ${due}.`);
   } else if (npc === "meera") {
-    parts.push(`You should know that ${angry} is very angry.`);
-    if (due === null) {
-      parts.push(`You have no open tasks right now.`);
-    } else {
-      parts.push(`The next deadline is at ${due}.`);
-    }
-    if (lies === 0) {
-      parts.push(`You have been completely honest so far. Keep it up.`);
-    } else {
-      parts.push(`Also, you have told ${lies} ${lieWord}.`);
-      parts.push(`Please be careful.`);
-    }
+    parts.push(due === null ? `${angry} has no open tasks.` : `${angry} is watching. Next deadline is at ${due}.`);
   } else {
-    parts.push(`Arre, ${angry} is angry with you, beta.`);
-    if (due === null) {
-      parts.push(`There are no open tasks today.`);
-    } else {
-      parts.push(`Next work is due at ${due}.`);
-    }
-    if (lies === 0) {
-      parts.push(`No tall tales today, beta. Good job.`);
-    } else {
-      parts.push(`And ${lies} ${lieWord}, hmm? Careful now.`);
-    }
+    parts.push(due === null ? `Arre, ${angry} is fine, beta. No open tasks.` : `Arre, ${angry} is waiting, beta. Next due at ${due}.`);
   }
+
+  if (canNpcHelp(state, npc)) {
+    parts.push(HELP_LINE[npc]);
+  } else if (npc === "rohan") {
+    parts.push(`Keep moving, bro.`);
+  } else if (npc === "meera") {
+    parts.push(`Stay focused.`);
+  } else {
+    parts.push(`Keep going, beta.`);
+  }
+
   return parts.join(" ");
 }
 

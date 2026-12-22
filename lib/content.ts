@@ -2,7 +2,7 @@ import type { Mode, PersonId, PlaceId, Task, TextPrompt } from "./types.ts";
 
 export const START_MINUTE = 540; // 09:00
 export const END_MINUTE = 1260; // 21:00
-export const MINUTES_PER_SECOND = 4;
+export const MINUTES_PER_SECOND = 3;
 export const START_TRUST = 60;
 
 export const PEOPLE: Record<PersonId, { name: string; style: string; color: string }> = {
@@ -43,11 +43,11 @@ function shuffle<T>(list: T[], rand: () => number): T[] {
 // the lab record in the same room, so it eats the lab's time unless it is declined.
 // `jitter` is the largest number of 15 minute steps Daily mode may add to a deadline.
 const TASKS: (Omit<Task, "progress" | "status"> & { jitter: number })[] = [
-  { id: "report", title: "Project report", owner: "iyer", place: "hostel", deadline: 720, workMinutes: 185, optional: false, jitter: 0 },
-  { id: "poster", title: "Fest poster", owner: "kavya", place: "cafe", deadline: 795, workMinutes: 65, optional: false, jitter: 0 },
-  { id: "playlist", title: "Party playlist", owner: "kavya", place: "classroom", deadline: 930, workMinutes: 90, optional: true, jitter: 1 },
-  { id: "lab", title: "Lab record", owner: "iyer", place: "classroom", deadline: 1035, workMinutes: 140, optional: false, jitter: 1 },
-  { id: "deck", title: "Pitch deck", owner: "arjun", place: "cafe", deadline: 1230, workMinutes: 190, optional: false, jitter: 1 },
+  { id: "report", title: "Project report", owner: "iyer", place: "hostel", deadline: 720, workMinutes: 150, optional: false, jitter: 0 },
+  { id: "poster", title: "Fest poster", owner: "kavya", place: "cafe", deadline: 795, workMinutes: 120, optional: false, jitter: 0 },
+  { id: "playlist", title: "Party playlist", owner: "kavya", place: "classroom", deadline: 930, workMinutes: 15, optional: true, jitter: 1 },
+  { id: "lab", title: "Lab record", owner: "iyer", place: "classroom", deadline: 1035, workMinutes: 20, optional: false, jitter: 1 },
+  { id: "deck", title: "Pitch deck", owner: "arjun", place: "cafe", deadline: 1230, workMinutes: 20, optional: false, jitter: 1 },
 ];
 
 export function makeTasks(seed: number, mode: Mode): Task[] {
@@ -149,7 +149,7 @@ const DONE_ASKS: Record<string, string> = {
 
 export const doneAsk = (taskId: string): string => DONE_ASKS[taskId] ?? "Good. Send it across when you can.";
 
-const SLOTS = [564, 650, 750, 890, 970, 1095];
+const SLOTS = [START_MINUTE + 6 * MINUTES_PER_SECOND, 650, 750, 890, 970, 1095];
 
 export function makeScript(seed: number, mode: Mode): TextPrompt[] {
   // A different stream from makeTasks so the two do not move together.

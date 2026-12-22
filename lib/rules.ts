@@ -1,7 +1,7 @@
 import { END_MINUTE, MINUTES_PER_SECOND, PEOPLE, PLACES, START_MINUTE, START_TRUST, doneAsk, makeScript, makeTasks } from "./content.ts";
 import { formatTime, pct } from "./progress.ts";
 import type {
-  Claim, ClaimSnapshot, ExcuseType, GameState, Lie, Mode, PersonId, Receipt, ReplyResult, Task, TaskId, TextPrompt, Verdict, Where,
+  Claim, ClaimSnapshot, ExcuseType, GameState, Lie, Mode, NpcId, PersonId, PlaceId, Receipt, ReplyResult, Task, TaskId, TextPrompt, Verdict, Where,
 } from "./types.ts";
 
 const EPS = 1e-6;
@@ -31,6 +31,43 @@ export function newGame(mode: Mode, seed: number): GameState {
     leakPending: false,
     receipts: [],
     over: null,
+    npcHelped: [],
+    chaiBoost: false,
+    chaiTaskId: null,
+  };
+}
+
+const NPC_HELP_PLACE: Record<"rohan" | "meera", PlaceId> = {
+  rohan: "hostel",
+  meera: "classroom",
+};
+
+function helpTarget(s: GameState, place: PlaceId): Task | undefined {
+  return s.tasks
+    .filter((t) => t.status === "open" && t.place === place && t.progress < 0.9 * t.workMinutes - EPS)
+    .sort((a, b) => a.deadline - b.deadline)[0];
+}
+
+export function canNpcHelp(s: GameState, npcId: NpcId): boolean {
+  if (s.over || s.npcHelped?.includes(npcId)) return false;
+  if (npcId === "chotu") return s.tasks.some((t) => t.status === "open");
+  return helpTarget(s, NPC_HELP_PLACE[npcId]) !== undefined;
+}
+
+export function applyNpcHelp(s: GameState, npcId: NpcId): GameState {
+  if (!canNpcHelp(s, npcId)) return s;
+  const npcHelped: NpcId[] = [...(s.npcHelped ?? []), npcId];
+  if (npcId === "chotu") {
+    return { ...s, npcHelped, chaiBoost: true, chaiTaskId: null };
+  }
+  const target = helpTarget(s, NPC_HELP_PLACE[npcId]);
+  if (!target) return s;
+  const cap = clean(0.9 * target.workMinutes);
+  const nextProgress = clean(Math.min(target.progress + 0.2 * target.workMinutes, cap));
+  return {
+    ...s,
+    npcHelped,
+    tasks: s.tasks.map((t) => (t.id === target.id ? { ...t, progress: nextProgress } : t)),
   };
 }
 
@@ -44,15 +81,43 @@ const anyZero = (trust: Record<PersonId, number>) => Object.values(trust).some((
 const due = (t: Task) => Math.min(t.deadline, END_MINUTE);
 
 // Spends `minutes` of work on the open tasks here, earliest deadline first (or only `taskId` if given).
-function work(tasks: Task[], place: Where, minutes: number, taskId?: TaskId | null): Task[] {
+function work(
+  tasks: Task[],
+  place: Where,
+  minutes: number,
+  taskId?: TaskId | null,
+  chaiBoost = false,
+  chaiTaskId: TaskId | null = null,
+): { tasks: Task[]; chaiBoost: boolean; chaiTaskId: TaskId | null } {
   const out = [...tasks];
   const here = out
     .map((t, i) => ({ t, i }))
     .filter(({ t }) => t.status === "open" && t.place === place && (taskId == null || t.id === taskId))
     .sort((a, b) => a.t.deadline - b.t.deadline);
   let left = minutes;
+  let boost = chaiBoost;
+  let boostTask = chaiTaskId;
   for (const { t, i } of here) {
     if (left <= EPS) break;
+    if (boost) {
+      boostTask = boostTask ?? t.id;
+      if (boostTask === t.id) {
+        const used = Math.min(left * 1.5, t.workMinutes - t.progress);
+        const progress = clean(t.progress + used);
+        const done = progress >= t.workMinutes - EPS;
+        out[i] = done
+          ? { ...t, progress: t.workMinutes, status: "done" }
+          : { ...t, progress };
+        left -= used / 1.5;
+        if (done) {
+          boost = false;
+          boostTask = null;
+        }
+        continue;
+      }
+      boost = false;
+      boostTask = null;
+    }
     const used = Math.min(left, t.workMinutes - t.progress);
     const progress = clean(t.progress + used);
     out[i] = progress >= t.workMinutes - EPS
@@ -60,7 +125,7 @@ function work(tasks: Task[], place: Where, minutes: number, taskId?: TaskId | nu
       : { ...t, progress };
     left -= used;
   }
-  return out;
+  return { tasks: out, chaiBoost: boost, chaiTaskId: boostTask };
 }
 
 function openPrompt(prompt: TextPrompt, tasks: Task[]): TextPrompt {
@@ -77,41 +142,61 @@ export function tick(
 ): GameState {
   if (s.activeText || s.leakPending || s.over || !(dt > 0)) return s;
 
+  let cur = s;
+  if (!input.working && input.taskId?.startsWith("help:")) {
+    const npcId = input.taskId.slice(5) as NpcId;
+    if (npcId === "rohan" || npcId === "meera" || npcId === "chotu") {
+      cur = applyNpcHelp(cur, npcId);
+    }
+  }
+
   // A long step stops at the next event so that nothing is skipped over.
   const stops = [END_MINUTE];
-  if (s.nextText < s.script.length) stops.push(s.script[s.nextText].at);
-  if (s.banner && (s.bannerLeft ?? 0) > EPS) stops.push(s.minute + s.bannerLeft! * MINUTES_PER_SECOND);
-  for (const at of FIXED_LEAKS) if (!s.leaksDone.includes(at)) stops.push(at);
-  for (const t of s.tasks) if (t.status === "open") stops.push(due(t));
-  if (s.firstLieAtSeconds !== null && !s.leaksDone.includes(0)) {
-    stops.push(s.minute + (s.firstLieAtSeconds + FIRST_LEAK_SECONDS - s.realSeconds) * MINUTES_PER_SECOND);
+  if (cur.nextText < cur.script.length) stops.push(cur.script[cur.nextText].at);
+  if (cur.banner && (cur.bannerLeft ?? 0) > EPS) stops.push(cur.minute + cur.bannerLeft! * MINUTES_PER_SECOND);
+  for (const at of FIXED_LEAKS) if (!cur.leaksDone.includes(at)) stops.push(at);
+  for (const t of cur.tasks) if (t.status === "open") stops.push(due(t));
+  if (cur.firstLieAtSeconds !== null && !cur.leaksDone.includes(0)) {
+    stops.push(cur.minute + (cur.firstLieAtSeconds + FIRST_LEAK_SECONDS - cur.realSeconds) * MINUTES_PER_SECOND);
   }
-  const ahead = stops.map((at) => at - s.minute).filter((d) => d > EPS);
+  const ahead = stops.map((at) => at - cur.minute).filter((d) => d > EPS);
   const step = Math.min(dt * MINUTES_PER_SECOND, ...ahead);
 
-  let minute = clean(s.minute + step);
+  let minute = clean(cur.minute + step);
   if (Math.abs(minute - Math.round(minute)) < EPS) minute = Math.round(minute);
   const realDt = step / MINUTES_PER_SECOND;
-  const realSeconds = clean(s.realSeconds + realDt);
+  const realSeconds = clean(cur.realSeconds + realDt);
 
-  let tasks = input.working ? work(s.tasks, input.place, step, input.taskId) : s.tasks;
-  let trust = s.trust;
+  const worked = input.working
+    ? work(cur.tasks, input.place, step, input.taskId, cur.chaiBoost ?? false, cur.chaiTaskId ?? null)
+    : { tasks: cur.tasks, chaiBoost: cur.chaiBoost ?? false, chaiTaskId: cur.chaiTaskId ?? null };
+  let tasks = worked.tasks;
+  let trust = cur.trust;
   tasks = tasks.map((t): Task => {
     if (t.status !== "open" || minute < due(t) - EPS) return t;
     if (!t.optional) trust = addTrust(trust, t.owner, -35);
     return { ...t, status: "missed" };
   });
 
-  const next: GameState = { ...s, minute, realSeconds, place: input.place, tasks, trust };
+  const next: GameState = {
+    ...cur,
+    minute,
+    realSeconds,
+    place: input.place,
+    tasks,
+    trust,
+    chaiBoost: worked.chaiBoost,
+    chaiTaskId: worked.chaiTaskId,
+  };
   if (anyZero(trust)) return { ...next, over: "lost" };
 
-  const unpunished = s.lies.some((l) => !l.punished);
+  const unpunished = cur.lies.some((l) => !l.punished);
   const fired: number[] = [];
-  if (s.firstLieAtSeconds !== null && !s.leaksDone.includes(0)
-    && realSeconds >= s.firstLieAtSeconds + FIRST_LEAK_SECONDS - EPS) fired.push(0);
-  for (const at of FIXED_LEAKS) if (!s.leaksDone.includes(at) && minute >= at - EPS) fired.push(at);
+  if (cur.firstLieAtSeconds !== null && !cur.leaksDone.includes(0)
+    && realSeconds >= cur.firstLieAtSeconds + FIRST_LEAK_SECONDS - EPS) fired.push(0);
+  for (const at of FIXED_LEAKS) if (!cur.leaksDone.includes(at) && minute >= at - EPS) fired.push(at);
   if (fired.length) {
-    next.leaksDone = [...s.leaksDone, ...fired];
+    next.leaksDone = [...cur.leaksDone, ...fired];
     next.leakPending = unpunished;
   }
 
@@ -120,10 +205,10 @@ export function tick(
     return unpunished ? { ...next, leakPending: true } : { ...next, over: "won" };
   }
 
-  if (s.banner) {
-    const bannerLeft = Math.max(0, clean((s.bannerLeft ?? 0) - realDt));
+  if (cur.banner) {
+    const bannerLeft = Math.max(0, clean((cur.bannerLeft ?? 0) - realDt));
     if (bannerLeft <= EPS && !next.leakPending && !next.over && !next.activeText) {
-      next.activeText = openPrompt(s.banner, tasks);
+      next.activeText = openPrompt(cur.banner, tasks);
       next.followupUsed = false;
       next.banner = null;
       next.bannerLeft = 0;
@@ -132,16 +217,16 @@ export function tick(
     }
   }
 
-  if (!next.leakPending && !next.activeText && s.nextText < s.script.length && minute >= s.script[s.nextText].at - EPS) {
-    const prompt = s.script[s.nextText];
-    if (input.deferTexts && s.nextText > 0) {
+  if (!next.leakPending && !next.activeText && cur.nextText < cur.script.length && minute >= cur.script[cur.nextText].at - EPS) {
+    const prompt = cur.script[cur.nextText];
+    if (input.deferTexts && cur.nextText > 0) {
       next.banner = prompt;
       next.bannerLeft = 8;
     } else {
       next.activeText = openPrompt(prompt, tasks);
       next.followupUsed = false;
     }
-    next.nextText = s.nextText + 1;
+    next.nextText = cur.nextText + 1;
   }
   return next;
 }

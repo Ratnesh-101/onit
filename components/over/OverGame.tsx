@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { canNpcHelp } from "../../lib/rules.ts";
 import { PEOPLE } from "../../lib/content.ts";
 import { greet, whatsGoingOn } from "../../lib/over/dialogue.ts";
 import { appendLog, createLog } from "../../lib/over/log.ts";
@@ -78,6 +79,8 @@ export default function OverGame({ game, paused, onFrame, runId }: Props) {
   const heldRef = useRef<Dir[]>([]);
   const spaceRef = useRef(false);
   const ePressedRef = useRef(false);
+  const pendingHelpRef = useRef<NpcId | null>(null);
+  const rohanTipShownRef = useRef(false);
   const logRef = useRef<Log>(createLog());
   const prevPlaceRef = useRef<Where>("hostel");
   const prevWorkRef = useRef<{ place: Where; taskId: string | null }>({ place: "hostel", taskId: null });
@@ -85,9 +88,13 @@ export default function OverGame({ game, paused, onFrame, runId }: Props) {
   const chooseWhatsGoingOn = useCallback(() => {
     setDialogue((prev) => {
       if (!prev || prev.askedInfo) return prev;
+      const curGame = latestRef.current.game;
+      if (canNpcHelp(curGame, prev.npcId)) {
+        pendingHelpRef.current = prev.npcId;
+      }
       return {
         ...prev,
-        line: whatsGoingOn(prev.npcId, latestRef.current.game),
+        line: whatsGoingOn(prev.npcId, curGame),
         askedInfo: true,
         selected: 1,
       };
@@ -109,6 +116,8 @@ export default function OverGame({ game, paused, onFrame, runId }: Props) {
     heldRef.current = [];
     spaceRef.current = false;
     ePressedRef.current = false;
+    pendingHelpRef.current = null;
+    rohanTipShownRef.current = false;
     logRef.current = createLog();
     prevPlaceRef.current = "hostel";
     prevWorkRef.current = { place: "hostel", taskId: null };
@@ -212,6 +221,11 @@ export default function OverGame({ game, paused, onFrame, runId }: Props) {
 
       const { game: g, paused: p, onFrame: cb, dialogue: dlg } = latestRef.current;
 
+      if (!p && !dlg && !rohanTipShownRef.current) {
+        rohanTipShownRef.current = true;
+        setNpcShout({ npcId: "rohan", line: "talk to people, bro. they help.", untilMs: now + 4500 });
+      }
+
       let ePressed = ePressedRef.current;
       ePressedRef.current = false;
 
@@ -281,7 +295,13 @@ export default function OverGame({ game, paused, onFrame, runId }: Props) {
       }
       prevWorkRef.current = { place: res.place, taskId: curTaskId };
 
-      cb(res.dt, res.place, res.working, res.taskId);
+      let frameTaskId = res.taskId;
+      if (!frozen && res.dt > 0 && !res.working && pendingHelpRef.current !== null) {
+        frameTaskId = `help:${pendingHelpRef.current}`;
+        pendingHelpRef.current = null;
+      }
+
+      cb(res.dt, res.place, res.working, frameTaskId);
       raf = window.requestAnimationFrame(step);
     };
 
@@ -294,6 +314,8 @@ export default function OverGame({ game, paused, onFrame, runId }: Props) {
     game.lies,
     game.receipts,
   );
+
+  const helpableNpcs = (["rohan", "meera", "chotu"] as const).filter((id) => canNpcHelp(game, id));
 
   return (
     <div className={styles.wrap} data-testid="over" data-map={session.mover.map} data-x={session.mover.tile.x} data-y={session.mover.tile.y} data-facing={session.mover.facing} data-work={session.work ?? ""} data-step={session.mover.stepping ? 1 : 0}>
@@ -309,6 +331,7 @@ export default function OverGame({ game, paused, onFrame, runId }: Props) {
         extraFollowers={extraFollowers}
         lieCount={game.lies.length}
         npcShout={npcShout ? { npcId: npcShout.npcId, line: npcShout.line } : null}
+        helpableNpcs={helpableNpcs}
       />
 
       {game.banner && (

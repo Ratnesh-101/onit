@@ -3,6 +3,7 @@
 // no constructor parameter properties) so `node --test` can run the files directly.
 
 export type PersonId = "iyer" | "kavya" | "arjun";
+export type NpcId = "rohan" | "meera" | "chotu";
 export type PlaceId = "classroom" | "hostel" | "cafe";
 export type Where = PlaceId | "outside";
 export type TaskId = string;
@@ -113,6 +114,9 @@ export type GameState = {
   leakPending: boolean; // UI must run the leak now (world frozen)
   receipts: Receipt[];
   over: null | "won" | "lost";
+  npcHelped?: NpcId[];
+  chaiBoost?: boolean;
+  chaiTaskId?: TaskId | null;
 };
 
 // lib/rules.ts exports (pure functions, no I/O, never mutate the input):

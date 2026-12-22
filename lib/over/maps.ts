@@ -106,12 +106,12 @@ export const MAPS: Record<MapId, TileMap> = {
     h: 8,
     // Counter along the top wall, plants (1,3) and (8,3).
     // Exit mat (4,6); poster easel (2,4) 3 steps, deck table (7,4) 4 steps.
-    // Chotu (4,2) behind the counter with open neighbours (3,2)/(5,2)/(4,3).
+    // Chotu (4,3) in front of the counter, within 3 tiles of poster and door.
     solid: toSolid(10, 8, [
       "##########",
       "##########",
       "#...#....#",
-      "##......##",
+      "##..#...##",
       "#.#....#.#",
       "#........#",
       "#........#",
@@ -124,7 +124,7 @@ export const MAPS: Record<MapId, TileMap> = {
       { taskId: "poster", at: tile(2, 4), label: "Fest Poster" },
       { taskId: "deck", at: tile(7, 4), label: "Pitch Deck" },
     ],
-    npcs: [{ id: "chotu", at: tile(4, 2), facing: "down" }],
+    npcs: [{ id: "chotu", at: tile(4, 3), facing: "down" }],
   },
 };
 

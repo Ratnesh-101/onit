@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { answer, expire, newGame, reckon, tick } from "../lib/rules.ts";
+import { answer, applyNpcHelp, canNpcHelp, expire, newGame, reckon, tick } from "../lib/rules.ts";
 import type { GameState, Mode, ReplyResult, Task, Where } from "../lib/types.ts";
 
 const DT = 0.25;
@@ -97,4 +97,69 @@ test("nolies: the lying bot is out at its first reply, the careful bot wins", ()
   assert.equal(s.over, "lost");
   assert.equal(s.receipts.length, 1);
   assert.equal(play("nolies", 1, careful).over, "won");
+});
+
+function playWithTalk(talkToAll: boolean): { state: GameState; sparePct: number } {
+  let s = newGame("normal", 1);
+  let here: Where = "outside";
+  let walking = 0;
+  let target: Where = "outside";
+  let focus: Task | undefined;
+  let spareMinutes = 0;
+  const talked = new Set<string>();
+
+  for (let i = 0; !s.over; i++) {
+    assert.ok(i < 100000, "run never ended");
+    if (s.leakPending) { s = reckon(s).state; continue; }
+    if (s.activeText) {
+      const id = s.activeText.taskId;
+      const tag = id === "playlist" ? "decline" : id === "report" || id === "poster" ? "honest" : "vague";
+      s = answer(s, "straight answer", reply(tag));
+      continue;
+    }
+    if (talkToAll) {
+      if (here === "hostel" && !talked.has("rohan") && canNpcHelp(s, "rohan")) {
+        talked.add("rohan");
+        s = applyNpcHelp(s, "rohan");
+      } else if (here === "classroom" && !talked.has("meera") && canNpcHelp(s, "meera")) {
+        talked.add("meera");
+        s = applyNpcHelp(s, "meera");
+      } else if (here === "cafe" && !talked.has("chotu") && canNpcHelp(s, "chotu")) {
+        talked.add("chotu");
+        s = applyNpcHelp(s, "chotu");
+      }
+    }
+    if (!s.tasks.some((t) => t.id === focus?.id && t.status === "open")) {
+      focus = s.tasks
+        .filter((t) => t.status === "open" && !t.optional)
+        .sort((x, y) => x.deadline - y.deadline)[0];
+    }
+    if (focus && focus.place !== target) {
+      target = focus.place;
+      walking = WALK_SECONDS;
+      here = "outside";
+    }
+    const working = walking <= 0 && here !== "outside" && focus !== undefined;
+    if (!focus && walking <= 0) {
+      spareMinutes += DT * 3;
+    }
+    s = tick(s, DT, { place: here, working });
+    if (walking > 0) {
+      walking -= DT;
+      if (walking <= 0) here = target;
+    }
+  }
+  return { state: s, sparePct: (spareMinutes / (1260 - 540)) * 100 };
+}
+
+test("bots: honest + decline + talks to all 3 wins with spare time, honest never talks wins", () => {
+  const talkRun = playWithTalk(true);
+  assert.equal(talkRun.state.over, "won");
+  assert.ok(talkRun.state.tasks.filter((t) => !t.optional).every((t) => t.status === "done"));
+  assert.ok(talkRun.sparePct >= 10, `expected >=10% spare, got ${talkRun.sparePct.toFixed(1)}%`);
+
+  const quietRun = playWithTalk(false);
+  assert.equal(quietRun.state.over, "won");
+  assert.ok(quietRun.state.tasks.filter((t) => !t.optional).every((t) => t.status === "done"));
+  assert.ok(talkRun.sparePct > quietRun.sparePct, "talking should leave more spare time");
 });

@@ -222,5 +222,8 @@ test("stations match makeTasks(1, 'normal') and NPCs are placed correctly", () =
   for (const [id, npcId] of expectedNpcs) {
     const npc = MAPS[id].npcs.find((n) => n.id === npcId);
     assert.ok(npc, `${npcId} should be in ${id}`);
+    const targets = [...MAPS[id].stations.map((s) => s.at), ...MAPS[id].doors.map((d) => d.at)];
+    const minDist = Math.min(...targets.map((t) => Math.abs(t.x - npc!.at.x) + Math.abs(t.y - npc!.at.y)));
+    assert.ok(minDist <= 3, `${npcId} in ${id} should be within 3 tiles of a station or door, got ${minDist}`);
   }
 });

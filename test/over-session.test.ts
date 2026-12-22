@@ -168,3 +168,18 @@ test("space gives 3x speed while working and drops to 1x on text, leak, banner, 
   assert.equal(res.session.fast, false);
   assert.equal(res.dt, 0.1);
 });
+
+test("clock freezes during NPC dialogue (frozen) and room fades", () => {
+  const s = createSession(MAPS, START);
+  const g = newGame("normal", 1);
+
+  // NPC dialogue freezes frame dt to 0
+  const dlgRes = frame(s, MAPS, g, 100, { held: [], ePressed: false, space: false, frozen: true });
+  assert.equal(dlgRes.dt, 0);
+
+  // Room fade freezes frame dt to 0
+  const fading = { ...s, fade: 250 };
+  const fadeRes = frame(fading, MAPS, g, 100, idle());
+  assert.equal(fadeRes.dt, 0);
+  assert.equal(fadeRes.session.fade, 150);
+});

@@ -176,4 +176,11 @@ test("dialogue: whatsGoingOn built only from live GameState", () => {
   assert.ok(aloud.includes("It says 'I'm in class'."), aloud);
   assert.ok(aloud.includes("cafe"), aloud);
   checkStyle(aloud);
+
+  // Help lines and lie-before-help ordering
+  assert.ok(whatsGoingOn("rohan", stateA).endsWith("I fixed your formatting. You're welcome."));
+  assert.ok(whatsGoingOn("meera", stateA).endsWith("Take my notes. Don't tell anyone."));
+  assert.ok(whatsGoingOn("chotu", stateA).endsWith("Chai. Now go."));
+  const withLieAndOpenTask = whatsGoingOn("rohan", { ...stateA, lies: stateB.lies });
+  assert.ok(withLieAndOpenTask.indexOf("1 lie") < withLieAndOpenTask.indexOf("I fixed your formatting."));
 });
