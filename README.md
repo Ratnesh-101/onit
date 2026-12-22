@@ -17,14 +17,18 @@ Status: the day, the typed replies, the leak, the receipts, and the Yes-Man boss
 **23 December 2026**
 
 - **Submitted build:** git tag `larpathon-submission` (22 December 2026).
-- **R1 changes (on branch `r1-solid`, not yet live):**
+- **R1 changes (live since 23 December 2026):**
   - Staged boss art loading with a 12-second hold cap, plain fallback boss when sprites are not ready, and pausing art downloads during tour reply calls.
   - Structured AI call logging and automatic fallback to the next provider when a model returns an unreadable answer.
   - `Space` and `Enter` confirm on every screen (`E` kept as a hidden alias), with press guards so one press triggers one action.
   - Tour autopilot button moved to stay clear of HUD and receipts (bottom-left on large screens, top-right on narrow screens, top-centre on short landscape screens).
   - If boss art fails or is slow, the fight draws a plain room, the player and the hazards, and keeps retrying the art. A bad frame no longer freezes the fight.
   - Fewer false offline replies: meeting and group-chat lines try the next provider, a hung provider is moved to the back, and long meetings are no longer rejected.
-  - Weak builds: every hit does at least 1.8 damage (switch: `FLAGS.fairWeakBuild`).
+  - Honesty pays: an honest reply costs 4 trust (first two times, then 6), finishing that task later gives 10, and the result of each reply shows on screen.
+  - Gibberish is "unclear": one retry, then it is treated as ignoring (day) or an example lie is shown (story).
+  - Shorter boss fight: 120 health plus 12 per lie, higher base damage, 0.5 s between slashes, and after a death you restart at the last truth break you passed.
+  - Phone: a "turn your phone sideways" prompt (the fight waits), larger touch buttons and text in landscape.
+  - Restarting a running day needs R twice. Typing on the story's question screen goes into the text box.
 
 ## 90-second story
 
@@ -103,7 +107,7 @@ Score is tasks done plus trust left, minus 15 for each lie, never below 0. Norma
 | Space or Enter | Confirm on every screen, talk, or start/stop working when you face a desk (`E` also works) |
 | Space (hold again while working) | Fast forward |
 | Enter | Send a reply |
-| R | Restart |
+| R | Restart (press twice while a day is running) |
 | M | Mute |
 | Esc | Skip the intro |
 
@@ -131,12 +135,12 @@ Your day decides the fight:
 | During the day | Station | In the fight |
 |---|---|---|
 | Food, 30 game minutes per point | Cafe counter | 3, 4 or 5 hearts, and 0, 1 or 2 chai |
-| Strength, 45 game minutes per point | Gym | Damage x1, x1.5 or x2 |
+| Strength, 45 game minutes per point | Gym | Damage x1.4, x1.7 or x2 |
 | FORESIGHT, 45 game minutes per point | Attending class in the Classroom, and studying with Meera | Longer warning before each attack: 0.45, 0.65 or 0.9 seconds. Danger zones show on the ground |
 | Finished tasks | The task desks | Weapon rarity |
-| Lies | Your phone | 20 more boss health each, up to 3 |
+| Lies | Your phone | 12 more boss health each, up to 3 |
 
-The boss has 210 health, plus 20 for each lie.
+The boss has 120 health, plus 12 for each lie. After a death you restart at the last truth break you passed, with full hearts.
 
 Each stat goes up to 2 points. Time spent on stats is time not spent on tasks.
 
@@ -147,7 +151,7 @@ Each stat goes up to 2 points. Time spent on stats is time not spent on tasks.
 | Ctrl+S | Epic | 3 mandatory tasks | x1.15 | slashed excuses fly back |
 | Highlighter | Rare | 2 mandatory tasks | x1 | longer reach |
 | Draft | Common | 1 mandatory task | x0.9 | none |
-| Typo | Broken | none | x0.8 | none |
+| Typo | Broken | none | x0.9 | none |
 
 Your weapon is forged in a scene you can watch.
 
@@ -205,7 +209,7 @@ Read the second number with care. It is the same 40 replies, and I used them to 
 
 **Not measured:** how accurate the truth break and meeting judges are, and how good the Groq and Gemini fallbacks are. No player study has been done.
 
-**Automated tests:** 487 tests pass on 22 December 2026. They include bots: always lying loses, doing nothing loses, and being honest, saying no and working wins.
+**Automated tests:** 517 tests pass on 23 December 2026. They include bots: always lying loses, doing nothing loses, and being honest, saying no and working wins.
 
 ## Run it locally
 
