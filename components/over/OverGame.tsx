@@ -264,7 +264,7 @@ export default function OverGame({ game, paused, onFrame, runId }: Props) {
   }, [runId]);
 
   return (
-    <div className={styles.wrap}>
+    <div className={styles.wrap} data-testid="over" data-map={session.mover.map} data-x={session.mover.tile.x} data-y={session.mover.tile.y} data-facing={session.mover.facing} data-work={session.work ?? ""} data-step={session.mover.stepping ? 1 : 0}>
       <Overworld
         maps={MAPS}
         mover={session.mover}
