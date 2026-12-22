@@ -8,7 +8,7 @@ import { TRACKS, type SceneName, type Track } from "./tracks.ts";
 
 export type { SceneName, Track };
 
-const MASTER_LEVEL = 0.35; // music sits at about a third of the effects level
+const MASTER_LEVEL = 0.5; // music sits at about half the effects level
 const DUCK_FACTOR = 0.5; // multiplier on the master while dialogue plays
 const PULSE1_PEAK = 0.05;
 const PULSE2_PEAK = 0.035;

@@ -134,3 +134,14 @@
     animation: none;
   }
 }
+
+.soundHint {
+  margin-top: 8px;
+  font-size: 13px;
+  color: #ffd166;
+  animation: soundPulse 1.4s ease-in-out infinite;
+}
+
+@keyframes soundPulse {
+  50% { opacity: 0.35; }
+}

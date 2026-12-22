@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect } from "react";
-import { setScene, startMusic } from "../lib/music.ts";
+import { useEffect, useState } from "react";
+import { isMusicMuted, setScene, startMusic } from "../lib/music.ts";
+import { isMuted } from "../lib/sound.ts";
 import type { Mode } from "../lib/types.ts";
 import styles from "./Title.module.css";
 
@@ -82,8 +83,12 @@ function Logo() {
 }
 
 export default function Title({ onStart }: { onStart: (mode: Mode) => void }) {
+  // Browsers block sound until a gesture, so say so. Set after mount: the mute choice lives in the browser.
+  const [hint, setHint] = useState(false);
   useEffect(() => {
+    setHint(!isMusicMuted() && !isMuted());
     const startOnGesture = () => {
+      setHint(false);
       setScene("campus");
       startMusic();
       window.removeEventListener("pointerdown", startOnGesture);
@@ -125,6 +130,10 @@ export default function Title({ onStart }: { onStart: (mode: Mode) => void }) {
 
         <p className={styles.controls}>
           WASD/Arrows move · S/Down duck · E interact · Space fast-forward · Enter send · R restart
+        </p>
+        {/* visibility, not removal, so nothing jumps */}
+        <p className={styles.soundHint} style={{ visibility: hint ? "visible" : "hidden" }} data-testid="sound-hint">
+          ♪ Click anywhere for sound
         </p>
       </div>
     </main>
