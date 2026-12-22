@@ -13,6 +13,7 @@ import {
   drawPlayer,
   drawProgressBar,
   drawSpeechLabel,
+  drawStatIcon,
   drawStation,
   drawTile,
   facingTile,
@@ -210,4 +211,34 @@ test("drawing functions render without error on a mock Canvas2D", () => {
   assert.ok(mock.texts.includes("E: Hostel desk 40%"));
   assert.ok(mock.texts.includes(">>"));
   assert.ok(mock.texts.includes("cafe"));
+});
+
+test("drawStation draws stat:strength bench+barbell and stat:food chai counter", () => {
+  const gym = makeMockCtx();
+  drawStation(gym.ctx, { taskId: "stat:strength", at: { x: 2, y: 6 }, label: "Bench" }, undefined, 32, 96, 0);
+  assert.ok(gym.rects > 3, "bench + barbell should draw multiple rects");
+
+  const cafe = makeMockCtx();
+  drawStation(cafe.ctx, { taskId: "stat:food", at: { x: 5, y: 5 }, label: "Chai" }, undefined, 80, 80, 1.0);
+  assert.ok(cafe.rects > 3, "chai counter should draw multiple rects");
+});
+
+test("drawPlayer draws lift and eat activities across anim times", () => {
+  for (const activity of ["lift", "eat"] as const) {
+    for (const animTimeMs of [0, 250, 600, 1500]) {
+      const mock = makeMockCtx();
+      assert.doesNotThrow(() => drawPlayer(mock.ctx, 64, 64, "down", 0, false, activity, animTimeMs));
+      assert.ok(mock.rects > 5);
+    }
+  }
+});
+
+test("drawStatIcon renders food/strength/focus across alpha values", () => {
+  for (const kind of ["food", "strength", "focus"] as const) {
+    for (const alpha of [0, 0.5, 1]) {
+      const mock = makeMockCtx();
+      assert.doesNotThrow(() => drawStatIcon(mock.ctx, kind, 24, 24, alpha));
+      if (alpha === 1) assert.ok(mock.rects > 0, `${kind} icon should draw rects`);
+    }
+  }
 });

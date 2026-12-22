@@ -23,7 +23,7 @@ export const EXCUSE = {
   high: { y: FLOOR - 100, h: 32 }, // bottom at FLOOR-68: clears a standing head (top FLOOR-64); a jump runs into it
   low: { y: FLOOR - 30, h: 30 }, // at the feet: jump, dash or slash
 };
-export const HAND = { w: 24, h: 60, speed: 300, life: 6 };
+export const HAND = { w: 24, h: 60, gap: 66, speed: 300, life: 6 };
 export const COLUMN = { w: 64, h: 200, gap: 120, fall: 520, life: 3 };
 export const COLUMN_REST_Y = FLOOR - COLUMN.h;
 
@@ -94,11 +94,12 @@ function spawnExcuses(f: Fight, warn: number): void {
   });
 }
 
-// Attack 3: a clock hand sweeps the arena from the far edge, toward the player at ground height.
+// Attack 3: a clock hand sweeps the arena from the far edge, with its tip 66px above the floor.
 function spawnHand(f: Fight, warn: number): void {
   const dir = f.player.x < W / 2 ? -1 : 1;
+  const h = groundOf(f) - HAND.gap;
   spawn(f, {
-    kind: "hand", rect: { x: dir < 0 ? W : -HAND.w, y: groundOf(f) - HAND.h, w: HAND.w, h: HAND.h },
+    kind: "hand", rect: { x: dir < 0 ? W : -HAND.w, y: 0, w: HAND.w, h },
     vx: dir * HAND.speed, vy: 0, warn, life: HAND.life,
   });
 }

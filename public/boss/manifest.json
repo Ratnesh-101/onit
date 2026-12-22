@@ -463,6 +463,19 @@
      ]
     ]
    },
+   "duck": {
+    "file": "player/duck.webp",
+    "frames": 1,
+    "fps": 1,
+    "loop": false,
+    "hand": [
+     [
+      170.7,
+      208.7,
+      -4
+     ]
+    ]
+   },
    "dash": {
     "file": "player/dash.webp",
     "frames": 1,

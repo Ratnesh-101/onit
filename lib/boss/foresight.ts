@@ -1,7 +1,7 @@
 // THE YES-MAN: foresight zones. Read-only view of a fight for drawForesight (art.ts).
 // Zones are copies of the live hazard rectangles the engine collides with, so they can never drift
 // from the hitboxes. Nothing here mutates the fight, and nothing here draws or blocks anything.
-import { WARN_BY_FOCUS } from "./contract.ts";
+import { ARENA, P, WARN_BY_FOCUS } from "./contract.ts";
 import type { Attack, Fight, Hazard } from "./contract.ts";
 import type { Attack as ArtAttack, Zone } from "./art.ts";
 
@@ -22,6 +22,20 @@ const KINDS: Record<Attack, Hazard["kind"][]> = {
 
 const clamp01 = (v: number): number => (v < 0 ? 0 : v > 1 ? 1 : v);
 
+function hintFor(h: Hazard): Zone["hint"] {
+  switch (h.kind) {
+    case "slam":
+    case "shockwave":
+      return "up";
+    case "hand":
+      return "down";
+    case "excuse":
+      return h.rect.y + h.rect.h > ARENA.floorY - P.h ? "up" : "down";
+    default:
+      return undefined;
+  }
+}
+
 /** Zones for the attack in progress, or null when no live hazard belongs to it.
  *  p = 0..1 progress towards the hit: 0 when the attack starts, 1 once its warning has run out. */
 export function zonesFor(f: Fight): Foresight | null {
@@ -32,7 +46,8 @@ export function zonesFor(f: Fight): Foresight | null {
     for (const h of f.hazards) {
       // the same filter the engine's collisions use for live hazards (warning ones are shown, not hidden)
       if (h.kind !== kind || h.life <= 0 || h.reflected) continue;
-      zones.push({ x: h.rect.x, y: h.rect.y, w: h.rect.w, h: h.rect.h });
+      const hint = hintFor(h);
+      zones.push(hint ? { x: h.rect.x, y: h.rect.y, w: h.rect.w, h: h.rect.h, hint } : { x: h.rect.x, y: h.rect.y, w: h.rect.w, h: h.rect.h });
     }
   }
   if (zones.length === 0) return null;

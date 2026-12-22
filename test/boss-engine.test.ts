@@ -98,7 +98,7 @@ test("the boss body is solid: walking into it stops at its side and never hurts"
   assert.equal(f.player.x, 600 - (110 + P.w) / 2, "stopped at the boss's left side");
   assert.equal(f.player.hearts, h0, "pressing into the boss costs nothing");
   run(f, hold({ left: true }), 2);
-  assert.equal(f.player.x, P.w / 2, "walks back out to the left wall");
+  assert.equal(f.player.x, 40, "walks back out to the left wall");
 });
 
 test("dashing through the boss is invincible, and the mythical dash cut still hits once", () => {
@@ -326,6 +326,72 @@ test("the arena clamps the player inside the walls", () => {
   const f = createFight(setup());
   clearBoss(f);
   run(f, hold({ left: true }), 3);
-  assert.equal(f.player.x, P.w / 2);
+  assert.equal(f.player.x, 40);
+  f.boss.x = 200;
+  f.player.x = 800;
+  run(f, hold({ right: true }), 2);
+  assert.equal(f.player.x, 920);
   assert.ok(ARENA.w > 0);
+});
+
+test("dashing into either arena wall clamps player x to 40..920", () => {
+  const left = createFight(setup());
+  clearBoss(left);
+  left.player.x = 80;
+  step(left, hold({ dash: true, left: true }), DT);
+  while (left.player.dash > 0) {
+    step(left, hold({ left: true }), DT);
+    assert.ok(left.player.x >= 40, `left dash x=${left.player.x}`);
+  }
+  assert.equal(left.player.x, 40);
+
+  const right = createFight(setup());
+  clearBoss(right);
+  right.player.x = 880;
+  step(right, hold({ dash: true, right: true }), DT);
+  while (right.player.dash > 0) {
+    step(right, hold({ right: true }), DT);
+    assert.ok(right.player.x <= 920, `right dash x=${right.player.x}`);
+  }
+  assert.equal(right.player.x, 920);
+});
+
+test("duck: ground only, 58px height, no walking, low slash allowed, chai disallowed", () => {
+  const f = createFight(setup({ stats: { food: 2, strength: 1, focus: 0 } }));
+  clearBoss(f);
+  f.player.hearts = 1; // so chai would otherwise trigger
+
+  // ground only: in air, down does not duck
+  f.player.y = ARENA.floorY - 40;
+  f.player.grounded = false;
+  step(f, hold({ down: true }), DT);
+  assert.equal(f.player.duck, false);
+
+  // on ground: ducking sets duck=true and prevents walking & chai
+  f.player.y = ARENA.floorY;
+  f.player.grounded = true;
+  const x0 = f.player.x;
+  step(f, hold({ down: true, right: true, chai: true }), DT);
+  assert.equal(f.player.duck, true);
+  assert.equal(f.player.vx, 0);
+  assert.equal(f.player.x, x0);
+  assert.equal(f.player.chaiT, 0, "chai not allowed while ducking");
+
+  // height 58px: hazard at FLOOR - 62 .. FLOOR - 60 misses ducking (top FLOOR-58) but hits standing (top FLOOR-64)
+  f.hazards.push(hazard({ rect: { x: f.player.x - 10, y: ARENA.floorY - 62, w: 20, h: 2 } }));
+  step(f, hold({ down: true }), DT);
+  assert.equal(f.player.hearts, 1, "58px duck clears y=FLOOR-60");
+  step(f, hold({ down: false }), DT);
+  assert.equal(f.player.duck, false);
+  assert.equal(f.player.hearts, 0, "64px stand hits y=FLOOR-60");
+
+  // low slash allowed while ducking: hits low hazard, misses high hazard above 58px
+  const g = createFight(setup());
+  clearBoss(g);
+  const lowH = hazard({ id: 10, rect: { x: g.player.x + 20, y: ARENA.floorY - 30, w: 20, h: 20 }, slashable: true });
+  const highH = hazard({ id: 11, rect: { x: g.player.x + 20, y: ARENA.floorY - 64, w: 20, h: 5 }, slashable: true });
+  g.hazards.push(lowH, highH);
+  step(g, hold({ down: true, slash: true }), DT);
+  assert.ok(lowH.life <= 0, "low slash cuts low hazard");
+  assert.ok(highH.life > 0, "low slash does not reach above 58px");
 });

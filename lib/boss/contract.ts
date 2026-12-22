@@ -28,7 +28,7 @@ export const PIP_COST = { food: 30, strength: 45, focus: 45 } as const; // game 
 export const ARENA = { w: 960, h: 540, floorY: 430, platforms: [] as { x: number; y: number; w: number; h: number }[] }; // no platform art: floor only
 export const HZ = 60;
 export const P = {
-  w: 34, h: 64,
+  w: 34, h: 64, duckH: 58,
   run: 260, jumpV: -680, gravity: 1800, jumpCut: 0.45, // ~128 px full jump, clears the 120 px platforms
   coyote: 0.1, buffer: 0.12,
   dashDist: 160, dashTime: 0.18, dashCooldown: 0.6, // invincible while dashing
@@ -57,7 +57,7 @@ export type Rect = { x: number; y: number; w: number; h: number };
 
 export type Player = {
   x: number; y: number; vx: number; vy: number; // x,y = feet centre
-  face: 1 | -1; grounded: boolean; coyote: number; buffer: number;
+  face: 1 | -1; grounded: boolean; duck: boolean; coyote: number; buffer: number;
   dash: number; dashCd: number; slash: number; slashCd: number; slashId: number;
   iframes: number; chaiT: number; hearts: number; maxHearts: number; chai: number; hits: number;
 };

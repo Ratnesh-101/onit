@@ -533,6 +533,61 @@ export function drawStation(
   py: number,
   bobPhase: number,
 ): void {
+  if (station.taskId === "stat:strength") {
+    // Weight bench with barbell (16x16)
+    ctx.fillStyle = "rgba(0,0,0,0.22)";
+    ctx.fillRect(px + 2, py + 14, 12, 2);
+    // Bench frame & padded cushion
+    ctx.fillStyle = "#334155";
+    ctx.fillRect(px + 3, py + 11, 2, 3);
+    ctx.fillRect(px + 11, py + 11, 2, 3);
+    ctx.fillStyle = "#1e293b";
+    ctx.fillRect(px + 2, py + 8, 12, 3);
+    ctx.fillStyle = "#b91c1c";
+    ctx.fillRect(px + 3, py + 8, 10, 2);
+    // Rack posts
+    ctx.fillStyle = "#475569";
+    ctx.fillRect(px + 3, py + 3, 2, 8);
+    ctx.fillRect(px + 11, py + 3, 2, 8);
+    // Barbell bar & dark weight plates
+    ctx.fillStyle = "#cbd5e1";
+    ctx.fillRect(px + 1, py + 4, 14, 1);
+    ctx.fillStyle = "#0f172a";
+    ctx.fillRect(px + 1, py + 2, 2, 5);
+    ctx.fillRect(px + 13, py + 2, 2, 5);
+    return;
+  }
+
+  if (station.taskId === "stat:food") {
+    // Chai counter with plate + samosa + steaming chai cup (16x16)
+    ctx.fillStyle = "rgba(0,0,0,0.22)";
+    ctx.fillRect(px + 1, py + 14, 14, 2);
+    // Warm wood counter
+    ctx.fillStyle = "#7c4a2d";
+    ctx.fillRect(px + 1, py + 7, 14, 7);
+    ctx.fillStyle = "#a1623b";
+    ctx.fillRect(px + 1, py + 6, 14, 2);
+    ctx.fillStyle = "#5c341e";
+    ctx.fillRect(px + 2, py + 9, 12, 4);
+    // White plate + golden snack/samosa
+    ctx.fillStyle = "#f8fafc";
+    ctx.fillRect(px + 3, py + 5, 5, 1);
+    ctx.fillStyle = "#f59e0b";
+    ctx.fillRect(px + 4, py + 3, 3, 2);
+    ctx.fillStyle = "#d97706";
+    ctx.fillRect(px + 5, py + 2, 1, 1);
+    // Chai cup + animated rising steam
+    ctx.fillStyle = "#e2e8f0";
+    ctx.fillRect(px + 10, py + 4, 3, 2);
+    ctx.fillStyle = "#92400e";
+    ctx.fillRect(px + 10, py + 4, 3, 1);
+    const steamY = Math.sin(bobPhase * 2.5) > 0 ? 1 : 2;
+    ctx.fillStyle = "rgba(248,250,252,0.75)";
+    ctx.fillRect(px + 11, py + steamY, 1, 1);
+    ctx.fillRect(px + 12, py + steamY - 1, 1, 1);
+    return;
+  }
+
   // Desk / workstation body
   ctx.fillStyle = "#4d3425";
   ctx.fillRect(px + 1, py + 4, 14, 10);
@@ -619,7 +674,7 @@ export function drawNpc(ctx: Canvas2D, npc: Npc, px: number, py: number): void {
   }
 }
 
-/** Draw the 16x16 player character with backpack, directional eyes, and walk cycle. */
+/** Draw the 16x16 player character with backpack, directional eyes, walk cycle, and activity anims. */
 export function drawPlayer(
   ctx: Canvas2D,
   px: number,
@@ -627,6 +682,8 @@ export function drawPlayer(
   facing: Dir,
   walkFrame: number,
   blink = false,
+  activity?: "lift" | "eat" | null,
+  animTimeMs = 0,
 ): void {
   const step = walkFrame % 3;
   const bob = step === 1 ? -1 : 0;
@@ -688,6 +745,71 @@ export function drawPlayer(
       ctx.fillRect(px + 9, eyeY, 1, eyeH);
     }
   }
+
+  if (activity === "lift") {
+    const liftY = Math.round(Math.sin(animTimeMs * 0.01) * 2);
+    const barY = py + 1 + liftY;
+    // Arms holding barbell
+    ctx.fillStyle = "#f2c59f";
+    ctx.fillRect(px + 3, barY + 1, 2, 5);
+    ctx.fillRect(px + 11, barY + 1, 2, 5);
+    // Barbell bar + plates
+    ctx.fillStyle = "#cbd5e1";
+    ctx.fillRect(px, barY, 16, 1);
+    ctx.fillStyle = "#1e293b";
+    ctx.fillRect(px, barY - 1, 2, 3);
+    ctx.fillRect(px + 14, barY - 1, 2, 3);
+  } else if (activity === "eat") {
+    const sip = Math.round(Math.sin(animTimeMs * 0.012) * 1.5);
+    // Arm raising chai cup / snack toward face
+    ctx.fillStyle = "#f2c59f";
+    ctx.fillRect(px + 11, py + 7 - sip, 2, 3);
+    ctx.fillStyle = "#f8fafc";
+    ctx.fillRect(px + 10, py + 5 - sip, 3, 2);
+    ctx.fillStyle = "#92400e";
+    ctx.fillRect(px + 10, py + 5 - sip, 3, 1);
+  }
+}
+
+/** Draw a ~12x12 pixel-art stat icon centered at `(cx, cy)`. */
+export function drawStatIcon(
+  ctx: Canvas2D,
+  stat: "food" | "strength" | "focus",
+  cx: number,
+  cy: number,
+  alpha = 1,
+): void {
+  const a = clamp(alpha, 0, 1);
+  if (a <= 0) return;
+  ctx.save();
+  if ("globalAlpha" in ctx) ctx.globalAlpha = a;
+  const x = Math.round(cx - 6);
+  const y = Math.round(cy - 6);
+  if (stat === "food") {
+    ctx.fillStyle = "#e05252";
+    ctx.fillRect(x + 2, y + 4, 8, 6);
+    ctx.fillStyle = "#f8fafc";
+    ctx.fillRect(x + 3, y + 5, 6, 4);
+    ctx.fillStyle = "#92400e";
+    ctx.fillRect(x + 3, y + 5, 6, 2);
+    ctx.fillStyle = "#f8fafc";
+    ctx.fillRect(x + 4, y + 2, 1, 2);
+    ctx.fillRect(x + 7, y + 1, 1, 2);
+  } else if (stat === "strength") {
+    ctx.fillStyle = "#e8923c";
+    ctx.fillRect(x + 1, y + 3, 2, 6);
+    ctx.fillRect(x + 9, y + 3, 2, 6);
+    ctx.fillStyle = "#cbd5e1";
+    ctx.fillRect(x + 3, y + 5, 6, 2);
+  } else {
+    ctx.fillStyle = "#5a8fd8";
+    ctx.fillRect(x + 1, y + 3, 5, 7);
+    ctx.fillRect(x + 6, y + 3, 5, 7);
+    ctx.fillStyle = "#e2e8f0";
+    ctx.fillRect(x + 2, y + 4, 3, 5);
+    ctx.fillRect(x + 7, y + 4, 3, 5);
+  }
+  ctx.restore();
 }
 
 /** Draw a crisp pill label in screen coordinates `(cx, cy)`. */

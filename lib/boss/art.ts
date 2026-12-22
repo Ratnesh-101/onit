@@ -115,7 +115,22 @@ export function drawQuote(c: CanvasRenderingContext2D, text: string, x: number, 
 }
 
 export type Attack = "slam" | "excuses" | "deadline" | "notifications" | "replyall";
-export type Zone = { x: number; y: number; w: number; h: number };
+export type Zone = { x: number; y: number; w: number; h: number; hint?: "up" | "down" };
+
+function drawHintArrow(c: CanvasRenderingContext2D, z: Zone) {
+  if (!z.hint) return;
+  const dir = z.hint === "up" ? -1 : 1;
+  const cx = z.x + z.w / 2;
+  const cy = z.y + z.h - 16;
+  c.fillStyle = "rgba(200,245,255,.95)";
+  c.beginPath();
+  c.moveTo(cx, cy + 7 * dir);
+  c.lineTo(cx - 5, cy - 2 * dir);
+  c.lineTo(cx + 5, cy - 2 * dir);
+  c.closePath();
+  c.fill();
+  c.fillRect(cx - 1.5, cy - 7 * dir, 3, 6);
+}
 /** FORESIGHT. p = 0..1 progress towards the hit. level 0 draws nothing, 1 the danger zone, 2 also the icon over his head. */
 export function drawForesight(c: CanvasRenderingContext2D, level: number, attack: Attack, zones: Zone[], p: number, bossX: number, headY = 112) {
   if (level < 1) return;
@@ -128,6 +143,7 @@ export function drawForesight(c: CanvasRenderingContext2D, level: number, attack
     c.strokeStyle = `rgba(170,235,255,${0.45 + 0.5 * p})`; c.lineWidth = 1.5; c.setLineDash([7, 5]); c.lineDashOffset = -p * 40;
     c.strokeRect(z.x, z.y, z.w, z.h);
     c.setLineDash([]); c.fillStyle = "rgba(200,245,255,.95)"; c.fillRect(z.x, z.y + z.h - 2, z.w * p, 2);
+    drawHintArrow(c, z);
   }
   c.restore();
   if (level > 1) drawFx(c, "icon_foresee_" + attack, bossX, headY - 26, { scale: 1.1 + 0.15 * Math.sin(p * 20) });
@@ -147,7 +163,7 @@ export function drawHud(c: CanvasRenderingContext2D, h: Hud) {
   c.textAlign = "right"; c.font = "700 12px 'JetBrains Mono', monospace"; c.fillStyle = RCOL[h.weapon]; c.shadowColor = RCOL[h.weapon]; c.shadowBlur = 8;
   c.fillText(`${h.weapon.toUpperCase()}  ${h.weaponName}`, 940, 70); c.shadowBlur = 0;
   const x = 250, w = 460, y = 508;
-  c.textAlign = "center"; c.font = "700 15px 'Bodoni Moda', Georgia, serif"; c.fillStyle = "#f2e9d6"; c.fillText("THE YES-MAN", 480, y - 8);
+  c.textAlign = "center"; c.font = "700 15px 'JetBrains Mono', Georgia, monospace"; c.fillStyle = "#f2e9d6"; c.fillText("THE YES-MAN", 480, y - 8);
   c.fillStyle = "rgba(5,6,14,.8)"; c.fillRect(x - 2, y - 2, w + 4, 11);
   c.fillStyle = "#c21a24"; c.fillRect(x, y, w * Math.max(0, h.bossHp / h.bossMax), 7);
   c.fillStyle = "#f2e9d6"; for (const m of h.marks ?? [0.6, 0.25]) c.fillRect(x + w * m - 1, y - 3, 2, 13);

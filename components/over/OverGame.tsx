@@ -533,6 +533,8 @@ export default function OverGame({ game, paused, onFrame, runId, yesman, propSta
         helpableNpcs={helpableNpcs}
         signs={yesman ? daySigns(game.minute) : []}
         seatOpen={focusOpen(game.minute, game.statWork?.focus ?? 0)}
+        pips={game.pips}
+        statWork={game.statWork}
       />
 
       {game.banner && (

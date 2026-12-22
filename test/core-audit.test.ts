@@ -123,7 +123,7 @@ test("rules: leak triggers fire once and the world freezes until it is judged", 
 test("rules: a text due at a leak minute waits for the leak and is not lost", () => {
   let s = send(allDone(newGame("normal", 1)), "report", excuse("wifi"));
   const prompt = { ...s.script[3], at: 840 };
-  s = { ...s, minute: 836, realSeconds: 74, leaksDone: [0], script: [prompt], nextText: 0 };
+  s = { ...s, minute: 836, realSeconds: 74, leaksDone: [0], script: [prompt], nextText: 0, tasks: s.tasks.map((t) => (t.id === prompt.taskId ? { ...t, status: "open" as const, progress: 0, deadline: 1200 } : t)) };
   s = tick(s, 5, idle);
   assert.equal(s.leakPending, true);
   assert.equal(s.activeText, null);

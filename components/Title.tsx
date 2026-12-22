@@ -124,7 +124,7 @@ export default function Title({ onStart }: { onStart: (mode: Mode) => void }) {
         </div>
 
         <p className={styles.controls}>
-          WASD/Arrows move · E interact · Space fast-forward · Enter send · R restart
+          WASD/Arrows move · S/Down duck · E interact · Space fast-forward · Enter send · R restart
         </p>
       </div>
     </main>

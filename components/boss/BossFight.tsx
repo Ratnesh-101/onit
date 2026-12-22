@@ -97,6 +97,8 @@ export default function BossFight({ setup, onDone }: Props) {
   const [busy, setBusy] = useState(false);
   const [verdict, setVerdict] = useState<Verdict | null>(null);
   const [deathNote, setDeathNote] = useState("");
+  const [duckHint, setDuckHint] = useState(false);
+  const handHintSeen = useRef(false);
   const [retryLeft, setRetryLeft] = useState(2);
   const [winStage, setWinStage] = useState<WinStage>("kneel");
   const [copied, setCopied] = useState(false);
@@ -213,6 +215,17 @@ export default function BossFight({ setup, onDone }: Props) {
       };
       ed.jump = ed.slash = ed.dash = ed.chai = false;
       step(f, input, STEP);
+
+      if (
+        !handHintSeen.current &&
+        deaths.current === 0 &&
+        setupRef.current.chaiBonus === 0 &&
+        f.hazards.some((h) => h.kind === "hand")
+      ) {
+        handHintSeen.current = true;
+        setDuckHint(true);
+        later(2500, () => setDuckHint(false));
+      }
 
       if (f.events.length) {
         for (const ev of f.events) sfx(ev);
@@ -387,6 +400,18 @@ export default function BossFight({ setup, onDone }: Props) {
       <div className={styles.stage}>
         <canvas ref={canvasRef} width={1920} height={1080} className={styles.canvas} />
 
+        {duckHint && overlay === "none" && (
+          <p className={styles.dim} style={{ position: "absolute", top: 86, left: "50%", transform: "translateX(-50%)", margin: 0, pointerEvents: "none" }}>
+            S to duck
+          </p>
+        )}
+
+        {overlay === "none" && (
+          <div className={styles.controlsHint} aria-hidden="true">
+            A/D or ←/→ move · S/↓ duck · W/↑/Space jump · J/X slash · K/Shift dash · E chai
+          </div>
+        )}
+
         {overlay === "truth" && (
           <div className={styles.overlay}>
             <div className={styles.panel}>
@@ -511,7 +536,7 @@ export default function BossFight({ setup, onDone }: Props) {
           →
         </button>
         <button className={styles.key} {...btnProps(() => holdBtn("down", true), () => holdBtn("down", false))}>
-          ↓
+          ↓ duck
         </button>
         <button
           className={styles.key}

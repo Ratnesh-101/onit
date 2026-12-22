@@ -27,13 +27,19 @@ export function pushOutOfBoss(x: number, bossX: number): number {
   return x < bossX ? bossX - BODY_CLEAR : bossX + BODY_CLEAR;
 }
 
+function playerHeight(p: Player): number {
+  return p.duck ? P.duckH : P.h;
+}
+
 function playerRect(p: Player): Rect {
-  return { x: p.x - P.w / 2, y: p.y - P.h, w: P.w, h: P.h };
+  const h = playerHeight(p);
+  return { x: p.x - P.w / 2, y: p.y - h, w: P.w, h };
 }
 
 function slashRect(p: Player, reach: number): Rect {
+  const h = playerHeight(p);
   const x = p.face > 0 ? p.x + 6 : p.x - 6 - reach;
-  return { x, y: p.y - P.h, w: reach, h: P.h };
+  return { x, y: p.y - h, w: reach, h };
 }
 
 function overlaps(a: Rect, b: Rect): boolean {
@@ -67,7 +73,7 @@ export function createFight(setup: FightSetup): Fight {
   const lieCount = Math.min(setup.lies.length, BOSS.maxLies);
   const maxHp = BOSS.baseHp + BOSS.hpPerLie * lieCount;
   const player: Player = {
-    x: 200, y: ARENA.floorY, vx: 0, vy: 0, face: 1, grounded: true, coyote: 0, buffer: 0,
+    x: 200, y: ARENA.floorY, vx: 0, vy: 0, face: 1, grounded: true, duck: false, coyote: 0, buffer: 0,
     dash: 0, dashCd: 0, slash: 0, slashCd: 0, slashId: 0, iframes: 0, chaiT: 0,
     hearts: maxHearts, maxHearts, chai: CHAI_BY_FOOD[food], hits: 0,
   };
@@ -166,6 +172,8 @@ export function step(f: Fight, input: Input, dt: number = 1 / HZ): void {
   p.slashCd = tick(p.slashCd, dt);
   p.iframes = tick(p.iframes, dt);
 
+  const ducking = input.down && p.grounded && p.dash <= 0 && p.chaiT <= 0;
+
   // chai channel: 0.8 s, locks movement, completes into +1 heart and uses one chai
   let channeling = false;
   if (p.chaiT > 0) {
@@ -178,7 +186,7 @@ export function step(f: Fight, input: Input, dt: number = 1 / HZ): void {
       p.hearts = Math.min(p.maxHearts, p.hearts + 1);
       f.events.push({ type: "chai" });
     }
-  } else if (input.chai && p.grounded && p.chai > 0 && p.hearts < p.maxHearts && p.dash <= 0) {
+  } else if (input.chai && p.grounded && !ducking && p.chai > 0 && p.hearts < p.maxHearts && p.dash <= 0) {
     p.chaiT = P.chaiTime;
     channeling = true;
   }
@@ -196,10 +204,10 @@ export function step(f: Fight, input: Input, dt: number = 1 / HZ): void {
   }
 
   if (p.dash > 0) p.vx = (p.face * P.dashDist) / P.dashTime;
-  else if (channeling) p.vx = 0;
+  else if (channeling || ducking) p.vx = 0;
   else p.vx = dir * P.run;
-  p.x = clamp(p.x + p.vx * dt, P.w / 2, ARENA.w - P.w / 2);
-  if (p.dash <= 0) p.x = pushOutOfBoss(p.x, b.x);
+  p.x = clamp(p.x + p.vx * dt, 40, 920);
+  if (p.dash <= 0) p.x = clamp(pushOutOfBoss(p.x, b.x), 40, 920);
 
   // ground: keep standing only while still supported (walking off an edge drops you)
   p.grounded = p.grounded && onSupport(p);
@@ -246,6 +254,8 @@ export function step(f: Fight, input: Input, dt: number = 1 / HZ): void {
       }
     }
   }
+
+  p.duck = input.down && p.grounded && p.dash <= 0 && p.chaiT <= 0;
 
   // player attacks
   if (b.phase === "kneel" && input.slash && !channeling) {

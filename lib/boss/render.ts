@@ -115,6 +115,7 @@ function playerKey(f: Fight): string {
   if (p.slash > 0) return "slash";
   if (p.iframes > 0.85) return "hurt";
   if (!p.grounded) return p.vy < 0 ? "jump" : "fall";
+  if (p.duck) return "duck";
   if (Math.abs(p.vx) > 20) return "run";
   return "idle";
 }
@@ -175,8 +176,8 @@ export function draw(ctx: CanvasRenderingContext2D, f: Fight, now: number): void
     if (h.kind === "shockwave") drawFx(ctx, "shockwave", cx, r.y + r.h, { anchor: [0.5, 0.92], frames: 3, frame: beat });
     else if (h.kind === "slam") drawFx(ctx, "thumb_down", cx, r.y + r.h, { anchor: [0.5, 1], scale: 0.7 });
     else if (h.kind === "excuse") drawQuote(ctx, h.text ?? "on it", cx, r.y + r.h / 2);
-    // the hand hangs from above the arena and sweeps across with its tip at the floor
-    else if (h.kind === "hand") drawFx(ctx, "clock_hand", cx, FLOOR - 553, { rot: Math.PI / 2, anchor: [80 / 1660, 0.5], scale: 0.7 });
+    // the hand hangs from above the arena and sweeps across with its tip 66px above the floor
+    else if (h.kind === "hand") drawFx(ctx, "clock_hand", cx, r.y + r.h - 553, { rot: Math.PI / 2, anchor: [80 / 1660, 0.5], scale: 0.7 });
     else drawFx(ctx, h.id % 2 ? "notif" : "notif_bump", cx, r.y + r.h, { anchor: [0.5, 1], scale: Math.min(0.8, r.w / 120) });
   }
   for (const w of f.waves) {
@@ -196,7 +197,7 @@ export function draw(ctx: CanvasRenderingContext2D, f: Fight, now: number): void
   }
   if (slashStart >= 0 && now - slashStart < 0.16) {
     const fr = Math.min(2, Math.floor(((now - slashStart) / 0.16) * 3));
-    drawSlash(ctx, f.setup.weapon, fr, f.player.x, f.player.y - 40, f.player.face);
+    drawSlash(ctx, f.setup.weapon, fr, f.player.x, f.player.y - (f.player.duck ? 28 : 40), f.player.face);
   }
 
   // particles

@@ -178,3 +178,17 @@
     grid-template-columns: repeat(4, minmax(0, 1fr));
   }
 }
+
+.controlsHint {
+  position: absolute;
+  bottom: 10px;
+  left: 0;
+  right: 0;
+  z-index: 2;
+  text-align: center;
+  font-size: 12px;
+  letter-spacing: 0.03em;
+  color: rgb(255 255 255 / 0.45);
+  pointer-events: none;
+  user-select: none;
+}

@@ -22,7 +22,8 @@ export type Snap = {
 };
 
 export function playerRect(f: Fight): Rect {
-  return { x: f.player.x - P.w / 2, y: f.player.y - P.h, w: P.w, h: P.h };
+  const h = f.player.duck ? P.duckH : P.h;
+  return { x: f.player.x - P.w / 2, y: f.player.y - h, w: P.w, h };
 }
 export function overlaps(a: Rect, b: Rect, m = 0): boolean {
   return a.x < b.x + b.w + m && b.x < a.x + a.w + m && a.y < b.y + b.h + m && b.y < a.y + a.h + m;
@@ -37,11 +38,12 @@ function snapshot(f: Fight): Snap {
 
 // A move holds its direction for the whole look-ahead. delay > 0 starts a jump that many frames later, so the
 // bot can stand through a high lane and jump the low lane that follows it.
-type Move = { dir: -1 | 0 | 1; jump: boolean; dash: boolean; delay: number };
+type Move = { dir: -1 | 0 | 1; jump: boolean; dash: boolean; duck: boolean; delay: number };
 const JUMP_DELAYS = [8, 16, 24, 32, 40, 48];
 const MOVES: Move[] = [];
-for (const dir of [-1, 0, 1] as const) for (const jump of [false, true]) for (const dash of [false, true]) MOVES.push({ dir, jump, dash, delay: 0 });
-for (const dir of [-1, 0, 1] as const) for (const delay of JUMP_DELAYS) MOVES.push({ dir, jump: true, dash: false, delay });
+for (const dir of [-1, 0, 1] as const) for (const jump of [false, true]) for (const dash of [false, true]) MOVES.push({ dir, jump, dash, duck: false, delay: 0 });
+for (const dir of [-1, 0, 1] as const) for (const delay of JUMP_DELAYS) MOVES.push({ dir, jump: true, dash: false, duck: false, delay });
+MOVES.push({ dir: 0, jump: false, dash: false, duck: true, delay: 0 });
 
 type Sim = { move: Move; hits: number; endX: number; face: 1 | -1; dashed: boolean; jumped: boolean };
 
@@ -65,7 +67,8 @@ export function simulate(f: Fight, m: Move): Sim {
       onGround = false;
     }
     const dashing = dashed && i < dashFrames;
-    const vx = dashing ? face * (P.dashDist / P.dashTime) : m.dir * P.run;
+    const ducking = m.duck && onGround && !dashing;
+    const vx = dashing ? face * (P.dashDist / P.dashTime) : ducking ? 0 : m.dir * P.run;
     const prevY = y;
     x = Math.min(ARENA.w - P.w / 2, Math.max(P.w / 2, x + vx * DT));
     if (!dashing) x = pushOutOfBoss(x, f.boss.x); // the boss body is solid: walking in stops at its side
@@ -77,7 +80,8 @@ export function simulate(f: Fight, m: Move): Sim {
       if (vy >= 0 && prevY <= p.y && y >= p.y && x >= p.x - P.w / 2 && x <= p.x + p.w + P.w / 2) { y = p.y; vy = 0; }
     }
     if (dashing) continue;
-    const pr: Rect = { x: x - P.w / 2, y: y - P.h, w: P.w, h: P.h };
+    const ph = ducking ? P.duckH : P.h;
+    const pr: Rect = { x: x - P.w / 2, y: y - ph, w: P.w, h: ph };
     for (const h of f.hazards) {
       if (h.reflected || t >= h.life) continue;
       const since = Math.max(0, t - h.warn);
@@ -111,6 +115,7 @@ export class BossBot {
     const m = b.sim.move;
     inp.left = m.dir < 0 || (m.dash && m.dir === 0 && f.player.face < 0);
     inp.right = m.dir > 0 || (m.dash && m.dir === 0 && f.player.face > 0);
+    inp.down = m.duck;
     inp.dash = b.sim.dashed;
     // A delayed jump is not pressed now: the bot re-plans next frame and presses it when the plan reaches delay 0.
     if (b.sim.jumped && m.delay === 0) { inp.jump = true; this.jumpHold = Math.round(0.4 * HZ); } // through the apex

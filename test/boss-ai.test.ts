@@ -27,7 +27,7 @@ function makeFight(opts: { focus?: Focus; lies?: number; px?: number; seed?: num
     setup: { stats: { food: 0, strength: 0, focus: opts.focus ?? 0 }, weapon: "common", lies, cracks: 0, chaiBonus: 0, seed },
     mode: "fight", time: 0, freeze: 0, rng: seed, nextId: 1,
     player: {
-      x: opts.px ?? 480, y: FLOOR, vx: 0, vy: 0, face: 1, grounded: true, coyote: 0, buffer: 0,
+      x: opts.px ?? 480, y: FLOOR, vx: 0, vy: 0, face: 1, grounded: true, duck: false, coyote: 0, buffer: 0,
       dash: 0, dashCd: 0, slash: 0, slashCd: 0, slashId: 0, iframes: 0, chaiT: 0, hearts: 3, maxHearts: 3, chai: 0, hits: 0,
     },
     boss: {

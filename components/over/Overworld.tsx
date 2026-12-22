@@ -10,6 +10,8 @@ import type { Follower } from "../../lib/over/train.ts";
 import type { Task } from "../../lib/types.ts";
 import { pct as taskPct } from "../../lib/progress.ts";
 import { nextClassStart, statOf } from "../../lib/rules.ts";
+import { PIP_COST } from "../../lib/boss/contract.ts";
+import type { Stats } from "../../lib/boss/contract.ts";
 import { drawAtmosphere } from "./atmosphere.ts";
 import { DECOR, PROP_SPOTS } from "../../lib/over/maps.ts";
 import {
@@ -39,6 +41,7 @@ import {
   drawPuff,
   drawSkirting,
   drawSpeechLabel,
+  drawStatIcon,
   drawStation,
   drawTile,
   facingTile,
@@ -65,6 +68,18 @@ export type OverworldProps = {
   signs?: readonly { map: MapId; tile: Tile; text: string }[];
   // False outside a class window: the front-row seat then shows when the next class starts.
   seatOpen?: boolean;
+  pips?: Stats;
+  statWork?: Record<keyof Stats, number>;
+};
+
+const PIP_STATS: (keyof Stats)[] = ["food", "strength", "focus"];
+const ICON_FLIGHT_MS = 750;
+
+type FlyingIcon = {
+  stat: keyof Stats;
+  startX: number;
+  startY: number;
+  born: number;
 };
 
 function clockText(minute: number): string {
@@ -84,6 +99,8 @@ type AnimState = {
   prevStepping: boolean;
   lastMoveAt: number;
   puffs: { x: number; y: number; born: number }[];
+  prevPips: Stats | null;
+  flyingIcons: FlyingIcon[];
 };
 
 /** Floor, walls, doors and skirting for one map at one scale: built once, then blitted each frame. */
@@ -219,6 +236,8 @@ function drawFrame(
     drawFollower(ctx, f, f.tile.x * TILE_SIZE, f.tile.y * TILE_SIZE, now);
   }
 
+  const activeStat = workingTaskId ? statOf(workingTaskId) : null;
+  const activity = activeStat === "strength" ? "lift" : activeStat === "food" ? "eat" : null;
   const walkFrame = mover.stepping ? 1 + (Math.floor((mover.t / STEP_MS) * 2) % 2) : 0;
   drawPlayer(
     ctx,
@@ -227,6 +246,8 @@ function drawFrame(
     mover.facing,
     walkFrame,
     blink,
+    activity,
+    now,
   );
 
   // Screen-space UI pass
@@ -320,12 +341,39 @@ function drawFrame(
 
   // Progress bar over the player's head while working
   if (workingTaskId !== null) {
-    const workingTask = tasks.find((t) => t.id === workingTaskId);
-    if (workingTask) {
-      const p = toScreen(pos.x * TILE_SIZE + TILE_SIZE / 2, pos.y * TILE_SIZE);
-      drawProgressBar(ctx, p.x, p.y - 12, taskPct(workingTask));
+    const p = toScreen(pos.x * TILE_SIZE + TILE_SIZE / 2, pos.y * TILE_SIZE);
+    if (activeStat !== null) {
+      const pct = clamp(((props.statWork?.[activeStat] ?? 0) / PIP_COST[activeStat]) * 100, 0, 100);
+      drawProgressBar(ctx, p.x, p.y - 12, pct);
+    } else {
+      const workingTask = tasks.find((t) => t.id === workingTaskId);
+      if (workingTask) {
+        drawProgressBar(ctx, p.x, p.y - 12, taskPct(workingTask));
+      }
     }
   }
+
+  // Pip gain detection & flying icons
+  if (props.pips) {
+    const p = toScreen(pos.x * TILE_SIZE + TILE_SIZE / 2, pos.y * TILE_SIZE);
+    for (const k of PIP_STATS) {
+      if (anim.prevPips !== null && props.pips[k] > anim.prevPips[k]) {
+        anim.flyingIcons.push({ stat: k, startX: p.x, startY: p.y - 10, born: now });
+      }
+    }
+    anim.prevPips = { ...props.pips };
+  }
+  anim.flyingIcons = anim.flyingIcons.filter((icon) => now - icon.born < ICON_FLIGHT_MS);
+  anim.flyingIcons.forEach((icon, idx) => {
+    const t = Math.min(1, (now - icon.born) / ICON_FLIGHT_MS);
+    const e = 1 - Math.pow(1 - t, 3);
+    const tx = VIEW_W - 14;
+    const ty = 210 + idx * 28;
+    const x = icon.startX + (tx - icon.startX) * e;
+    const y = icon.startY + (ty - icon.startY) * e;
+    const a = t < 0.15 ? t / 0.15 : t > 0.75 ? (1 - t) / 0.25 : 1;
+    drawStatIcon(ctx, icon.stat, x, y, clamp(a, 0, 1));
+  });
 
   // Fast-forward icon
   if (fast) {
@@ -375,6 +423,8 @@ export default function Overworld(props: OverworldProps): ReactElement {
     prevStepping: false,
     lastMoveAt: -Infinity,
     puffs: [],
+    prevPips: null,
+    flyingIcons: [],
   });
 
   useEffect(() => {

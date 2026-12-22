@@ -42,7 +42,7 @@ function hitboxesOf(f: Fight, attack: Attack): Rect[] {
 
 const sameRects = (a: Rect[], b: Rect[]) => {
   assert.equal(a.length, b.length, "zone count must equal hitbox count");
-  a.forEach((r, i) => assert.deepEqual(a[i], b[i], `rect ${i} differs`));
+  a.forEach((r, i) => assert.deepEqual({ x: r.x, y: r.y, w: r.w, h: r.h }, b[i], `rect ${i} differs`));
 };
 
 test("every attack: zones cover exactly the engine hitboxes, in order", () => {
@@ -102,6 +102,25 @@ test("zonesFor never changes the fight", () => {
   }
 });
 
+test("deadline hand zone hints down and spans y=0 to ARENA.floorY - 66", () => {
+  const f = fightWith("deadline");
+  const z = zonesFor(f)!;
+  assert.equal(z.zones.length, 1);
+  const hand = z.zones[0];
+  assert.equal(hand.hint, "down");
+  assert.equal(hand.y, 0);
+  assert.equal(hand.y + hand.h, ARENA.floorY - 66);
+});
+
+test("excuses low lane hints up and high lane hints down", () => {
+  const f = fightWith("excuses");
+  const z = zonesFor(f)!;
+  assert.equal(z.zones.length, 2);
+  const [low, high] = [...z.zones].sort((a, b) => b.y - a.y);
+  assert.equal(low.hint, "up");
+  assert.equal(high.hint, "down");
+});
+
 test("null when no attack is running or nothing is live", () => {
   const idle = createFight(setup(480));
   assert.equal(zonesFor(idle), null);
@@ -129,4 +148,19 @@ test("zones exist for every stat level, so the caller can choose what to draw", 
   for (const focus of [0, 1, 2] as const) {
     for (const attack of ATTACKS) assert.ok(zonesFor(fightWith(attack, 480, focus)));
   }
+});
+
+test("zones carry up/down arrows for low/high hazards and none for columns", () => {
+  const thumb = zonesFor(fightWith("thumb"))!;
+  assert.ok(thumb.zones.every((z) => z.hint === "up"));
+
+  const hand = zonesFor(fightWith("deadline"))!;
+  assert.ok(hand.zones.every((z) => z.hint === "down"));
+
+  const excuses = zonesFor(fightWith("excuses"))!;
+  assert.ok(excuses.zones.some((z) => z.hint === "up"));
+  assert.ok(excuses.zones.some((z) => z.hint === "down"));
+
+  const notify = zonesFor(fightWith("notify"))!;
+  assert.ok(notify.zones.every((z) => z.hint === undefined));
 });
