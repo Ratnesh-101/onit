@@ -6,14 +6,17 @@ import { MAPS } from "../lib/over/maps.ts";
 import { createSession, frame } from "../lib/over/session.ts";
 import { STEP_MS, TAP_MS } from "../lib/over/types.ts";
 import {
+  BORN_QUOTE_MS,
+  NPC_READ_QUOTE_MS,
   checkNpcReadLie,
   createTrainState,
   formatLieQuote,
+  shouldShowFollowerQuote,
   trainStepMs,
   updateTrainState,
   visibleFollowers,
 } from "../lib/over/train.ts";
-import { drawFollower, drawFollowerLabel } from "../components/over/train.ts";
+import { drawFollower, drawFollowerLabel, placeFollowerBubble } from "../components/over/train.ts";
 import type { Canvas2D } from "../components/over/sprites.ts";
 import { newGame } from "../lib/rules.ts";
 import type { Lie, Receipt } from "../lib/types.ts";
@@ -74,48 +77,45 @@ function mockCanvas(): { ctx: Canvas2D; texts: string[]; strokes: string[]; fill
   return { ctx, texts, strokes, fills };
 }
 
-test("train: formatLieQuote keeps <=28 chars and cuts >28 chars with ...", () => {
-  const exact28 = "1234567890123456789012345678";
-  assert.equal(exact28.length, 28);
-  assert.equal(formatLieQuote(exact28), exact28);
+test("train: formatLieQuote keeps <=24 chars and cuts >24 chars with ... (total 24)", () => {
+  const exact24 = "123456789012345678901234";
+  assert.equal(exact24.length, 24);
+  assert.equal(formatLieQuote(exact24), exact24);
 
   const long = "I am definitely in the classroom right now";
-  assert.equal(formatLieQuote(long), `${long.slice(0, 28)}...`);
+  const out = formatLieQuote(long);
+  assert.equal(out.length, 24);
+  assert.equal(out, `${long.slice(0, 21)}...`);
 });
 
-test("train: trainStepMs adds 12ms per lie capped at +36ms", () => {
+test("train: trainStepMs has no walking slowdown regardless of lieCount", () => {
   assert.equal(trainStepMs(0), STEP_MS);
-  assert.equal(trainStepMs(1), STEP_MS + 12);
-  assert.equal(trainStepMs(2), STEP_MS + 24);
-  assert.equal(trainStepMs(3), STEP_MS + 36);
-  assert.equal(trainStepMs(5), STEP_MS + 36);
+  assert.equal(trainStepMs(1), STEP_MS);
+  assert.equal(trainStepMs(3), STEP_MS);
+  assert.equal(trainStepMs(10), STEP_MS);
 });
 
-test("move & session: custom stepMs slows walking with lies", () => {
-  const m0 = createMover("hostel", { x: 4, y: 4 }, "down");
-  const customStepMs = STEP_MS + 36;
-  const r1 = step(m0, MAPS, TAP_MS + STEP_MS, ["down"], customStepMs);
-  // Not finished yet because stepMs is 156ms instead of 120ms.
-  assert.equal(r1.mover.stepping, true);
-  assert.ok(interpolated(r1.mover, customStepMs).y < 5);
-
-  const r2 = step(r1.mover, MAPS, 36, [], customStepMs);
-  assert.equal(r2.mover.tile.y, 5);
-  assert.equal(r2.mover.stepping, false);
-
+test("session: walking speed is NOT slowed down when lies exist", () => {
   const baseGame = newGame("normal", 1);
   const gameWithLies = {
     ...baseGame,
     lies: [makeLie("l1", "on it"), makeLie("l2", "wifi down"), makeLie("l3", "bus late")],
   };
   const s = createSession(MAPS, { map: "hostel", tile: { x: 4, y: 4 }, facing: "down" });
-  const fr = frame(s, MAPS, gameWithLies, TAP_MS + STEP_MS, {
+  const r1 = frame(s, MAPS, gameWithLies, TAP_MS, {
     held: ["down"],
     ePressed: false,
     space: false,
     frozen: false,
   });
-  assert.equal(fr.session.mover.stepping, true);
+  const r2 = frame(r1.session, MAPS, gameWithLies, STEP_MS, {
+    held: [],
+    ePressed: false,
+    space: false,
+    frozen: false,
+  });
+  assert.equal(r2.session.mover.stepping, false);
+  assert.equal(r2.session.mover.tile.y, 5);
 });
 
 test("train: trail records previous tiles, resets on door, caps at 3 visible + N, marks busted", () => {
@@ -156,7 +156,7 @@ test("train: trail records previous tiles, resets on door, caps at 3 visible + N
   assert.equal(vis.extra, 1);
   assert.equal(vis.followers[0].id, "l4");
   assert.equal(vis.followers[0].busted, true);
-  assert.equal(vis.followers[0].quote, `${lies[3].text.slice(0, 28)}...`);
+  assert.equal(vis.followers[0].quote, `${lies[3].text.slice(0, 21)}...`);
   assert.deepEqual(vis.followers[0].tile, { x: 4, y: 6 });
 
   // Enter a door -> trail clears so followers trail in again
@@ -166,46 +166,69 @@ test("train: trail records previous tiles, resets on door, caps at 3 visible + N
   assert.equal(visibleFollowers(state, lies, receipts).followers.length, 0);
 });
 
-test("train: checkNpcReadLie fires once per NPC within 2 tiles", () => {
+test("train: checkNpcReadLie fires once per NPC within 2 tiles and records readAtMs", () => {
   const hostelNpc = MAPS.hostel.npcs[0];
   let state = createTrainState("hostel", { x: hostelNpc.at.x + 2, y: hostelNpc.at.y });
   const lies = [makeLie("l1", "I am in class")];
 
   const near = createMover("hostel", { x: hostelNpc.at.x + 2, y: hostelNpc.at.y }, "left");
-  const first = checkNpcReadLie(state, near, MAPS, lies);
+  const first = checkNpcReadLie(state, near, MAPS, lies, 5000);
   assert.ok(first.shout !== null);
   assert.equal(first.shout.npcId, hostelNpc.id);
   assert.ok(first.shout.line.includes("It says 'I am in class'."));
   assert.ok(first.shout.line.includes("hostel"));
+  assert.equal(first.state.readAt["l1"], 5000);
 
-  const second = checkNpcReadLie(first.state, near, MAPS, lies);
+  const second = checkNpcReadLie(first.state, near, MAPS, lies, 5500);
   assert.equal(second.shout, null);
 
   // Far away NPC on classroom map (> 2 tiles) does not trigger
   const classNpc = MAPS.classroom.npcs[0];
   const far = createMover("classroom", { x: classNpc.at.x + 5, y: classNpc.at.y }, "left");
-  const farCheck = checkNpcReadLie(second.state, far, MAPS, lies);
+  const farCheck = checkNpcReadLie(second.state, far, MAPS, lies, 6000);
   assert.equal(farCheck.shout, null);
 });
 
-test("train renderer: draws normal and busted followers and +N label", () => {
+test("train: shouldShowFollowerQuote shows only on born (1.5s) and NPC read (2s)", () => {
+  const f = { bornAtMs: 1000, readAtMs: 5000 };
+  assert.equal(shouldShowFollowerQuote(f, 1000), true);
+  assert.equal(shouldShowFollowerQuote(f, 1000 + BORN_QUOTE_MS - 1), true);
+  assert.equal(shouldShowFollowerQuote(f, 1000 + BORN_QUOTE_MS), false);
+  assert.equal(shouldShowFollowerQuote(f, 5000), true);
+  assert.equal(shouldShowFollowerQuote(f, 5000 + NPC_READ_QUOTE_MS - 1), true);
+  assert.equal(shouldShowFollowerQuote(f, 5000 + NPC_READ_QUOTE_MS), false);
+});
+
+test("train renderer: draws small normal & busted followers, small 24-char label, and avoids forbidden rects", () => {
   const { ctx, texts, fills } = mockCanvas();
   drawFollower(
     ctx,
-    { id: "l1", quote: "on it", busted: false, tile: { x: 1, y: 1 }, bornAtMs: 0 },
+    { id: "l1", quote: "on it", busted: false, tile: { x: 1, y: 1 }, bornAtMs: 0, readAtMs: null },
     16,
     16,
     500,
   );
   drawFollower(
     ctx,
-    { id: "l2", quote: "busted", busted: true, tile: { x: 2, y: 1 }, bornAtMs: 450 },
+    { id: "l2", quote: "busted", busted: true, tile: { x: 2, y: 1 }, bornAtMs: 450, readAtMs: null },
     32,
     16,
     500,
   );
   assert.ok(fills.includes("#ef4444"), "busted follower should render red");
 
-  drawFollowerLabel(ctx, 100, 100, "busted", true, 2);
-  assert.ok(texts.includes("busted +2"));
+  drawFollowerLabel(ctx, 100, 100, "123456789012345678901234567890", true);
+  assert.equal(texts[0].length, 24);
+  assert.equal(texts[0], "123456789012345678901...");
+
+  const playerRect = { x: 180, y: 140, w: 32, h: 32 };
+  const stationRect = { x: 170, y: 200, w: 64, h: 48 };
+  const bounds = { x: 8, y: 36, w: 784, h: 456 };
+  const spot = placeFollowerBubble(196, 180, 32, 80, 13, [playerRect, stationRect], bounds);
+  assert.ok(spot !== null);
+  const bubble = { x: spot.x - 40, y: spot.y - 6.5, w: 80, h: 13 };
+  const overlaps = (r: { x: number; y: number; w: number; h: number }) =>
+    bubble.x < r.x + r.w && r.x < bubble.x + bubble.w && bubble.y < r.y + r.h && r.y < bubble.y + bubble.h;
+  assert.equal(overlaps(playerRect), false);
+  assert.equal(overlaps(stationRect), false);
 });

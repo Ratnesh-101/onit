@@ -261,10 +261,10 @@ export default function OverGame({ game, paused, onFrame, runId }: Props) {
         play("pop");
       }
 
-      const npcCheck = checkNpcReadLie(trainRef.current, res.session.mover, MAPS, g.lies);
+      const npcCheck = checkNpcReadLie(trainRef.current, res.session.mover, MAPS, g.lies, now);
       if (npcCheck.shout !== null) {
         trainRef.current = npcCheck.state;
-        setNpcShout({ ...npcCheck.shout, untilMs: now + 4500 });
+        setNpcShout({ ...npcCheck.shout, untilMs: now + 2000 });
       } else if (latestRef.current.npcShout !== null && now >= latestRef.current.npcShout.untilMs) {
         setNpcShout(null);
       }

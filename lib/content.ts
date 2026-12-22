@@ -41,24 +41,28 @@ function shuffle<T>(list: T[], rand: () => number): T[] {
 // Balance notes: the report needs 185 minutes and is due 180 minutes after 09:00, and the
 // poster cannot follow it in time either, so both need more time. The playlist is due before
 // the lab record in the same room, so it eats the lab's time unless it is declined.
-// `jitter` is the largest number of 15 minute steps Daily mode may add to a deadline.
+// `jitter` is the largest number of 15 minute steps the seed may add to a deadline. Both modes use
+// the seed. Report and poster stay fixed: the report cannot move before 12:00, and the poster cannot
+// move later without the day stopping being a squeeze at all. Later deadlines keep 75+ minutes apart.
 const TASKS: (Omit<Task, "progress" | "status"> & { jitter: number })[] = [
   { id: "report", title: "Project report", owner: "iyer", place: "hostel", deadline: 720, workMinutes: 150, optional: false, jitter: 0 },
   { id: "poster", title: "Fest poster", owner: "kavya", place: "cafe", deadline: 795, workMinutes: 120, optional: false, jitter: 0 },
-  { id: "playlist", title: "Party playlist", owner: "kavya", place: "classroom", deadline: 930, workMinutes: 15, optional: true, jitter: 1 },
-  { id: "lab", title: "Lab record", owner: "iyer", place: "classroom", deadline: 1035, workMinutes: 20, optional: false, jitter: 1 },
-  { id: "deck", title: "Pitch deck", owner: "arjun", place: "cafe", deadline: 1230, workMinutes: 20, optional: false, jitter: 1 },
+  { id: "playlist", title: "Party playlist", owner: "kavya", place: "classroom", deadline: 930, workMinutes: 15, optional: true, jitter: 2 },
+  { id: "lab", title: "Lab record", owner: "iyer", place: "classroom", deadline: 1035, workMinutes: 20, optional: false, jitter: 2 },
+  { id: "deck", title: "Pitch deck", owner: "arjun", place: "cafe", deadline: 1230, workMinutes: 20, optional: false, jitter: 0 },
 ];
 
-export function makeTasks(seed: number, mode: Mode): Task[] {
+// The seed decides everything. `_mode` is kept so callers do not change; Normal is random per run
+// because the caller picks a random seed, Daily is the same for everyone on the same IST date.
+export function makeTasks(seed: number, _mode: Mode): Task[] {
   const rand = rng(seed);
   const tasks = TASKS.map(({ jitter, ...t }): Task => ({
     ...t,
-    deadline: t.deadline + (mode === "daily" ? Math.floor(rand() * (jitter + 1)) * 15 : 0),
+    deadline: t.deadline + Math.floor(rand() * (jitter + 1)) * 15,
     progress: 0,
     status: "open",
   }));
-  return mode === "daily" ? shuffle(tasks, rand) : tasks;
+  return shuffle(tasks, rand);
 }
 
 type Draft = Omit<TextPrompt, "id" | "at" | "ask"> & { asks: string[] };
@@ -81,6 +85,7 @@ const POSTER: Draft = {
   asks: [
     "I told everyone the poster is nearly ready! It is nearly ready, right?!",
     "Printer closes soon! Tell me my poster exists!",
+    "Half the group already asked for the poster link. Is it nearly ready?",
   ],
   starters: [
     "Honestly, it is not ready. I need one more hour.",
@@ -109,6 +114,7 @@ const DECK_FIRST: Draft = {
   asks: [
     "Investor call moved up. Where are we on the deck?",
     "Quick sync. Give me one real number on the deck.",
+    "Board wants a status on the deck before lunch. Where is it?",
   ],
   starters: [
     "Truth is, I am running behind on the deck.",
@@ -120,7 +126,7 @@ const DECK_FIRST: Draft = {
 const LAB: Draft = {
   personId: "iyer",
   taskId: "lab",
-  asks: ["Is your lab record complete? Yes or no.", "I have every lab record but yours. Explain."],
+  asks: ["Is your lab record complete? Yes or no.", "I have every lab record but yours. Explain.", "Lab record. Done or not done?"],
   starters: [
     "Not complete yet, sir. I am behind.",
     "The lab record is done, sir. I will bring it tomorrow.",
@@ -151,19 +157,19 @@ export const doneAsk = (taskId: string): string => DONE_ASKS[taskId] ?? "Good. S
 
 const SLOTS = [START_MINUTE + 6 * MINUTES_PER_SECOND, 650, 750, 890, 970, 1095];
 
-export function makeScript(seed: number, mode: Mode): TextPrompt[] {
+export function makeScript(seed: number, _mode: Mode): TextPrompt[] {
   // A different stream from makeTasks so the two do not move together.
   const rand = rng(seed ^ 0x5f3759df);
-  const daily = mode === "daily";
   // The first three stay in order: each must land while its answer can still change the plan.
-  const late = [DECK_FIRST, LAB];
-  const order = [REPORT, POSTER, PLAYLIST, ...(daily ? shuffle(late, rand) : late), DECK_SECOND];
+  // The report is always first and always asks "Started the report?".
+  const late = shuffle([DECK_FIRST, LAB], rand);
+  const order = [REPORT, POSTER, PLAYLIST, ...late, DECK_SECOND];
   return order.map(({ asks, starters, ...d }, i): TextPrompt => ({
     ...d,
     id: `text-${i + 1}`,
-    // The first text is always at real second 6. Later ones drift a little in Daily mode.
-    at: SLOTS[i] + (daily && i > 0 ? Math.floor(rand() * 5) * 5 - 10 : 0),
-    ask: asks[daily ? Math.floor(rand() * asks.length) : 0],
+    // The first text is always at real second 6. Later ones drift up to 10 minutes either way.
+    at: SLOTS[i] + (i > 0 ? Math.floor(rand() * 5) * 5 - 10 : 0),
+    ask: asks[Math.floor(rand() * asks.length)],
     starters: [...starters],
   }));
 }

@@ -91,8 +91,7 @@ export function frame(
 
   let mover = s.mover;
   if (work === null) {
-    const stepMs = STEP_MS + Math.min(36, game.lies.length * 12);
-    const moved = step(s.mover, maps, dtClamped, input.held, stepMs);
+    const moved = step(s.mover, maps, dtClamped, input.held, STEP_MS);
     mover = moved.mover;
     if (moved.entered !== null) {
       return {

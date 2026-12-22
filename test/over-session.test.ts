@@ -183,3 +183,41 @@ test("clock freezes during NPC dialogue (frozen) and room fades", () => {
   assert.equal(fadeRes.dt, 0);
   assert.equal(fadeRes.session.fade, 150);
 });
+
+test("walking speed is unchanged when game has multiple lies", () => {
+  const base = newGame("normal", 1);
+  const withLies = {
+    ...base,
+    lies: [
+      {
+        id: "l1",
+        at: 600,
+        personId: "kavya" as const,
+        taskId: "poster" as const,
+        text: "on my way",
+        excuseType: "wifi" as const,
+        claims: [],
+        actualPlace: "hostel" as const,
+        doneTaskIds: [],
+        punished: false,
+      },
+      {
+        id: "l2",
+        at: 610,
+        personId: "kavya" as const,
+        taskId: "poster" as const,
+        text: "almost there",
+        excuseType: "wifi" as const,
+        claims: [],
+        actualPlace: "hostel" as const,
+        doneTaskIds: [],
+        punished: false,
+      },
+    ],
+  };
+  const s = createSession(MAPS, { map: "hostel", tile: { x: 4, y: 4 }, facing: "down" });
+  const r1 = frame(s, MAPS, withLies, TAP_MS, idle({ held: ["down"] }));
+  const r2 = frame(r1.session, MAPS, withLies, STEP_MS, idle());
+  assert.equal(r2.session.mover.stepping, false);
+  assert.equal(r2.session.mover.tile.y, 5);
+});

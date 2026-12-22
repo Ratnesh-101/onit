@@ -1,4 +1,5 @@
 // The leaked group chat. Code owns every fact and verdict; banter is decoration.
+import { dateFromSeed } from "./daily.ts";
 import { score as scoreOf } from "./rules.ts";
 import type { GameState, Lie, PersonId, Receipt } from "./types.ts";
 
@@ -680,6 +681,7 @@ export function buildCard(state: GameState, said: string[] = []): Card {
   const score = scoreOf(state);
   const text = [
     `ON IT: ${rank}`,
+    ...(state.mode === "daily" ? [`Daily ${dateFromSeed(state.seed)}`] : []),
     `${lied ? "Worst line" : "Actual quote"}: "${worstQuote}"`,
     `Caught by: ${caughtBy}`,
     `Score: ${score}`,

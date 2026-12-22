@@ -68,15 +68,15 @@ test("script: six texts, first at second 6, covers the optional task, two per pe
   }
 });
 
-test("modes: normal is fixed, daily varies by seed and repeats for the same seed", () => {
-  assert.deepEqual(makeTasks(1, "normal"), makeTasks(99, "normal"));
-  assert.deepEqual(makeScript(1, "normal"), makeScript(99, "normal"));
-  assert.deepEqual(makeTasks(5, "daily"), makeTasks(5, "daily"));
-  assert.deepEqual(makeScript(5, "daily"), makeScript(5, "daily"));
+test("modes: the seed decides in both modes, same seed repeats in both", () => {
   const seeds = Array.from({ length: 20 }, (_, i) => 20261201 + i);
-  assert.ok(new Set(seeds.map((n) => JSON.stringify(makeTasks(n, "daily").map((t) => t.id)))).size > 1);
-  assert.ok(new Set(seeds.map((n) => JSON.stringify(makeTasks(n, "daily").map((t) => t.deadline).sort()))).size > 1);
-  assert.ok(new Set(seeds.map((n) => JSON.stringify(makeScript(n, "daily")))).size > 1);
+  for (const mode of ["normal", "daily"] as const) {
+    assert.deepEqual(makeTasks(5, mode), makeTasks(5, mode));
+    assert.deepEqual(makeScript(5, mode), makeScript(5, mode));
+    assert.ok(new Set(seeds.map((n) => JSON.stringify(makeTasks(n, mode).map((t) => t.id)))).size > 1);
+    assert.ok(new Set(seeds.map((n) => JSON.stringify(makeTasks(n, mode).map((t) => t.deadline).sort()))).size > 1);
+    assert.ok(new Set(seeds.map((n) => JSON.stringify(makeScript(n, mode)))).size > 1);
+  }
 });
 
 test("impossible to finish all 5 on time without negotiating, even with free walking", () => {
@@ -151,7 +151,8 @@ test("deadline: finishing exactly on time counts, optional miss is free", () => 
   s = tick(s, 100, { place: "cafe", working: true });
   assert.equal(task(s, "poster").status, "done");
   assert.equal(s.minute, 795);
-  s = tick({ ...quiet(newGame("normal", 1)), minute: 929 }, 1, idle);
+  const playlistDue = task(quiet(newGame("normal", 1)), "playlist").deadline;
+  s = tick({ ...quiet(newGame("normal", 1)), minute: playlistDue - 1 }, 1, idle);
   assert.equal(task(s, "playlist").status, "missed");
   assert.equal(s.trust.kavya, 25); // only the poster, which was already overdue
 });

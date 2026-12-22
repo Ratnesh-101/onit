@@ -5,12 +5,18 @@ import type { ReactElement } from "react";
 import type { MapId, Mover, NpcId, Station, TileMap } from "../../lib/over/types.ts";
 import { STEP_MS } from "../../lib/over/types.ts";
 import { interpolated } from "../../lib/over/move.ts";
-import { trainStepMs } from "../../lib/over/train.ts";
+import { shouldShowFollowerQuote } from "../../lib/over/train.ts";
 import type { Follower } from "../../lib/over/train.ts";
 import type { Task } from "../../lib/types.ts";
 import { pct as taskPct } from "../../lib/progress.ts";
 import { drawAtmosphere } from "./atmosphere.ts";
-import { drawFollower, drawFollowerLabel } from "./train.ts";
+import {
+  drawFollower,
+  drawFollowerLabel,
+  measureFollowerLabel,
+  placeFollowerBubble,
+} from "./train.ts";
+import type { Rect } from "./train.ts";
 import {
   NPC_NAMES,
   TILE_SIZE,
@@ -69,8 +75,6 @@ function drawFrame(
     fast,
     fade,
     followers = [],
-    extraFollowers = 0,
-    lieCount = 0,
     npcShout = null,
     helpableNpcs = [],
   } = props;
@@ -83,7 +87,7 @@ function drawFrame(
   const map = maps[mover.map];
   if (!map) return;
 
-  const pos = interpolated(mover, trainStepMs(lieCount));
+  const pos = interpolated(mover, STEP_MS);
   const cam = computeCamera(map.w, map.h, pos.x, pos.y, VIEW_W, VIEW_H);
 
   const toScreen = (wx: number, wy: number): { x: number; y: number } => ({
@@ -121,7 +125,7 @@ function drawFrame(
     drawFollower(ctx, f, f.tile.x * TILE_SIZE, f.tile.y * TILE_SIZE, now);
   }
 
-  const walkFrame = mover.stepping ? 1 + (Math.floor((mover.t / trainStepMs(lieCount)) * 2) % 2) : 0;
+  const walkFrame = mover.stepping ? 1 + (Math.floor((mover.t / STEP_MS) * 2) % 2) : 0;
   drawPlayer(
     ctx,
     Math.round(pos.x * TILE_SIZE),
@@ -161,12 +165,40 @@ function drawFrame(
     }
   }
 
-  // Follower quote labels and +N overflow badge
-  for (let i = 0; i < followers.length; i += 1) {
-    const f = followers[i];
-    const p = toScreen(f.tile.x * TILE_SIZE + TILE_SIZE / 2, f.tile.y * TILE_SIZE);
-    const extra = i === followers.length - 1 ? extraFollowers : 0;
-    drawFollowerLabel(ctx, p.x, p.y - 10, f.quote, f.busted, extra);
+  // Transient follower quote bubbles (only on lie birth 1.5s or NPC read 2s),
+  // placed so they never overlap the player, stations, or HUD.
+  const tilePx = TILE_SIZE * cam.scale;
+  const playerScreen = toScreen(pos.x * TILE_SIZE, pos.y * TILE_SIZE);
+  const forbidden: Rect[] = [
+    {
+      x: playerScreen.x - 4,
+      y: playerScreen.y - (workingTaskId !== null ? 20 : 4),
+      w: tilePx + 8,
+      h: tilePx + (workingTaskId !== null ? 24 : 8),
+    },
+  ];
+  for (const st of map.stations) {
+    const sp = toScreen(st.at.x * TILE_SIZE, st.at.y * TILE_SIZE);
+    forbidden.push({
+      x: sp.x - 16,
+      y: sp.y - 26,
+      w: tilePx + 32,
+      h: tilePx + 30,
+    });
+  }
+  if (fast) {
+    forbidden.push({ x: VIEW_W - 110, y: 0, w: 110, h: 36 });
+  }
+  const bubbleBounds: Rect = { x: 8, y: 36, w: VIEW_W - 16, h: VIEW_H - 64 };
+
+  for (const f of followers) {
+    if (!shouldShowFollowerQuote(f, now)) continue;
+    const p = toScreen(f.tile.x * TILE_SIZE + TILE_SIZE / 2, f.tile.y * TILE_SIZE + TILE_SIZE / 2);
+    const { text, w, h } = measureFollowerLabel(ctx, f.quote);
+    const spot = placeFollowerBubble(p.x, p.y, tilePx, w, h, forbidden, bubbleBounds);
+    if (!spot) continue;
+    drawFollowerLabel(ctx, spot.x, spot.y, text, f.busted);
+    forbidden.push({ x: spot.x - w / 2, y: spot.y - h / 2, w, h });
   }
 
   // Facing station prompt: "E: <label> 40%"

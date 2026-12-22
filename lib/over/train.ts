@@ -4,9 +4,9 @@ import { STEP_MS } from "./types.ts";
 import type { MapId, Mover, NpcId, Tile, TileMap } from "./types.ts";
 
 export const MAX_VISIBLE_FOLLOWERS = 3;
-export const LIE_QUOTE_MAX = 28;
-export const LIE_STEP_PENALTY_MS = 12;
-export const MAX_STEP_PENALTY_MS = 36;
+export const LIE_QUOTE_MAX = 24;
+export const BORN_QUOTE_MS = 1500;
+export const NPC_READ_QUOTE_MS = 2000;
 
 const TRAIL_MAX = 12;
 const NPC_READ_RADIUS = 2;
@@ -17,6 +17,7 @@ export type Follower = {
   busted: boolean;
   tile: Tile;
   bornAtMs: number;
+  readAtMs: number | null;
 };
 
 export type TrainState = {
@@ -24,17 +25,35 @@ export type TrainState = {
   lastTile: Tile;
   trail: Tile[];
   bornAt: Record<string, number>;
+  readAt: Record<string, number>;
   seenLieIds: string[];
   npcRead: Partial<Record<NpcId, boolean>>;
 };
 
 export function formatLieQuote(text: string): string {
   if (text.length <= LIE_QUOTE_MAX) return text;
-  return `${text.slice(0, LIE_QUOTE_MAX)}...`;
+  return `${text.slice(0, LIE_QUOTE_MAX - 3)}...`;
 }
 
-export function trainStepMs(lieCount: number, baseStepMs: number = STEP_MS): number {
-  return baseStepMs + Math.min(MAX_STEP_PENALTY_MS, Math.max(0, lieCount) * LIE_STEP_PENALTY_MS);
+export function trainStepMs(_lieCount: number, baseStepMs: number = STEP_MS): number {
+  return baseStepMs;
+}
+
+export function shouldShowFollowerQuote(
+  follower: Pick<Follower, "bornAtMs" | "readAtMs">,
+  nowMs: number,
+): boolean {
+  if (nowMs - follower.bornAtMs >= 0 && nowMs - follower.bornAtMs < BORN_QUOTE_MS) {
+    return true;
+  }
+  if (
+    follower.readAtMs !== null &&
+    nowMs - follower.readAtMs >= 0 &&
+    nowMs - follower.readAtMs < NPC_READ_QUOTE_MS
+  ) {
+    return true;
+  }
+  return false;
 }
 
 export function createTrainState(map: MapId, tile: Tile): TrainState {
@@ -43,6 +62,7 @@ export function createTrainState(map: MapId, tile: Tile): TrainState {
     lastTile: { x: tile.x, y: tile.y },
     trail: [],
     bornAt: {},
+    readAt: {},
     seenLieIds: [],
     npcRead: {},
   };
@@ -95,6 +115,7 @@ export function updateTrainState(
       lastTile,
       trail,
       bornAt,
+      readAt: state.readAt,
       seenLieIds,
       npcRead: state.npcRead,
     },
@@ -122,6 +143,7 @@ export function visibleFollowers(
       busted: bustedIds.has(lie.id),
       tile: state.trail[i],
       bornAtMs: state.bornAt[lie.id] ?? 0,
+      readAtMs: state.readAt[lie.id] ?? null,
     });
   }
 
@@ -140,6 +162,7 @@ export function checkNpcReadLie(
   mover: Pick<Mover, "map" | "tile">,
   maps: Record<MapId, TileMap>,
   lies: readonly Lie[],
+  nowMs: number = 0,
 ): { state: TrainState; shout: { npcId: NpcId; line: string } | null } {
   if (lies.length === 0) return { state, shout: null };
 
@@ -155,6 +178,7 @@ export function checkNpcReadLie(
     return {
       state: {
         ...state,
+        readAt: { ...state.readAt, [latest.id]: nowMs },
         npcRead: { ...state.npcRead, [npc.id]: true },
       },
       shout: {

@@ -94,7 +94,7 @@ export default function Title({ onStart }: { onStart: (mode: Mode) => void }) {
             className={styles.modeBtn}
             onClick={() => onStart("normal")}
           >
-            Normal
+            NORMAL: a new day every run
           </button>
           <button
             type="button"
@@ -102,7 +102,7 @@ export default function Title({ onStart }: { onStart: (mode: Mode) => void }) {
             className={`${styles.modeBtn} ${styles.daily}`}
             onClick={() => onStart("daily")}
           >
-            Daily
+            DAILY: same day for everyone. Compare scores.
           </button>
         </div>
 
