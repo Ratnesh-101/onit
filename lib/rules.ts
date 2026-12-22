@@ -4,6 +4,7 @@ import {
 } from "./content.ts";
 import { PIP_COST } from "./boss/contract.ts";
 import type { Pips, Stats } from "./boss/contract.ts";
+import type { PropEffect } from "./over/props.ts";
 import { formatTime, pct } from "./progress.ts";
 import type {
   Claim, ClaimSnapshot, ExcuseType, GameState, Lie, Mode, NpcId, PersonId, PlaceId, Receipt, ReplyResult, Task, TaskId, TextPrompt, Verdict, Where,
@@ -597,4 +598,28 @@ export function score(s: GameState): number {
     s.tasks.filter((t) => t.status === "done").length
     + Object.values(s.trust).reduce((a, b) => a + b, 0)
     - 15 * s.lies.length);
+}
+
+// Applies a prop's game effect to the run. Pure: returns a new state. Foresight never drops below 0.
+// The lab record gains `labPct` percent of its work, never past 90% (a finished record is left alone).
+export function applyPropEffect(s: GameState, effect: PropEffect): GameState {
+  let next = s;
+  if (effect.foresight !== undefined) {
+    const pips = s.pips ?? NO_PIPS();
+    next = { ...next, pips: { ...pips, focus: Math.max(0, pips.focus - 1) as Pips } };
+  }
+  if (effect.minutes !== undefined) {
+    next = { ...next, minute: Math.min(END_MINUTE, next.minute + effect.minutes) };
+  }
+  if (effect.labPct !== undefined) {
+    next = {
+      ...next,
+      tasks: next.tasks.map((t) => {
+        if (t.id !== "lab" || t.status !== "open") return t;
+        const cap = t.workMinutes * 0.9;
+        return { ...t, progress: Math.max(t.progress, Math.min(cap, t.progress + (t.workMinutes * effect.labPct!) / 100)) };
+      }),
+    };
+  }
+  return next;
 }

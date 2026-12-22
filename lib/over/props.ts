@@ -100,7 +100,7 @@ export const PROPS: readonly PropDef[] = [
   },
   {
     id: "register",
-    map: "campus",
+    map: "classroom",
     verb: "Check",
     lines: ["Your name. Absent. Absent. Absent. 'On the way'. Absent."],
   },
@@ -144,7 +144,7 @@ export const PROPS: readonly PropDef[] = [
   },
   {
     id: "cooler",
-    map: "campus",
+    map: "gym",
     verb: "Listen",
     lines: ["Bunty's gossip corner. Today's gossip is you."],
   },

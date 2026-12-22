@@ -156,7 +156,7 @@ test("two tasks: clause task wins; two or more with no clear one drops progress 
 
 test("progress survives phone open/close, room change, Space fast forward, stop and resume", () => {
   let game = { ...newGame("normal", 1), nextText: 6 }; // suppress script texts
-  let sess = createSession(MAPS, { map: "hostel", tile: { x: 6, y: 4 }, facing: "up" });
+  let sess = createSession(MAPS, { map: "hostel", tile: { x: 6, y: 7 }, facing: "up" });
 
   // Start working on report with Space fast forward
   let f = frame(sess, MAPS, game, 100, { held: [], ePressed: true, space: true, frozen: false });
@@ -190,7 +190,7 @@ test("progress survives phone open/close, room change, Space fast forward, stop 
   assert.equal(task(game, "report").progress, p2);
 
   // Resume work
-  sess = createSession(MAPS, { map: "hostel", tile: { x: 6, y: 4 }, facing: "up" });
+  sess = createSession(MAPS, { map: "hostel", tile: { x: 6, y: 7 }, facing: "up" });
   f = frame(sess, MAPS, game, 100, { held: [], ePressed: true, space: false, frozen: false });
   sess = f.session;
   game = tick(game, f.dt, { place: f.place, working: f.working, taskId: f.taskId });

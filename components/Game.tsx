@@ -8,7 +8,9 @@ import { buildCard, buildEnding, buildLeak, GROUP_NAME } from "../lib/leak.ts";
 import type { ChatLine } from "../lib/leak.ts";
 import { seedFor } from "../lib/daily.ts";
 import { setDuck, setLayers, setScene, setTick, startMusic, stopMusic, toggleMute } from "../lib/music.ts";
-import { answer, expire, newGame, reckon, tick } from "../lib/rules.ts";
+import { answer, applyPropEffect, expire, newGame, reckon, tick } from "../lib/rules.ts";
+import { newPropState, secretsCount } from "../lib/over/props.ts";
+import type { PropResult, PropState } from "../lib/over/props.ts";
 import { isMuted, play, setMuted } from "../lib/sound.ts";
 import { ARJUN_BANNER, beat, endingLine, introSeen, markIntroSeen, resetBeats } from "../lib/story.ts";
 import type { GameState, Mode, PersonId, Receipt, ReplyResult, Where } from "../lib/types.ts";
@@ -92,6 +94,9 @@ export default function Game() {
   // THE YES-MAN flag. Default is the contract constant; ?yesman=1 / ?yesman=0 overrides it (client only).
   const [yesman, setYesman] = useState(YESMAN);
   const [bossStage, setBossStage] = useState<null | "intro" | "fight">(null);
+  // Interactive props: presses per prop, and the real-clock second the scorch mark fades (0 = none).
+  const [propState, setPropState] = useState<PropState>(newPropState);
+  const [scorchUntil, setScorchUntil] = useState(0);
 
   useEffect(() => {
     const flag = new URLSearchParams(window.location.search).get("yesman");
@@ -147,6 +152,8 @@ export default function Game() {
     setArjunBanner(true);
     setLayers(0);
     startMusic();
+    setPropState(newPropState());
+    setScorchUntil(0);
     setGame({ ...newGame(mode, seedFor(mode)), place: "hostel" });
   }, []);
 
@@ -172,6 +179,13 @@ export default function Game() {
     setArjunBanner(false);
     setStoryNotice("");
     setGame(null);
+  }, []);
+
+  // A prop press: its state is kept for the end card, its effect goes into the run.
+  const onProp = useCallback((result: PropResult, realSeconds: number) => {
+    setPropState(result.state);
+    if (result.effect.scorchSeconds !== undefined) setScorchUntil(realSeconds + result.effect.scorchSeconds);
+    setGame((g) => (g ? applyPropEffect(g, result.effect) : g));
   }, []);
 
   const onState = useCallback((place: Where, working: boolean) => {
@@ -394,6 +408,7 @@ export default function Game() {
         <EndCard
           key={runId}
           card={buildCard(game, said.current)}
+          secrets={secretsCount(propState)}
           won={game.over === "won"}
           ending={endingLine(game)}
           onRestart={() => start(game.mode)}
@@ -448,7 +463,8 @@ export default function Game() {
         <div className={styles.map}>
           {plain ? rooms : (
             <MapBoundary key={runId} fallback={rooms}>
-              <OverGame key={`${runId}:${yesman}`} game={game} paused={paused} onFrame={onFrame} runId={runId} yesman={yesman} />
+              <OverGame key={`${runId}:${yesman}`} game={game} paused={paused} onFrame={onFrame} runId={runId} yesman={yesman}
+                propState={propState} onProp={onProp} scorched={scorchUntil > game.realSeconds} />
             </MapBoundary>
           )}
         </div>
