@@ -4,7 +4,7 @@ Play: https://onit.auditready.studio (backup: https://onit-one-sigma.vercel.app)
 
 Judging? Start with [docs/judge-guide.md](docs/judge-guide.md). It takes 90 seconds.
 
-Status, checked on the live site on 22 December 2026 around 15:45 IST: the day, the typed replies, the leak and the receipts are live. The boss fight is live only behind the links below. Anything marked TODO is not live yet.
+Status, checked on the live site on 22 December 2026 around 15:58 IST: the day, the typed replies, the leak, the receipts, and the Yes-Man boss as the normal ending of a won day are live. Also live: the painted boss, player and arena art, the intro film, the forging scene, the title film, Foresight danger zones, the Gym interior, fixed class times, and 16 E interactions. The Yes-Man voice is not live yet. Anything marked TODO is not live yet.
 
 ## The problem
 
@@ -18,10 +18,12 @@ ON IT is that habit as a game. You told everyone "on it" and started none of it.
 
 - The day runs from 09:00 to 21:00 in about 4 real minutes. Time stops while you answer a text.
 - You have 5 tasks, 4 of them mandatory, in three places: Hostel desk, Classroom and Cafe. The deadlines overlap.
+- Classes in the Classroom start at 10:00, 13:00 and 16:00.
 - Prof Iyer, Kavya and Arjun text you. Type your own reply (up to 200 characters) or pick one of three starters.
 - Trust starts at 60 with each person. If anyone reaches 0, you lose. Reach 21:00 and you win.
 - About 15 seconds of play after your first lie, Kavya makes a group called "people waiting on him". It quotes your exact words. Then the receipts show what you said, what you claimed, what was true and the verdict. Lies are checked again at 14:00, 18:00 and the end of the day.
 - Rohan, Meera and Chotu Bhaiya are around campus. Talk to them. Each can help once.
+- There are 16 E interactions around campus. The SECRETS counter shows how many you have found, out of 16.
 
 What a reply does:
 
@@ -64,7 +66,7 @@ The fight also has touch buttons.
 
 At 21:00 you meet the thing you built all day: a smiling man in a suit of chat bubbles that all say "on it".
 
-**Where it is today:** open the fight directly with a test link, or play a full day at [/?yesman=1](https://onit.auditready.studio/?yesman=1) and survive to reach it. In the normal game a won day still ends in a meeting instead, where you get 40 seconds to type which lies you own up to. TODO: make the fight the normal ending.
+**Where it is today:** a won day ends in this fight. You can also open it directly with a test link, or play a full day at [/?yesman=1](https://onit.auditready.studio/?yesman=1) and survive to reach it.
 
 Your day decides the fight:
 
@@ -72,9 +74,11 @@ Your day decides the fight:
 |---|---|---|
 | Food, 30 game minutes per point | Cafe counter | 3, 4 or 5 hearts, and 0, 1 or 2 chai |
 | Strength, 45 game minutes per point | Gym | Damage x1, x1.5 or x2 |
-| Foresight (called Focus in the game today), 45 game minutes per point | Study with Meera, in the Classroom | Longer warning before each attack: 0.45, 0.6 or 0.8 seconds |
+| Foresight (called Focus in the game today), 45 game minutes per point | Study with Meera, in the Classroom | Longer warning before each attack: 0.45, 0.65 or 0.9 seconds. Danger zones show on the ground |
 | Finished tasks | The task desks | Weapon rarity |
-| Lies | Your phone | 10 more boss health each, up to 3 |
+| Lies | Your phone | 20 more boss health each, up to 3 |
+
+The boss has 210 health, plus 20 for each lie.
 
 Each stat goes up to 2 points. Time spent on stats is time not spent on tasks.
 
@@ -86,6 +90,8 @@ Each stat goes up to 2 points. Time spent on stats is time not spent on tasks.
 | Highlighter | Rare | 2 mandatory tasks | x1 | longer reach |
 | Draft | Common | 1 mandatory task | x0.9 | none |
 | Typo | Broken | none | x0.8 | none |
+
+Your weapon is forged in a scene you can watch.
 
 **Truth breaks.** At 60% and 25% health the fight stops. The game shows one of your lies and what the log says, and you have 25 seconds to type the truth. The truth does 8 damage. Another excuse heals him by 4. If you told no lies, he asks for one more favour and you have to say no.
 
@@ -99,12 +105,8 @@ Each stat goes up to 2 points. Time spent on stats is time not spent on tasks.
 
 The test links use three sample lies. A real day uses your own words.
 
-**TODO, built or planned but not live yet:**
+**TODO, not live yet:**
 
-- TODO: the painted boss, player and arena art. The live fight uses simple shapes drawn in code.
-- TODO: the intro film, the new weapon forging scene and the title film.
-- TODO: Foresight danger zones on the ground, and warning times of 0.45, 0.65 and 0.9 seconds.
-- TODO: classes at fixed times and a gym interior. Today both are single stations.
 - TODO: the Yes-Man's voice.
 - TODO: the fight filling the whole window. At 1366x768 there is an empty strip below it today.
 
@@ -150,7 +152,7 @@ Read the second number with care. It is the same 40 replies, and I used them to 
 
 **Not measured:** how accurate the truth break and meeting judges are, and how good the Groq and Gemini fallbacks are. No player study has been done.
 
-**Automated tests:** 360 passed, 0 failed on 22 December 2026. They include bots: always lying loses, doing nothing loses, and being honest, saying no and working wins.
+**Automated tests:** 411 tests pass on 22 December 2026. They include bots: always lying loses, doing nothing loses, and being honest, saying no and working wins.
 
 ## Run it locally
 
@@ -176,12 +178,12 @@ To repeat the 40 reply test against a server of your choice, set `EVAL_URL` and 
 
 | Part | How it was made |
 |---|---|
-| Code | Written with AI coding agents, with worker drafts through ASI:One |
+| Code | Written with AI coding agents |
 | Live replies | OpenAI, with Groq and Gemini behind it |
-| Day art and the current fight art | Drawn in code |
-| Boss art and intro film | Supplied as an art pack. TODO (author): name the tool that made them. Not live yet |
-| Music and sound live today | Generated in code with Web Audio. No audio files |
-| New boss music loop and film sound | Audio files from the same art pack. TODO (author): name the tool. Not live yet |
-| Yes-Man voice | Three samples made with OpenAI text to speech (`gpt-4o-mini-tts`). Not live yet |
+| Day art | Drawn in code |
+| Boss, player and arena art, intro film, title film | Made with an AI model. All original |
+| Forging scene | Made with an AI model. All original |
+| Music and sound live today | Generated in code with Web Audio. Boss music loop made with an AI model |
+| Yes-Man voice | Three samples made with OpenAI text to speech (`gpt-4o-mini-tts`). Not live yet. TODO: voice |
 
-All original, with no third-party game assets. TODO (author): confirm this for the supplied art pack too. The characters are fictional.
+All original, with no third-party game assets. TODO (author): confirm rights for the art, film and music. The characters are fictional.

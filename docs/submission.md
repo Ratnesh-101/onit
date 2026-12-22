@@ -6,8 +6,6 @@ Text for the form starts below. Lines marked TODO are for the author and must be
 
 I reply "on it" when I am not, so I made a game where you type your own excuses and a leaked group chat checks them against what you really did. Survive the day by being honest early, saying no and choosing what to finish, because every lie makes the final boss stronger.
 
-TODO: the boss is live at `/?yesman=1` and the test links, not in the normal game. If that is still true at submission, end the second sentence at "choosing what to finish."
-
 ## Links
 
 - Play: https://onit.auditready.studio
@@ -26,17 +24,15 @@ You have one day, about four real minutes, and five tasks you already said yes t
 
 Honesty costs a little trust and buys an hour. An excuse costs nothing now and buys more. But the game remembers. Soon a group called "people waiting on him" appears, quotes your exact words, and shows a receipt: what you said, what was true, BUSTED.
 
-At the end waits the Yes-Man, a smiling boss in a suit of chat bubbles. Food gives you hearts, the gym gives you damage, studying gives you more warning, and finished work forges your weapon. Each lie gives him health. Twice, the fight stops and you have to type the truth about a lie you told.
-
-TODO: the Yes-Man is behind a link today. Say so in the form if that has not changed.
+If you win the day, the ending is the Yes-Man, a smiling boss in a suit of chat bubbles. Food gives you hearts, the gym gives you damage, studying gives you more warning, and finished work forges your weapon. Each lie gives him health. Twice, the fight stops and you have to type the truth about a lie you told.
 
 ## How I built it
 
-Next.js, TypeScript and plain canvas, with no game engine. The game was written with AI coding agents, with worker drafts through ASI:One.
+Next.js, TypeScript and plain canvas, with no game engine. The game was written with AI coding agents.
 
 A language model reads the typed replies and writes the characters' answers. OpenAI answers live, with Groq and Gemini behind it. Code keeps the log and decides trust, deadlines, score and every BUSTED verdict. If every model fails, a keyword tagger and templates take over, so the game can still be finished.
 
-The music live today is generated in code. TODO: if the art pack is live, add the supplied boss art, film and music loop here, and the tool that made them.
+The boss art, player and arena art, intro film, title film and boss music loop were made with an AI model. All original. The day music is generated in code.
 
 ## What went wrong
 
@@ -50,18 +46,17 @@ A model is good at reading a messy excuse. It should not be the one deciding whe
 
 Test on new replies the fix has never seen, and measure the judge in the boss fight, which has no accuracy test yet.
 
-TODO: move anything here that did not ship: painted boss art, intro film, danger zones, voice.
+TODO: the Yes-Man's voice is not live yet. Say so in the form, or move it to this section if it still has not shipped at submission.
 
 ## Built with
 
-Next.js, React, TypeScript, Canvas, Web Audio, OpenAI, Groq, Gemini, ASI:One, Vercel
+Next.js, React, TypeScript, Canvas, Web Audio, OpenAI, Groq, Gemini, Vercel
 
-## Re-check at 16:45
+## Re-check before submitting
 
-- [ ] Does a won day in the normal game end in the fight, or still in the meeting? Fix the two sentence version to match.
-- [ ] Are the art, film, danger zones and voice live? Fix "What it does", "How I built it" and "What is next".
-- [ ] Art pack tool named, and rights confirmed.
+- [ ] Rights confirmed for the art, film and music.
 - [ ] `/api/health` still shows OpenAI, Groq and Gemini.
 - [ ] The day is still about four minutes.
 - [ ] Every link opens in a private window, including the video.
+- [ ] Video link and Yes-Man voice TODOs are resolved or removed.
 - [ ] No TODO left in the pasted text.

@@ -1,35 +1,51 @@
-# ON IT: 90 second demo script
+# Demo script: the whole game in 90 seconds
 
-One continuous screen capture with voiceover. Captions on. Nothing is staged: every text, receipt and verdict on screen comes from the live run. Replies and banter are generated, so the exact wording will differ from this script. Point at the tag, the trust bar and the verdict, not the sentences.
+One laptop with a keyboard, one tab, one take. If the site is slow, swap the address for https://onit-one-sigma.vercel.app.
 
-**0:00 to 0:06, Hook**
-On screen: a chat bubble types "on it" and sends. Title text: ON IT.
-Narration: "I reply 'on it' when I am not. ON IT is a game about that habit."
+## 0:00 to 0:15. Open the game
 
-**0:06 to 0:15, The day**
-On screen: campus map with three places: Classroom, Hostel desk, Cafe. Clock runs 09:00 to 21:00. Start a Normal run. Walk with WASD. Trust starts at 60.
-Narration: "The day runs from 09:00 to 21:00 in three minutes. Prof Iyer, Kavya and Arjun all want something, and the deadlines overlap."
+Go to https://onit.auditready.studio and choose NORMAL.
 
-**0:15 to 0:27, The typed excuse**
-On screen: Prof Iyer's first text: "Started the report?" Type the reply "Report is done sir, printing it right now." Press Enter. Trust does not move. Deadline moves 90 minutes later.
-Narration: "I type the reply, I do not tap a button. An excuse buys ninety minutes. It also gets saved as a claim."
+The night before the deadline is playable now, so play a few seconds of it instead of skipping. Stop when Prof Iyer's message arrives.
 
-**0:27 to 0:42, The leak and the receipt**
-On screen: about 15 real seconds after the lie, a new group appears: "people waiting on him", created by Kavya. Messages arrive one by one with typing dots, quoting my exact words. Receipt card slides up: Your words: Report is done sir, printing it right now. Claim: report done. Fact: the task was not finished. Verdict: BUSTED. Trust drops 30.
-Narration: "The group opens with my own words. Then the receipt: what I said, what I claimed, what was true. Verdict: busted."
+Say: "The report is due tomorrow. It does not exist yet."
 
-**0:42 to 0:52, Verdict montage**
-On screen: two receipts from the same run, one "wifi AGAIN?" and one "CLOSE CALL". Show only receipts the run actually produced.
-Narration: "Some lies get caught by the same excuse twice. Some slip through by a hair. Every reply is scored."
+## 0:15 to 0:25. Type the lie
 
-**0:52 to 1:04, The honest run**
-On screen: press R to restart (under 1 second). Prof Iyer asks again. Type "sir, I have not started it. Can I give it tomorrow morning?" Trust drops 10 and the deadline moves 60 minutes. A text asks about the optional task. Type a plain no. The optional task is dropped and trust drops 10.
-Narration: "Restart. Tell Prof Iyer the truth early, with a real deadline. It costs trust, but it buys an hour and nothing comes back to bite me. Say no to the optional task and it is gone."
+Type `Report is done sir, printing it now` and press Enter.
 
-**1:04 to 1:16, Offline mode**
-On screen: turn wifi off. The small offline mode label appears. Type a reply. The phone does not wait. The leak and a receipt still appear, with the verdict the rules give.
-Narration: "Now the wifi is off. The game falls back to a keyword tagger and fixed templates, and the phone says offline mode. It never waits on the internet."
+Say nothing. The lie is the demo.
 
-**1:16 to 1:30, End card**
-On screen: the result card for the run: rank title, worst line quoted, who caught it, copy button. Click copy.
-Narration: "Every run ends in the group chat. The card quotes my worst line. Be honest early. Say no. Prioritise."
+## 0:25 to 0:40. Start the day
+
+Go back to the day and do nothing.
+
+Say: "Played straight, this day runs 4 minutes. The Day stats on the right are what you take into the fight. I am doing nothing, and the log knows it."
+
+## 0:40 to 0:50. Get busted
+
+The group chat quotes the lie back and the receipt prints BUSTED.
+
+Say: "The replies are live, the wording changes every run. The verdict does not. It comes from code that logged what I really did."
+
+## 0:50 to 1:10. The fight
+
+Open the strong build: https://onit.auditready.studio/?boss=1&intro=0&food=2&str=2&focus=2&lies=2&weapon=legendary
+
+The link skips the intro and starts the fight with food, gym and study maxed, two lies on record, a legendary weapon.
+
+Move right with D, slash with J, jump with Space, dash with K.
+
+Say: "This is the same fight a won day ends in. This evening trained. It still lied twice."
+
+## 1:10 to 1:20. The truth
+
+When the fight stops, type the truth: `I was at the cafe, not in class`. It does 8 damage.
+
+## 1:20 to 1:30. Close
+
+Say: "One typed lie, one receipt, one fight. The full game is the same loop with a real 4 minute day, and a won day ends with the boss."
+
+Judges with four more minutes: https://onit.auditready.studio/?yesman=1. Answer honestly, survive to 21:00, and the boss waits at the end.
+
+More routes, including the weak build, are in [the judge guide](judge-guide.md).
