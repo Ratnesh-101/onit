@@ -296,6 +296,12 @@ export default function BossFight({ setup, onDone }: Props) {
     let last = -1;
     let acc = 0;
     const loop = (ms: number) => {
+      // The world waits for the art: nothing may hurt a player who cannot see it yet.
+      if (!artReady.current) {
+        last = -1;
+        raf = requestAnimationFrame(loop);
+        return;
+      }
       if (last < 0) last = ms;
       acc += Math.min(250, ms - last) / 1000;
       last = ms;
