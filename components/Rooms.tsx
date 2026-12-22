@@ -13,6 +13,20 @@ const IDS: PlaceId[] = ["classroom", "hostel", "cafe"];
 export default function Rooms({ tasks, paused, onState }: Props) {
   const [place, setPlace] = useState<PlaceId>("hostel");
   const [held, setHeld] = useState(false);
+  const [touchOrNarrow, setTouchOrNarrow] = useState(false);
+
+  useEffect(() => {
+    const check = () => {
+      setTouchOrNarrow(
+        window.matchMedia("(pointer: coarse)").matches ||
+          navigator.maxTouchPoints > 0 ||
+          window.innerWidth < 700,
+      );
+    };
+    check();
+    window.addEventListener("resize", check);
+    return () => window.removeEventListener("resize", check);
+  }, []);
   const task = tasks
     .filter((t) => t.status === "open" && t.place === place)
     .sort((a, b) => a.deadline - b.deadline)[0];
@@ -63,8 +77,15 @@ export default function Rooms({ tasks, paused, onState }: Props) {
       </div>
       <button type="button" className={styles.work} disabled={paused || !task}
         onPointerDown={() => setHeld(true)} onPointerUp={() => setHeld(false)}
-        onPointerLeave={() => setHeld(false)}>
-        {!task ? "Nothing to work on here" : working ? `Working: ${task.title}` : `Hold E to work on: ${task.title}`}
+        onPointerLeave={() => setHeld(false)} onPointerCancel={() => setHeld(false)}
+        onContextMenu={(e) => e.preventDefault()}>
+        {!task
+          ? "Nothing to work on here"
+          : working
+            ? `Working: ${task.title}`
+            : touchOrNarrow
+              ? `Hold to work on: ${task.title}`
+              : `Hold E to work on: ${task.title}`}
       </button>
     </div>
   );

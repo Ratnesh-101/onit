@@ -9,7 +9,12 @@ import styles from "./Leak.module.css";
 
 type Props = { lines: ChatLine[]; receipts: Receipt[]; title?: string; onDone(): void };
 
-const STAMP: Record<Verdict, string> = { BUSTED: "BUSTED", WIFI_AGAIN: "WIFI AGAIN?", CLOSE_CALL: "CLOSE CALL" };
+const STAMP: Record<Verdict, string> = {
+  BUSTED: "BUSTED",
+  WIFI_AGAIN: "WIFI AGAIN?",
+  CLOSE_CALL: "CLOSE CALL",
+  CONTRADICTED: "CONTRADICTED",
+};
 
 function Avatar({ who }: { who: PersonId }) {
   return (
@@ -62,6 +67,13 @@ export default function Leak({ lines, receipts, title = GROUP_NAME, onDone }: Pr
     else setPanel(true);
   }, [next, seen]);
 
+  const skip = useCallback(() => {
+    if (panel) return;
+    setSeen(lines);
+    setDots(false);
+    setPanel(true);
+  }, [lines, panel]);
+
   // Silence to read the last message, then dots, then the next one. The receipts open after a beat.
   useEffect(() => {
     if (panel) return;
@@ -109,7 +121,7 @@ export default function Leak({ lines, receipts, title = GROUP_NAME, onDone }: Pr
   }, [seen, dots]);
 
   return (
-    <div className={styles.overlay} onClick={panel ? undefined : advance} role="dialog" aria-modal="true" aria-label={title}>
+    <div className={styles.overlay} onClick={panel ? undefined : skip} role="dialog" aria-modal="true" aria-label={title}>
       <section className={styles.phone}>
         <header className={styles.header}>
           <div className={styles.stack}>
@@ -177,7 +189,7 @@ export default function Leak({ lines, receipts, title = GROUP_NAME, onDone }: Pr
                   <dt>What you claimed</dt>
                   <dd>{r.claim}</dd>
                   <dt>What was true</dt>
-                  <dd className={r.verdict === "CLOSE_CALL" ? undefined : styles.fact}>{r.fact}</dd>
+                  <dd className={r.verdict === "CLOSE_CALL" || r.verdict === "CONTRADICTED" ? undefined : styles.fact}>{r.fact}</dd>
                 </dl>
                 <div className={`${styles.stamp} ${styles[r.verdict]}`} style={{ animationDelay: `${i * 0.45 + 0.3}s` }}>
                   {STAMP[r.verdict]}
