@@ -117,7 +117,7 @@ test("win and loss endings, card picks the worst lie and catcher", () => {
   const card = buildCard(s);
   assert.equal(card.caughtBy, "Prof Iyer");
   assert.equal(card.worstQuote, "its done");
-  assert.equal(card.score, 91);
+  assert.equal(card.score, 76);
   assert.ok(card.text.includes("its done"));
   const lost = buildEnding(state({ lies: [lie()], receipts, over: "lost", trust: { iyer: 0, kavya: 30, arjun: 20 } }));
   assert.ok(lost.some((l) => l.who === "iyer" && /need not email me|closed his file/.test(l.text)));

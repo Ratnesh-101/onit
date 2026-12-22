@@ -154,7 +154,8 @@ export function answer(s: GameState, text: string, result: ReplyResult): GameSta
     }
   } else if (tag === "excuse") {
     extend = 90;
-  } else if (!claims.some((c) => c.type === "task_done" && !isFalse(c, truth))) {
+  } else if (tag !== "vague" || claims.some((c) => isFalse(c, truth))
+    || !claims.some((c) => c.type === "task_done" && !isFalse(c, truth))) {
     trust = addTrust(trust, prompt.personId, -10);
     drop = tag === "decline";
   }
@@ -263,6 +264,8 @@ export function reckon(s: GameState): { state: GameState; receipts: Receipt[] } 
 }
 
 export function score(s: GameState): number {
-  return s.tasks.filter((t) => t.status === "done").length
-    + Object.values(s.trust).reduce((a, b) => a + b, 0);
+  return Math.max(0,
+    s.tasks.filter((t) => t.status === "done").length
+    + Object.values(s.trust).reduce((a, b) => a + b, 0)
+    - 15 * s.lies.length);
 }

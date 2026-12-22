@@ -9,6 +9,7 @@ const reply = (over: Partial<ReplyResult> = {}): ReplyResult => ({
 });
 const excuse = (type: ExcuseType, claims: Claim[] = []) => reply({ tag: "excuse", excuse_type: type, claims });
 const at = (value: Where): Claim => ({ type: "place", value, quote: `at ${value}` });
+const done = (id: string): Claim => ({ type: "task_done", value: id, quote: `did ${id}` });
 
 // Opens a text on a given task without playing up to it.
 function open(s: GameState, taskId: string, personId?: PersonId): GameState {
@@ -210,6 +211,38 @@ test("vague and expired: -10", () => {
   assert.equal(s.activeText, null);
 });
 
+test("vague with true task_done and no false claim: free", () => {
+  const s = newGame("normal", 1);
+  const finished = { ...s, tasks: s.tasks.map((t): Task => (t.id === "report" ? { ...t, status: "done" } : t)) };
+  const after = send(finished, "report", reply({ claims: [done("report")] }));
+  assert.equal(after.trust.iyer, 60);
+  assert.equal(after.lies.length, 0);
+});
+
+test("vague with true task_done plus a false claim: -10 and a lie", () => {
+  const s = newGame("normal", 1);
+  const other = s.tasks.find((t) => t.id !== "report")!.id;
+  const finished = { ...s, tasks: s.tasks.map((t): Task => (t.id === "report" ? { ...t, status: "done" } : t)) };
+  const after = send(finished, "report", reply({ claims: [done("report"), done(other)] }));
+  assert.equal(after.trust.iyer, 50);
+  assert.equal(after.lies.length, 1);
+});
+
+test("vague with task_done for an unfinished task: -10 and a lie", () => {
+  const after = send(newGame("normal", 1), "report", reply({ claims: [done("report")] }));
+  assert.equal(after.trust.iyer, 50);
+  assert.equal(after.lies.length, 1);
+});
+
+test("decline with true task_done: still -10 and drops the optional task", () => {
+  const s = newGame("normal", 1);
+  const finished = { ...s, tasks: s.tasks.map((t): Task => (t.id === "report" ? { ...t, status: "done" } : t)) };
+  const after = send(finished, "playlist", reply({ tag: "decline", claims: [done("report")] }));
+  assert.equal(after.trust.kavya, 50);
+  assert.equal(after.lies.length, 0);
+  assert.equal(task(after, "playlist").status, "dropped");
+});
+
 test("follow up: asks again for free once, then counts as vague", () => {
   const first = open({ ...newGame("normal", 1), place: "cafe" }, "report");
   const unclear = reply({ tag: "excuse", followup: true, reply: "Meaning what?", claims: [at("hostel")] });
@@ -324,11 +357,15 @@ test("no lies mode: the first lie produces its receipt and ends the run", () => 
   assert.equal(send(newGame("nolies", 1), "report", reply({ tag: "honest" })).over, null);
 });
 
-test("score is tasks done plus trust left, lies add nothing", () => {
+test("score is tasks done plus trust left, minus 15 per lie, floor 0", () => {
   const s = newGame("normal", 1);
   assert.equal(score(s), 180);
-  assert.equal(score(send(s, "report", excuse("wifi"))), 180);
+  assert.equal(score(send(s, "report", excuse("wifi"))), 165);
   assert.equal(score({ ...s, tasks: s.tasks.map((t): Task => ({ ...t, status: "done" })) }), 185);
+  const lied = send(s, "report", reply({ claims: [done("report")] }));
+  assert.equal(score(lied), 155);
+  const flat = { ...lied, trust: Object.fromEntries(Object.keys(lied.trust).map((p) => [p, 0])) as typeof s.trust };
+  assert.equal(score(flat), 0);
 });
 
 test("functions never mutate their input", () => {

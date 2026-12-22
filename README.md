@@ -22,9 +22,9 @@ The lesson I am trying to get across is that lying is tempting but risky. Tellin
 - Honest replies move a deadline back by 60 minutes, up to 2 per run. Excuses move it by 90 minutes and are saved as lies.
 - Lies are checked at leak time. A false place claim, or saying a task is done when it is not, is BUSTED (-30 trust). Giving different excuses to two people is also BUSTED. The same excuse to two people costs 15 trust.
 - A group chat leaks your words at about 15 seconds after your first lie, then at 14:00 and 18:00. After each leak you get receipts: your words, the claim, the fact, the verdict.
-- Reach 21:00 with trust above 0 to win. Your score is tasks done plus trust left. Lies earn no points.
+- Reach 21:00 with trust above 0 to win. Your score is tasks done plus trust left, minus 15 per lie (never below 0).
 - R restarts.
-- Modes: Normal, Daily (the same day for everyone on a given date) and No Lies (the first lie ends the run).
+- Modes: Normal and Daily (the same day for everyone on a given date).
 
 ## How AI and code split the work
 
