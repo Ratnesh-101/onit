@@ -38,7 +38,7 @@ export const P = {
 };
 export const BOSS = {
   w: 110, h: 300,
-  baseHp: 60, hpPerLie: 10, maxLies: 3,
+  baseHp: 210, hpPerLie: 20, maxLies: 3,
   truthAt: [0.6, 0.25], notifyBelow: 0.6, replyAllBelow: 0.25,
   truthSeconds: 25, truthDamage: 8, excuseHeal: 4, punishWindow: 1.2,
 };

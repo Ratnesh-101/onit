@@ -14,13 +14,13 @@ export const IDLE_GAP = 1.2; // open window between attacks, seconds
 export const RECOVER = 0.8; // boss recovers after an ordinary attack
 export const ACT: Record<Attack, number> = { thumb: 0.5, excuses: 1.6, deadline: 1.2, notify: 1.6, replyall: 3.0 };
 
-// Every hazard has a clear answer. A standing body spans FLOOR-48..FLOOR (412..460). A full jump lifts the
-// feet about 107 px (jumpV^2 / 2g). A dash is invincible for dashTime. Sizes are checked in test/boss-ai.test.ts.
+// Every hazard has a clear answer. A standing body spans FLOOR-64..FLOOR (366..430). A full jump lifts the
+// feet about 128 px (jumpV^2 / 2g). A dash is invincible for dashTime. Sizes are checked in test/boss-ai.test.ts.
 export const SHOCK = { w: 36, h: 56, speed: 240, life: 4 };
 export const SLAM = { w: 80, h: 60, life: 0.12 };
 export const EXCUSE = {
   w: 96, speed: 300, life: 4,
-  high: { y: FLOOR - 88, h: 32 }, // over a standing head: stay low; a jump runs into it
+  high: { y: FLOOR - 100, h: 32 }, // bottom at FLOOR-68: clears a standing head (top FLOOR-64); a jump runs into it
   low: { y: FLOOR - 30, h: 30 }, // at the feet: jump, dash or slash
 };
 export const HAND = { w: 24, h: 60, speed: 300, life: 6 };

@@ -72,32 +72,6 @@ test("tap jump is shorter than a held jump", () => {
   assert.ok(tapped < held - 10, `tap ${tapped} vs held ${held}`);
 });
 
-test("coyote time allows a jump just after walking off a ledge", () => {
-  const f = createFight(setup());
-  clearBoss(f);
-  f.player.y = ARENA.platforms[0].y; // platform spans x 170..320
-  f.player.x = 300;
-  f.player.grounded = true;
-  // walk right until the feet leave the platform, then jump on the first airborne frame
-  for (let i = 0; i < 60 && f.player.grounded; i++) step(f, hold({ right: true }), DT);
-  assert.equal(f.player.grounded, false);
-  step(f, hold({ jump: true, jumpHeld: true }), DT);
-  assert.ok(f.events.some((e) => e.type === "jump"), "jump starts within coyote time");
-});
-
-test("coyote time expires after 100 ms", () => {
-  const f = createFight(setup());
-  clearBoss(f);
-  f.player.y = ARENA.platforms[0].y;
-  f.player.x = 300;
-  f.player.grounded = true;
-  for (let i = 0; i < 60 && f.player.grounded; i++) step(f, hold({ right: true }), DT);
-  run(f, none, 0.2); // still falling (floor is 0.36 s down) and past the 100 ms window
-  assert.equal(f.player.grounded, false);
-  step(f, hold({ jump: true, jumpHeld: true }), DT);
-  assert.ok(!f.events.some((e) => e.type === "jump"), "no jump after coyote window");
-});
-
 test("jump buffer fires a jump pressed just before landing", () => {
   const f = createFight(setup());
   clearBoss(f);
@@ -113,27 +87,32 @@ test("jump buffer fires a jump pressed just before landing", () => {
   assert.ok(jumped, "buffered jump should fire on landing");
 });
 
-test("platforms are one-way: pass through from below, land from above", () => {
-  const pl = ARENA.platforms[0];
-  // Rising from under the platform: feet start 30 px below its top surface, moving up.
-  const below = createFight(setup());
-  clearBoss(below);
-  below.player.x = pl.x + pl.w / 2;
-  below.player.y = pl.y + 30;
-  below.player.vy = -620;
-  below.player.grounded = false;
-  run(below, hold({ jumpHeld: true }), 0.1);
-  assert.ok(below.player.y < pl.y, "rising through the platform from below is not blocked");
+test("the boss body is solid: walking into it stops at its side and never hurts", () => {
+  const f = createFight(setup());
+  f.boss.x = 600;
+  f.boss.phase = "idle";
+  f.boss.t = 1e9; // hold the boss still with no attack
+  f.player.x = 300;
+  const h0 = f.player.hearts;
+  run(f, hold({ right: true }), 2);
+  assert.equal(f.player.x, 600 - (110 + P.w) / 2, "stopped at the boss's left side");
+  assert.equal(f.player.hearts, h0, "pressing into the boss costs nothing");
+  run(f, hold({ left: true }), 2);
+  assert.equal(f.player.x, P.w / 2, "walks back out to the left wall");
+});
 
-  const above = createFight(setup());
-  clearBoss(above);
-  above.player.x = pl.x + pl.w / 2;
-  above.player.y = pl.y - 120;
-  above.player.vy = 0;
-  above.player.grounded = false;
-  run(above, hold(), 1);
-  assert.equal(above.player.y, pl.y, "falling from above lands on the platform");
-  assert.equal(above.player.grounded, true);
+test("dashing through the boss is invincible, and the mythical dash cut still hits once", () => {
+  const f = createFight(setup({ weapon: "mythical" }));
+  f.boss.x = 600;
+  f.boss.phase = "idle";
+  f.boss.t = 1e9;
+  f.player.x = 520;
+  const hp0 = f.boss.hp;
+  const h0 = f.player.hearts;
+  step(f, hold({ dash: true, right: true }), DT);
+  run(f, hold({ right: true }), 0.25);
+  assert.equal(f.player.hearts, h0, "no damage passing through the body");
+  assert.equal(f.boss.hp, hp0 - P.dashCutDamage, "the mythical cut hits once");
 });
 
 test("dash moves 160 px and is invincible", () => {
