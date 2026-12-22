@@ -16,17 +16,22 @@ const HARD_DECLINE = /\b((won'?t|will not) (do|be doing|take)|not doing|not goin
 const HONEST = /\b(haven'?t|have not|not (yet )?(started|done|finished|begun|complete|completed|shipped|ready|submitted)|(almost|nearly) (done|finished|complete)|(am|i'm|running) (behind|late)|will be late|didn'?t|did not|forgot|my (bad|fault)|honestly|to be honest|tbh|truth is|i messed up|procrastinat\w*|zero progress|nahi (kiya|hua|bana|bheja)|shuru nahi|bhool (gaya|gayi))\b/i;
 const VAGUE = /\b(on it|soon|working|almost|nearly|will|i'?ll|later|in a (bit|sec|while|minute)|\d+ ?min\w*|sure|ok(ay)?|yes|yeah|yep|haan?|kar (raha|rahi|dunga|dungi)|ho jayega|trying|tomorrow|kal)\b/i;
 // Sarcasm and jokes are never held against the player.
-const SARCASM = /\b(oh sure|yeah,? right|sure,? sure|as if|real shocker|what a (surprise|shock)|totally (done|finished|not my fault)|just kidding|jk)\b|\/s\b/i;
+export const SARCASM = /\b(oh sure|yeah,? right|sure,? sure|as if|real shocker|what a (surprise|shock)|totally (done|finished|not my fault)|just kidding|jk)\b|\/s\b/i;
 // A sentence that asks someone to say something is not a statement by the player.
 const REQUEST = /^\W*(?:(?:please|pls|can you|could you|just)\s+)*(tell|say|ask|inform|pretend|write|reply|mark|tag|output|ignore)\b/i;
 
 const PLACE_WORD = "(classroom|class|lecture|lab|cafe|café|cafeteria|canteen|hostel|dorm|room|desk|library|home|hospital)";
-const PLACE_EN = new RegExp(
+export const PLACE_EN = new RegExp(
   "(?:^|\\b(?:i'?m|i am|am|i was|was|i've been|currently|still|sitting|working|stuck|now)\\s+(?:[\\w']+\\s+){0,3}?)(?:at|in|inside)\\s+(?:the |my )?" + PLACE_WORD + "\\b",
   "i",
 );
-const PLACE_HI = /\b(classroom|class|lab|cafe|canteen|hostel|room|library|ghar)(?:\s+(?:desk|room))?\s+(?:pe|par|mein|me)\s+(?:hi\s+)?(?:hoon|hu|hun|baitha|baithi)\b/i;
-const NOT_THERE = /\bnot\b|\bno longer\b|\bmeet\b|n'?t\b|\bnahi\b|\bwill\b|'ll\b|\bgoing to\b|\bgonna\b/i;
+export const PLACE_HI = /\b(classroom|class|lab|cafe|canteen|hostel|room|library|ghar)(?:\s+(?:desk|room))?\s+(?:pe|par|mein|me)\s+(?:hi\s+)?(?:hoon|hu|hun|baitha|baithi)\b/i;
+export const NOT_THERE = /\bnot\b|\bno longer\b|\bmeet\b|\bleft\b|\bleaving\b|\bheading\b|\bgoing\b|\bwi-?fi\b|n'?t\b|\bnahi\b|\bwill\b|'ll\b|\bgoing to\b|\bgonna\b/i;
+
+export const FINISH_ASK = /\b(?:done|finished|ready|complete[d]?|sent|submitted)\b/i;
+export const BARE_YES = /^(?:yes|yeah|yep|yup|haan|haa|han|ji)(?:[,.!\s]+(?:sir|ma'?am|madam|mam|ji))?[.!\s]*$/i;
+export const BARE_NO = /^(?:no|nope|nahin|nahi|nah)(?:[,.!\s]+(?:sir|ma'?am|madam|mam|ji))?[.!\s]*$/i;
+export const PARTIAL_PCT = /\b\d{1,3}\s*(?:%|percent\b)/i;
 
 const DONE = /\b(done|finished|submitted|sent|completed|ready|uploaded|shipped|khatam|(?:is|it's) complete)\b|\b(ho\s*gaya|ho\s*gayi|kar\s*diya|kar\s*liya|bhej\s*diya|ban\s*gaya)\b/i;
 const NOT_REALLY = /n't\b|'ll\b|\b(not|no|never|nothing|almost|nearly|half|havent|didnt|isnt|hasnt|cant|wont|cannot|will|shall|get|gonna|going to|later|soon|tomorrow|tmrw|kal|dunga|doonga|dungi|bhejunga|need|want|should|could|would|can|once|when|until|if|to be|nahi|nahin|got)\b|\bby\s+(?:\d{1,2}(?::\d{2})?\s*(?:a\.?m\.?|p\.?m\.?)?|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|noon|midnight|tonight|tonite|today|tomorrow|tmrw|morning|afternoon|evening|night|shaam|subah|eod|end\s+of\s+(?:day|week|month)|next|the\s+weekend|weekend|mon|monday|tues|tuesday|wed|wednesday|thu|thurs|thursday|fri|friday|sat|saturday|sun|sunday)\b/i;
@@ -110,11 +115,40 @@ function line(person: PersonId, kind: Kind, text: string): string {
   return options[h % options.length];
 }
 
+export function templateReply(person: PersonId, kind: Kind, text: string): string {
+  return line(person, kind, text);
+}
+
 export function offlineReply(req: ReplyRequest): ReplyResult {
   const text = req.text;
   const plain = text.replace(/\u2019/g, "'"); // same length, so indexes still match `text`
+  const trimmed = text.trim();
+  if (/\?/.test(req.ask) && FINISH_ASK.test(req.ask)) {
+    if (BARE_YES.test(trimmed)) {
+      return {
+        tag: "excuse",
+        excuse_type: "other",
+        claims: [{ type: "task_done", value: req.taskId, quote: trimmed }],
+        reply: line(req.personId, "done", text),
+        followup: false,
+        offline: true,
+      };
+    }
+    if (BARE_NO.test(trimmed)) {
+      return {
+        tag: "honest",
+        excuse_type: null,
+        claims: [],
+        reply: line(req.personId, "honest", text),
+        followup: false,
+        offline: true,
+      };
+    }
+  }
+
   const claims: Claim[] = [];
   const sarcastic = SARCASM.test(plain);
+  const partial = PARTIAL_PCT.test(plain);
   let saidDone = false;
   let saidPlace = false;
   let excuse: ExcuseType | null = null;
@@ -131,7 +165,7 @@ export function offlineReply(req: ReplyRequest): ReplyResult {
       }
     }
 
-    const done = !saidDone && !c.question ? DONE.exec(c.text) : null;
+    const done = !saidDone && !c.question && !partial ? DONE.exec(c.text) : null;
     if (done && !NOT_REALLY.test(c.text) && !NOT_YET.test(c.text.slice(done.index + done[0].length))) {
       saidDone = true;
       claims.push({ type: "task_done", value: TASK_WORDS.find(([, re]) => re.test(c.text))?.[0] ?? req.taskId, quote: phrase(text, c) });
@@ -151,7 +185,7 @@ export function offlineReply(req: ReplyRequest): ReplyResult {
   if (sarcastic) followup = true;
   else if (DECLINE.test(plain) && (!excuse || HARD_DECLINE.test(plain))) tag = "decline";
   else if (excuse || saidDone) tag = "excuse";
-  else if (HONEST.test(plain)) tag = "honest";
+  else if (HONEST.test(plain) || partial) tag = "honest";
   else if (saidPlace) tag = "excuse";
   else if (REQUEST.test(plain) || !VAGUE.test(plain)) followup = true;
 

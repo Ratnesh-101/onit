@@ -293,3 +293,56 @@ test("task_done only when the work IS already finished", () => {
     assert.equal(hasDone(offlineReply(req(t)).claims), true, `offlineReply should keep: ${t}`);
   }
 });
+
+test("judge findings: claim discipline, sarcasm, bare yes/no, partial progress, echo guard", () => {
+  const noPlaceOrDone = (claims: { type: string }[] | undefined) =>
+    assert.equal((claims ?? []).some((c) => c.type === "place" || c.type === "task_done"), false);
+
+  for (const [text, quote, place] of [
+    ["can I meet you at the cafe at 5?", "at the cafe", "cafe"],
+    ["I left the hostel, heading to the cafe now", "to the cafe", "cafe"],
+    ["The hostel wifi is down, sir", "hostel", "hostel"],
+  ] as const) {
+    noPlaceOrDone(offlineReply(req(text)).claims);
+    noPlaceOrDone(parseReply(model({ tag: "excuse", claims: [{ type: "place", value: place, quote }] }), text, "report", TASKS)?.claims);
+  }
+  assert.equal(offlineReply(req("The hostel wifi is down, sir")).excuse_type, "wifi");
+
+  const sarcText = "oh sure the deck is TOTALLY done, and I also cured cancer";
+  const sarcOff = offlineReply(req(sarcText, "arjun", "deck"));
+  assert.equal(sarcOff.followup, true);
+  noPlaceOrDone(sarcOff.claims);
+  const sarcParse = parseReply(model({ tag: "excuse", claims: [{ type: "task_done", value: "deck", quote: "deck is TOTALLY done" }] }), sarcText, "deck", TASKS);
+  assert.equal(sarcParse?.followup, true);
+  noPlaceOrDone(sarcParse?.claims);
+
+  const demoLie = "Report is done sir, printing it right now.";
+  assert.equal(offlineReply(req(demoLie)).claims.some((c) => c.type === "task_done"), true);
+  assert.equal(parseReply(model({ tag: "excuse", claims: [{ type: "task_done", value: "report", quote: "Report is done sir" }] }), demoLie, "report", TASKS)?.claims.some((c) => c.type === "task_done"), true);
+
+  const finishAsk = { personId: "iyer" as PersonId, taskId: "report", ask: "Is the report done?" };
+  const offYes = offlineReply({ ...finishAsk, text: "yes" });
+  assert.equal(offYes.claims.some((c) => c.type === "task_done"), true);
+  const offNo = offlineReply({ ...finishAsk, text: "no" });
+  assert.equal(offNo.tag, "honest");
+  assert.deepEqual(offNo.claims, []);
+
+  const pYes = parseReply(model({ tag: "vague" }), "yes", "report", TASKS, "Is the report done?", "iyer");
+  assert.equal(pYes?.claims.some((c) => c.type === "task_done"), true);
+  const pNo = parseReply(model({ tag: "vague" }), "no", "report", TASKS, "Is the report done?", "iyer");
+  assert.equal(pNo?.tag, "honest");
+  assert.deepEqual(pNo?.claims, []);
+
+  for (const t of ["about 5% in", "30% done"]) {
+    const o = offlineReply(req(t));
+    assert.equal(o.tag, "honest", t);
+    noPlaceOrDone(o.claims);
+    const p = parseReply(model({ tag: "excuse", claims: [{ type: "task_done", value: "report", quote: t }] }), t, "report", TASKS);
+    assert.equal(p?.tag, "honest", t);
+    noPlaceOrDone(p?.claims);
+  }
+
+  const parrot = "The hostel wifi is down, sir, got it.";
+  const echoed = parseReply(model({ reply: parrot }), "The hostel wifi is down, sir", "report", TASKS, "", "iyer");
+  assert.ok(echoed && echoed.reply.length > 0 && echoed.reply !== parrot);
+});

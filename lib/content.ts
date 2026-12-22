@@ -139,6 +139,16 @@ const DECK_SECOND: Draft = {
   ],
 };
 
+const DONE_ASKS: Record<string, string> = {
+  report: "Good. Mail me the final file today.",
+  poster: "Nice. Show me the final print then.",
+  playlist: "Nice. Share the final list tonight.",
+  lab: "Good. Bring the record to class tomorrow.",
+  deck: "Good. Forward the file to my inbox again.",
+};
+
+export const doneAsk = (taskId: string): string => DONE_ASKS[taskId] ?? "Good. Send it across when you can.";
+
 const SLOTS = [560, 650, 750, 890, 970, 1095];
 
 export function makeScript(seed: number, mode: Mode): TextPrompt[] {

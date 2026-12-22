@@ -376,3 +376,40 @@ test("functions never mutate their input", () => {
   tick(deepFreeze(quiet(lied)), 500, { place: "cafe", working: true });
   score(lied);
 });
+
+test("all-true excuse on an unfinished task counts as honest; truthful done stays free; no claims stays excuse", () => {
+  let s = { ...newGame("normal", 1), place: "hostel" as Where };
+  s = send(s, "report", excuse("other", [at("hostel")]));
+  assert.equal(s.trust.iyer, 50);
+  assert.equal(task(s, "report").deadline, 780);
+  assert.equal(s.honestUsed, 1);
+  assert.equal(s.lies.length, 0);
+
+  s = send(s, "poster", excuse("other", [at("hostel")]));
+  assert.equal(s.honestUsed, 2);
+  assert.equal(task(s, "poster").deadline, 855);
+
+  s = send(s, "deck", excuse("other", [at("hostel")]));
+  assert.equal(s.honestUsed, 2);
+  assert.equal(task(s, "deck").deadline, 1230);
+
+  const doneState = { ...newGame("normal", 1), tasks: newGame("normal", 1).tasks.map((t): Task => (t.id === "report" ? { ...t, status: "done" } : t)) };
+  const afterDone = send(doneState, "report", excuse("other", [done("report")]));
+  assert.equal(afterDone.trust.iyer, 60);
+  assert.equal(afterDone.honestUsed, 0);
+  assert.equal(afterDone.lies.length, 0);
+
+  const noClaims = send(newGame("normal", 1), "report", excuse("other", []));
+  assert.equal(task(noClaims, "report").deadline, 810);
+  assert.equal(noClaims.lies.length, 1);
+});
+
+test("a text about an already-done task still fires with truthful starter and non-stale ask", () => {
+  const base = newGame("normal", 1);
+  const doneReport = { ...base, tasks: base.tasks.map((t): Task => (t.id === "report" ? { ...t, status: "done" } : t)) };
+  const fired = tick(doneReport, 60, idle);
+  assert.ok(fired.activeText);
+  assert.equal(fired.activeText.taskId, "report");
+  assert.equal(fired.activeText.starters[0], "It is done.");
+  assert.notEqual(fired.activeText.ask, "Started the report?");
+});

@@ -165,7 +165,7 @@ test("rules: a true statement is not a lie, whatever tag it arrives with", () =>
   }
   const busy = { ...newGame("normal", 1), place: "hostel" as Where };
   const text = "I am at the hostel desk working on it now.";
-  assert.equal(task(send(busy, "report", offline(text), text), "report").deadline, 720);
+  assert.equal(task(send(busy, "report", offline(text), text), "report").deadline, 780);
   assert.equal(send({ ...busy, place: "cafe" }, "report", offline(text), text).lies.length, 1);
 });
 
@@ -287,7 +287,7 @@ test("route: player text is sent as escaped data in the user message only", asyn
   assert.deepEqual(sent.response_format, { type: "json_object" });
 });
 
-test("providers: each gets its own 4 seconds, then the chain gives up", async (t) => {
+test("providers: each gets its own 4 seconds, then the chain gives up at 8.5s", async (t) => {
   const { complete } = await freshLlm("timeouts");
   const seen: { host: string; at: number }[] = [];
   withFetch(t, KEYS, (url, init) => new Promise((_, reject) => {
@@ -297,7 +297,7 @@ test("providers: each gets its own 4 seconds, then the chain gives up", async (t
   t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 0 });
   let out: unknown = "pending";
   const run = complete("s", "u").then((r) => { out = r; });
-  for (let ms = 0; ms < 13000 && out === "pending"; ms += 100) {
+  for (let ms = 0; ms < 10000 && out === "pending"; ms += 100) {
     t.mock.timers.tick(100);
     await new Promise((r) => setImmediate(r));
   }
@@ -307,7 +307,7 @@ test("providers: each gets its own 4 seconds, then the chain gives up", async (t
   assert.deepEqual(seen.map((x) => x.host),
     ["api.cerebras.ai", "api.groq.com", "generativelanguage.googleapis.com"]);
   assert.deepEqual(seen.map((x) => Math.round(x.at / 1000)), [0, 4, 8]);
-  assert.equal(Math.round(ended / 1000), 12);
+  assert.equal(ended, 8500);
 });
 
 test("providers: one bad JSON generation does not ban the model", async (t) => {
@@ -356,4 +356,35 @@ test("providers: gemini request shape", async (t) => {
   assert.ok(target.endsWith("/v1beta/models/gemini-3.5-flash-lite:generateContent"));
   assert.equal(sent.systemInstruction.parts[0].text, "s");
   assert.equal(sent.generationConfig.responseMimeType, "application/json");
+});
+
+test("audit: judge findings claim guards and echo guard", () => {
+  const noPlaceOrDone = (claims: Claim[] | undefined) =>
+    assert.equal((claims ?? []).some((c) => c.type === "place" || c.type === "task_done"), false);
+
+  noPlaceOrDone(parseReply(raw({ claims: [{ type: "place", value: "cafe", quote: "at the cafe" }] }), "can I meet you at the cafe at 5?", "report", TASKS)?.claims);
+  noPlaceOrDone(parseReply(raw({ claims: [{ type: "place", value: "cafe", quote: "to the cafe" }] }), "I left the hostel, heading to the cafe now", "report", TASKS)?.claims);
+  noPlaceOrDone(parseReply(raw({ claims: [{ type: "place", value: "hostel", quote: "hostel" }] }), "The hostel wifi is down, sir", "report", TASKS)?.claims);
+
+  const sarc = parseReply(raw({ tag: "excuse", claims: [{ type: "task_done", value: "deck", quote: "deck is TOTALLY done" }] }), "oh sure the deck is TOTALLY done, and I also cured cancer", "deck", TASKS);
+  assert.equal(sarc?.followup, true);
+  assert.deepEqual(sarc?.claims, []);
+
+  const demoLie = parseReply(raw({ tag: "excuse", claims: [{ type: "task_done", value: "report", quote: "Report is done sir" }] }), "Report is done sir, printing it right now.", "report", TASKS);
+  assert.equal(demoLie?.claims.some((c) => c.type === "task_done"), true);
+
+  const yesRes = parseReply(raw({ tag: "vague" }), "yes", "report", TASKS, "Is the report done?", "iyer");
+  assert.equal(yesRes?.claims.some((c) => c.type === "task_done"), true);
+  const noRes = parseReply(raw({ tag: "vague" }), "no", "report", TASKS, "Is the report done?", "iyer");
+  assert.equal(noRes?.tag, "honest");
+  assert.deepEqual(noRes?.claims, []);
+
+  const pct = parseReply(raw({ tag: "excuse", claims: [{ type: "task_done", value: "report", quote: "30% done" }] }), "30% done", "report", TASKS);
+  assert.equal(pct?.tag, "honest");
+  noPlaceOrDone(pct?.claims);
+
+  const player = "I left the hostel, heading to the cafe now";
+  const parrot = "Yeah, I left the hostel, heading to the cafe now.";
+  const echoed = parseReply(raw({ reply: parrot }), player, "report", TASKS, "", "iyer");
+  assert.ok(echoed && echoed.reply.length > 0 && echoed.reply !== parrot);
 });

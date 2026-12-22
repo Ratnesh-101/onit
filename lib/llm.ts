@@ -11,7 +11,7 @@ type Provider = {
 };
 
 const PROVIDER_MS = 4000;
-const CHAIN_MS = 12000;
+const CHAIN_MS = 8500; // client waits 10 s, so keep headroom for route overhead
 const NOT_CHAT = /whisper|tts|speech|audio|guard|safeguard|embed|rerank|image|imagen|veo|live|vision|orpheus|compound|aqa|robotics|computer|research|lyria|nano/i;
 
 const PROVIDERS: Provider[] = [
@@ -116,56 +116,63 @@ async function listModels(p: Provider, key: string, signal: AbortSignal): Promis
 }
 
 async function ask(p: Provider, key: string, system: string, user: string, signal: AbortSignal): Promise<Completion> {
-  const ids = await listModels(p, key, signal);
-  const model = pickModel(ids, p.prefer, (id) => (blockedUntil.get(`${p.name}:${id}`) ?? 0) > Date.now());
-  if (!model) throw new Error("no usable model");
-  let text: unknown;
+  const attemptStart = Date.now();
+  let model: string | null = null;
   try {
-    if (p.name === "gemini") {
-      const body = await getJson(`${p.base}/models/${model}:generateContent`, {
-        method: "POST",
-        headers: headers(p, key),
-        signal,
-        body: JSON.stringify({
-          systemInstruction: { parts: [{ text: system }] },
-          contents: [{ role: "user", parts: [{ text: user }] }],
-          generationConfig: {
-            responseMimeType: "application/json",
-            temperature: 0.4,
-            maxOutputTokens: 2048,
-            // Full flash models think for seconds unless asked not to.
-            ...(/^gemini-3[\d.]*-flash(?!-lite)/i.test(model) ? { thinkingConfig: { thinkingLevel: "minimal" } } : {}),
-          },
-        }),
-      });
-      text = body.candidates?.[0]?.content?.parts?.map((x: any) => (x.thought ? "" : x.text ?? "")).join("");
-    } else {
-      const body = await getJson(`${p.base}/chat/completions`, {
-        method: "POST",
-        headers: headers(p, key),
-        signal,
-        body: JSON.stringify({
-          model,
-          messages: [
-            { role: "system", content: system },
-            { role: "user", content: user },
-          ],
-          response_format: { type: "json_object" },
-          // OpenAI reasoning models reject temperature; effort none keeps them inside the timeout.
-          ...(p.name === "openai" && /^gpt-5/.test(model) ? { reasoning_effort: "none" } : { temperature: 0.4 }),
-          max_completion_tokens: 2048,
-          ...(/gpt-oss/i.test(model) ? { reasoning_effort: "low" } : {}),
-        }),
-      });
-      text = body.choices?.[0]?.message?.content;
+    const ids = await listModels(p, key, signal);
+    model = pickModel(ids, p.prefer, (id) => (blockedUntil.get(`${p.name}:${id}`) ?? 0) > Date.now());
+    if (!model) throw new Error("no usable model");
+    let text: unknown;
+    try {
+      if (p.name === "gemini") {
+        const body = await getJson(`${p.base}/models/${model}:generateContent`, {
+          method: "POST",
+          headers: headers(p, key),
+          signal,
+          body: JSON.stringify({
+            systemInstruction: { parts: [{ text: system }] },
+            contents: [{ role: "user", parts: [{ text: user }] }],
+            generationConfig: {
+              responseMimeType: "application/json",
+              temperature: 0.4,
+              maxOutputTokens: 2048,
+              // Full flash models think for seconds unless asked not to.
+              ...(/^gemini-3[\d.]*-flash(?!-lite)/i.test(model) ? { thinkingConfig: { thinkingLevel: "minimal" } } : {}),
+            },
+          }),
+        });
+        text = body.candidates?.[0]?.content?.parts?.map((x: any) => (x.thought ? "" : x.text ?? "")).join("");
+      } else {
+        const body = await getJson(`${p.base}/chat/completions`, {
+          method: "POST",
+          headers: headers(p, key),
+          signal,
+          body: JSON.stringify({
+            model,
+            messages: [
+              { role: "system", content: system },
+              { role: "user", content: user },
+            ],
+            response_format: { type: "json_object" },
+            // OpenAI reasoning models reject temperature; effort none keeps them inside the timeout.
+            ...(p.name === "openai" && /^gpt-5/.test(model) ? { reasoning_effort: "none" } : { temperature: 0.4 }),
+            max_completion_tokens: 2048,
+            ...(/gpt-oss/i.test(model) ? { reasoning_effort: "low" } : {}),
+          }),
+        });
+        text = body.choices?.[0]?.message?.content;
+      }
+    } catch (err) {
+      const wait = cooldown(err, signal);
+      if (wait) blockedUntil.set(`${p.name}:${model}`, Date.now() + wait);
+      throw err;
     }
+    if (typeof text !== "string" || !text.includes("{")) throw new Error("no JSON in answer");
+    return { text, provider: p.name, model };
   } catch (err) {
-    const wait = cooldown(err, signal);
-    if (wait) blockedUntil.set(`${p.name}:${model}`, Date.now() + wait);
+    console.warn(`[llm] attempt failed: provider=${p.name} model=${model ?? "unknown"} elapsedMs=${Date.now() - attemptStart}`);
     throw err;
   }
-  if (typeof text !== "string" || !text.includes("{")) throw new Error("no JSON in answer");
-  return { text, provider: p.name, model };
 }
 
 export async function complete(system: string, user: string): Promise<Completion | null> {

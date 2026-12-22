@@ -1,4 +1,4 @@
-import { END_MINUTE, MINUTES_PER_SECOND, PEOPLE, PLACES, START_MINUTE, START_TRUST, makeScript, makeTasks } from "./content.ts";
+import { END_MINUTE, MINUTES_PER_SECOND, PEOPLE, PLACES, START_MINUTE, START_TRUST, doneAsk, makeScript, makeTasks } from "./content.ts";
 import type {
   Claim, ExcuseType, GameState, Lie, Mode, PersonId, Receipt, ReplyResult, Task, Verdict, Where,
 } from "./types.ts";
@@ -107,7 +107,11 @@ export function tick(s: GameState, dt: number, input: { place: Where; working: b
   }
 
   if (!next.leakPending && s.nextText < s.script.length && minute >= s.script[s.nextText].at - EPS) {
-    next.activeText = s.script[s.nextText];
+    const prompt = s.script[s.nextText];
+    const done = tasks.some((t) => t.id === prompt.taskId && t.status === "done");
+    next.activeText = done
+      ? { ...prompt, ask: doneAsk(prompt.taskId), starters: ["It is done.", prompt.starters[1], prompt.starters[2]] }
+      : prompt;
     next.nextText = s.nextText + 1;
     next.followupUsed = false;
   }
@@ -135,10 +139,11 @@ export function answer(s: GameState, text: string, result: ReplyResult): GameSta
     actualPlace: s.place,
     doneTaskIds: s.tasks.filter((t) => t.status === "done").map((t) => t.id),
   };
-  // Only true, checkable statements and no reason given: not an excuse, so no lie and no extension.
+  // Only true, checkable statements and no reason given: not an excuse, so no lie.
   const allTrue = result.tag === "excuse" && (result.excuse_type ?? "other") === "other" && claims.length > 0
     && claims.every((c) => c.type !== "reason" && !isFalse(c, truth));
-  const tag = unclear || allTrue ? "vague" : result.tag;
+  const taskDone = truth.doneTaskIds.includes(prompt.taskId);
+  const tag = unclear || (allTrue && taskDone) ? "vague" : allTrue ? "honest" : result.tag;
 
   let trust = s.trust;
   let honestUsed = s.honestUsed;

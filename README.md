@@ -34,7 +34,7 @@ The model has two jobs. For each typed reply it returns one JSON object: a tag (
 
 ## Providers and offline fallback
 
-The server tries providers in this order: Cerebras, then Groq, then Gemini. Each has a 4 second timeout. A provider with no key is skipped. The list of models is fetched from each provider at runtime and cached, so the game never depends on a hard-coded model name.
+The server tries providers in this order: Cerebras, then Groq, then OpenAI, then Gemini. Each has a 4 second timeout. A provider with no key is skipped. The list of models is fetched from each provider at runtime and cached, so the game never depends on a hard-coded model name.
 
 If every provider fails or times out, a keyword tagger and fixed templates take over. The game is labelled "offline mode" in that case. The game never stalls waiting for a model. Requests are rate limited per IP.
 
@@ -71,7 +71,7 @@ The live game currently answers with OpenAI `gpt-5.4-mini`, with a Gemini flash-
 
 ## Test results
 
-Automated tests (`npm test`): 116 passed, 0 failed. They cover each rule in mock mode, an all-lies bot that loses, an idle bot that loses, an honest, decline and work bot that wins, and a run with every API key removed.
+Automated tests (`npm test`): 120 passed, 0 failed. They cover each rule in mock mode, an all-lies bot that loses, an idle bot that loses, an honest, decline and work bot that wins, and a run with every API key removed.
 
 15 sample replies tagged by the real API on the live site, 15 matched:
 

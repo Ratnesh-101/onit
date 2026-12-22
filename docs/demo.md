@@ -11,11 +11,11 @@ On screen: campus map with three places: Classroom, Hostel desk, Cafe. Clock run
 Narration: "The day runs from 09:00 to 21:00 in three minutes. Prof Iyer, Kavya and Arjun all want something, and the deadlines overlap."
 
 **0:15 to 0:27, The typed excuse**
-On screen: Prof Iyer's first text: "Started the report?" Type the reply "on it sir, printing it right now." Press Enter. Trust does not move. Deadline moves 90 minutes later.
+On screen: Prof Iyer's first text: "Started the report?" Type the reply "Report is done sir, printing it right now." Press Enter. Trust does not move. Deadline moves 90 minutes later.
 Narration: "I type the reply, I do not tap a button. An excuse buys ninety minutes. It also gets saved as a claim."
 
 **0:27 to 0:42, The leak and the receipt**
-On screen: about 15 real seconds after the lie, a new group appears: "people waiting on him", created by Kavya. Messages arrive one by one with typing dots, quoting my exact words. Receipt card slides up: Your words: printing it right now. Claim: report done. Fact: the task was not finished. Verdict: BUSTED. Trust drops 30.
+On screen: about 15 real seconds after the lie, a new group appears: "people waiting on him", created by Kavya. Messages arrive one by one with typing dots, quoting my exact words. Receipt card slides up: Your words: Report is done sir, printing it right now. Claim: report done. Fact: the task was not finished. Verdict: BUSTED. Trust drops 30.
 Narration: "The group opens with my own words. Then the receipt: what I said, what I claimed, what was true. Verdict: busted."
 
 **0:42 to 0:52, Verdict montage**
