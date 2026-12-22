@@ -3,6 +3,7 @@
 // The chat overlay. The world is frozen for as long as this is open.
 import { useEffect, useRef, useState } from "react";
 import { PEOPLE } from "../lib/content.ts";
+import { detectClaims, mergeClaims } from "../lib/detect.ts";
 import { offlineReply } from "../lib/offline.ts";
 import { play } from "../lib/sound.ts";
 import type { PersonId, ReplyRequest, ReplyResult, TextPrompt } from "../lib/types.ts";
@@ -38,7 +39,9 @@ async function getReply(req: ReplyRequest): Promise<ReplyResult> {
     }
     return data;
   } catch {
-    return offlineReply(req);
+    const r = offlineReply(req);
+    const kept = r.claims.filter((c) => c.type !== "place" && c.type !== "progress");
+    return { ...r, claims: r.followup ? [] : mergeClaims(kept, detectClaims(req.text, req.taskId), req.text) };
   } finally {
     clearTimeout(timer);
   }

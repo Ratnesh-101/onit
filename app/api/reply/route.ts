@@ -78,7 +78,9 @@ function finalizeResult(result: ReplyResult, body: ReplyRequest): ReplyResult {
     return { ...result, claims: [] };
   }
   const codeClaims = detectClaims(body.text, body.taskId);
-  const claims = mergeClaims(result.claims, codeClaims, body.text);
+  // Only the code detector may claim a place or progress: the model invents them, which busts honest players.
+  const fromModel = result.claims.filter((c) => c.type !== "place" && c.type !== "progress");
+  const claims = mergeClaims(fromModel, codeClaims, body.text);
   let tag = result.tag;
   let excuse_type = result.excuse_type;
   if (

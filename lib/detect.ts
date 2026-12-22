@@ -8,6 +8,7 @@ const REQUEST =
 const PLACE_VALUE: Record<string, Where> = {
   classroom: "classroom",
   class: "classroom",
+  clas: "classroom",
   lecture: "classroom",
   lab: "classroom",
   cafe: "cafe",
@@ -24,10 +25,10 @@ const PLACE_VALUE: Record<string, Where> = {
   outside: "outside",
 };
 
-const PLACE_WORDS = "classroom|class|lecture|lab|cafe|café|cafeteria|canteen|hostel|dorm|room|desk|library|home|outside";
+const PLACE_WORDS = "classroom|class|clas|lecture|lab|cafe|café|cafeteria|canteen|hostel|dorm|room|desk|library|home|outside";
 
 const PLACE_EN = new RegExp(
-  "(?:(?:\\b(?:i'?m|im|i\\s+am|am|currently|still|sitting|working|stuck|now|rn)\\s+(?:[\\w']+\\s+){0,3}?)|^)(?:at|in|inside)\\s+(?:the\\s+|my\\s+)?(" +
+  "(?:(?:\\b(?:i'?m|imm?|i\\s+am|am|currently|still|sitting|working|stuck|now|rn)\\s+(?:[\\w']+\\s+){0,3}?)|^)(?:at|in|inside)\\s+(?:the\\s+|my\\s+)?(" +
     PLACE_WORDS +
     ")\\b(?:\\s+(?:rn|right\\s+now|currently|now))?",
   "i",

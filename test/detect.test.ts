@@ -1,3 +1,4 @@
+import test from "node:test";
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { detectClaims, mergeClaims } from "../lib/detect.ts";
@@ -119,4 +120,10 @@ describe("mergeClaims", () => {
     ]);
     assertQuotesAreSubstrings(text, merged);
   });
+});
+
+test("typo place and honest replies", () => {
+  assert.deepEqual(detectClaims("imm in clas rn", "report").map((c) => `${c.type}:${c.value}`), ["place:classroom"]);
+  for (const t of ["Honestly sir, I have done nothing", "my bad, I forgot completely", "about 5% in, rest is pending", "I was in class in the morning"])
+    assert.deepEqual(detectClaims(t, "report"), [], t);
 });
