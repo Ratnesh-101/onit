@@ -1,0 +1,535 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import type { PointerEvent as ReactPointerEvent } from "react";
+import styles from "./BossFight.module.css";
+import { createFight, resolveTruth, step } from "../../lib/boss/engine.ts";
+import { bossMusic, sfx } from "../../lib/boss/audio.ts";
+import { judgeOffline } from "../../lib/boss/judge.ts";
+import { draw, noteEvents, setFinale } from "../../lib/boss/render.ts";
+import { BOSS, HZ, WEAPONS } from "../../lib/boss/contract.ts";
+import type { Fight, FightSetup, Input, LieCase } from "../../lib/boss/contract.ts";
+
+type Result = { won: boolean; hearts: number; seconds: number };
+type Props = { setup: FightSetup; onDone: (result: Result) => void };
+type Verdict = { ok: boolean; quote: string; reason: string };
+type Overlay = "none" | "truth" | "dead" | "win" | "card";
+type WinStage = "kneel" | "ready" | "slashed" | "silence" | "drop";
+
+const TRUTH_SECONDS = BOSS.truthSeconds;
+const JUDGE_TIMEOUT_MS = 6000;
+const RETRY_MS = 2000;
+const STEP = 1 / HZ;
+
+// +1 heart after 2 deaths, +2 max.
+function bonusFor(deaths: number): number {
+  return Math.min(2, Math.floor(deaths / 2));
+}
+
+function bossPhase(hp: number, maxHp: number): 1 | 2 | 3 {
+  const frac = hp / maxHp;
+  if (frac >= BOSS.notifyBelow) return 1;
+  if (frac >= BOSS.replyAllBelow) return 2;
+  return 3;
+}
+
+function mmss(seconds: number): string {
+  const s = Math.max(0, Math.round(seconds));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+}
+
+// POST /api/truth. Unsure (no ok:false) or down = the player wins the point.
+async function askJudge(answer: string, lie: LieCase | null): Promise<Verdict> {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), JUDGE_TIMEOUT_MS);
+  try {
+    const res = await fetch("/api/truth", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ answer, lie }),
+      signal: ctrl.signal,
+    });
+    if (!res.ok) throw new Error(`status ${res.status}`);
+    const data = (await res.json()) as Partial<Verdict>;
+    return { ok: data.ok !== false, quote: data.quote ?? lie?.quote ?? "", reason: data.reason ?? "" };
+  } catch {
+    const off = judgeOffline(answer, lie);
+    return { ok: off.ok !== false, quote: lie?.quote ?? "", reason: off.reason ?? "" };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export default function BossFight({ setup, onDone }: Props) {
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const fightRef = useRef<Fight | null>(null);
+  if (fightRef.current === null) fightRef.current = createFight(setup);
+
+  const setupRef = useRef(setup);
+  const onDoneRef = useRef(onDone);
+  onDoneRef.current = onDone;
+
+  const keys = useRef({ left: false, right: false, down: false, jumpHeld: false });
+  const touch = useRef({ left: false, right: false, down: false, jumpHeld: false });
+  const edges = useRef({ jump: false, slash: false, dash: false, chai: false });
+
+  const lastMode = useRef<Fight["mode"] | null>(null);
+  const lastPhase = useRef<1 | 2 | 3 | null>(null);
+  const deaths = useRef(0);
+  const bonus = useRef(setup.chaiBonus);
+  const retryAt = useRef(0);
+  const truthEnd = useRef(0);
+  const truthLeftShown = useRef(TRUTH_SECONDS);
+  const verdictRef = useRef<Verdict | null>(null);
+  const busyRef = useRef(false);
+  const answerRef = useRef("");
+  const timers = useRef<number[]>([]);
+  const winStageRef = useRef<WinStage>("kneel");
+  const cardRef = useRef<{ hearts: number; seconds: number } | null>(null);
+
+  const [overlay, setOverlay] = useState<Overlay>("none");
+  const [truthIdx, setTruthIdx] = useState(-1);
+  const [truthLeft, setTruthLeft] = useState(TRUTH_SECONDS);
+  const [answer, setAnswer] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [verdict, setVerdict] = useState<Verdict | null>(null);
+  const [deathNote, setDeathNote] = useState("");
+  const [retryLeft, setRetryLeft] = useState(2);
+  const [winStage, setWinStage] = useState<WinStage>("kneel");
+  const [copied, setCopied] = useState(false);
+  const [card, setCard] = useState<{ hearts: number; seconds: number } | null>(null);
+
+  useEffect(() => {
+    const later = (ms: number, fn: () => void) => {
+      timers.current.push(window.setTimeout(fn, ms));
+    };
+
+    const onMode = (f: Fight, now: number) => {
+      if (f.mode === "truth") {
+        truthEnd.current = now + TRUTH_SECONDS * 1000;
+        truthLeftShown.current = TRUTH_SECONDS;
+        setTruthIdx(f.truthIndex);
+        setTruthLeft(TRUTH_SECONDS);
+        answerRef.current = "";
+        setAnswer("");
+        verdictRef.current = null;
+        setVerdict(null);
+        busyRef.current = false;
+        setBusy(false);
+        setOverlay("truth");
+      } else if (f.mode === "won") {
+        setFinale("kneel");
+        bossMusic("off");
+        winStageRef.current = "kneel";
+        setWinStage("kneel");
+        setOverlay("win");
+        later(1500, () => {
+          winStageRef.current = "ready";
+          setWinStage("ready");
+        });
+      } else if (f.mode === "dead") {
+        deaths.current += 1;
+        const next = bonusFor(deaths.current);
+        setDeathNote(next > bonus.current ? "Rohan slides in a chai. +1 heart." : "");
+        bonus.current = next;
+        retryAt.current = now + RETRY_MS;
+        setRetryLeft(2);
+        setOverlay("dead");
+        bossMusic("off");
+      } else {
+        setOverlay("none");
+      }
+    };
+
+    const onKey = (e: KeyboardEvent, down: boolean) => {
+      const target = e.target as HTMLElement | null;
+      if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA")) return;
+      const k = keys.current;
+      const ed = edges.current;
+      let handled = true;
+      switch (e.code) {
+        case "ArrowLeft":
+        case "KeyA":
+          k.left = down;
+          break;
+        case "ArrowRight":
+        case "KeyD":
+          k.right = down;
+          break;
+        case "ArrowDown":
+        case "KeyS":
+          k.down = down;
+          break;
+        case "Space":
+        case "KeyW":
+        case "ArrowUp":
+          k.jumpHeld = down;
+          if (down && !e.repeat) ed.jump = true;
+          break;
+        case "KeyJ":
+        case "KeyX":
+          if (down && !e.repeat) ed.slash = true;
+          break;
+        case "KeyK":
+        case "ShiftLeft":
+        case "ShiftRight":
+          if (down && !e.repeat) ed.dash = true;
+          break;
+        case "KeyE":
+          if (down && !e.repeat) ed.chai = true;
+          break;
+        default:
+          handled = false;
+      }
+      if (handled) e.preventDefault();
+    };
+    const down = (e: KeyboardEvent) => onKey(e, true);
+    const up = (e: KeyboardEvent) => onKey(e, false);
+    const blur = () => {
+      keys.current = { left: false, right: false, down: false, jumpHeld: false };
+    };
+    window.addEventListener("keydown", down);
+    window.addEventListener("keyup", up);
+    window.addEventListener("blur", blur);
+
+    const tick = (now: number) => {
+      const f = fightRef.current;
+      if (!f) return;
+      const k = keys.current;
+      const t = touch.current;
+      const ed = edges.current;
+      const input: Input = {
+        left: k.left || t.left,
+        right: k.right || t.right,
+        down: k.down || t.down,
+        jump: ed.jump,
+        jumpHeld: k.jumpHeld || t.jumpHeld,
+        slash: ed.slash,
+        dash: ed.dash,
+        chai: ed.chai,
+      };
+      ed.jump = ed.slash = ed.dash = ed.chai = false;
+      step(f, input, STEP);
+
+      if (f.events.length) {
+        for (const ev of f.events) sfx(ev);
+        noteEvents(f.events, f);
+        f.events.length = 0;
+      }
+
+      const phase = bossPhase(f.boss.hp, f.boss.maxHp);
+      if (phase !== lastPhase.current && f.mode === "fight") {
+        lastPhase.current = phase;
+        bossMusic(phase);
+      }
+
+      if (f.mode !== lastMode.current) {
+        lastMode.current = f.mode;
+        onMode(f, now);
+      }
+
+      if (f.mode === "truth") {
+        const left = Math.max(0, Math.ceil((truthEnd.current - now) / 1000));
+        if (left !== truthLeftShown.current) {
+          truthLeftShown.current = left;
+          setTruthLeft(left);
+        }
+        // time is up with no answer: an excuse
+        if (now >= truthEnd.current && !verdictRef.current && !busyRef.current) {
+          const v = { ok: false, quote: "", reason: "Time's up. That's an excuse." };
+          verdictRef.current = v;
+          setVerdict(v);
+        }
+      }
+
+      if (f.mode === "dead" && now >= retryAt.current) {
+        const b = bonusFor(deaths.current);
+        fightRef.current = createFight({ ...setupRef.current, chaiBonus: b });
+        bonus.current = b;
+        lastMode.current = null;
+        setDeathNote("");
+      }
+    };
+
+    const canvas = canvasRef.current;
+    let raf = 0;
+    let last = -1;
+    let acc = 0;
+    const loop = (ms: number) => {
+      if (last < 0) last = ms;
+      acc += Math.min(250, ms - last) / 1000;
+      last = ms;
+      let n = 0;
+      const now = performance.now();
+      while (acc >= STEP && n < 6) {
+        tick(now);
+        acc -= STEP;
+        n++;
+      }
+      if (n === 6) acc = 0;
+      const f = fightRef.current;
+      const ctx = canvas?.getContext("2d");
+      if (ctx && f) draw(ctx, f, ms / 1000);
+      raf = requestAnimationFrame(loop);
+    };
+    raf = requestAnimationFrame(loop);
+
+    return () => {
+      cancelAnimationFrame(raf);
+      window.removeEventListener("keydown", down);
+      window.removeEventListener("keyup", up);
+      window.removeEventListener("blur", blur);
+      timers.current.forEach((id) => window.clearTimeout(id));
+      timers.current = [];
+    };
+  }, []);
+
+  // ---- truth break ----
+  function submitTruth() {
+    const f = fightRef.current;
+    if (!f || f.mode !== "truth" || busyRef.current || verdictRef.current) return;
+    const text = answerRef.current.trim();
+    if (!text) return;
+    if (f.truthIndex < 0) {
+      // no lies left: he asks for one more favour, a "no"
+      if (!/^no\b/i.test(text)) return;
+      verdictRef.current = { ok: true, quote: "", reason: "" };
+      setVerdict(verdictRef.current);
+      return;
+    }
+    busyRef.current = true;
+    setBusy(true);
+    const lie = setupRef.current.lies[f.truthIndex] ?? null;
+    void askJudge(text, lie).then((v) => {
+      busyRef.current = false;
+      setBusy(false);
+      const cur = fightRef.current;
+      if (cur && cur.mode === "truth" && !verdictRef.current) {
+        verdictRef.current = v;
+        setVerdict(v);
+      }
+    });
+  }
+
+  function continueTruth() {
+    const f = fightRef.current;
+    const v = verdictRef.current;
+    if (!f || !v) return;
+    resolveTruth(f, v.ok);
+    verdictRef.current = null;
+    setVerdict(null);
+    answerRef.current = "";
+    setAnswer("");
+  }
+
+  // ---- win sequence ----
+  function pressHonestly() {
+    if (winStageRef.current !== "ready") return;
+    winStageRef.current = "slashed";
+    setWinStage("slashed");
+    setFinale("slash");
+    const at = (ms: number, fn: () => void) => timers.current.push(window.setTimeout(fn, ms));
+    at(400, () => {
+      setFinale("silence");
+      winStageRef.current = "silence";
+      setWinStage("silence");
+    });
+    at(1600, () => {
+      setFinale("drop");
+      winStageRef.current = "drop";
+      setWinStage("drop");
+    });
+    at(2600, () => {
+      const f = fightRef.current;
+      if (!f) return;
+      const c = { hearts: f.player.hearts, seconds: f.time };
+      cardRef.current = c;
+      setCard(c);
+      setOverlay("card");
+    });
+  }
+
+  function copyResult() {
+    const f = fightRef.current;
+    if (!f) return;
+    const text = `THE YES-MAN: ${WEAPONS[setup.weapon].name}, ${f.player.hearts} hearts, ${mmss(f.time)}, ${setup.lies.length} lies`;
+    void navigator.clipboard?.writeText(text).then(() => setCopied(true), () => setCopied(false));
+  }
+
+  // ---- touch ----
+  const holdBtn = (k: "left" | "right" | "down" | "jumpHeld", on: boolean) => {
+    touch.current[k] = on;
+  };
+  const tapBtn = (k: "jump" | "slash" | "dash" | "chai") => {
+    edges.current[k] = true;
+  };
+  const btnProps = (onDownFn: () => void, onUpFn: () => void) => ({
+    onPointerDown: (e: ReactPointerEvent) => {
+      e.preventDefault();
+      onDownFn();
+    },
+    onPointerUp: onUpFn,
+    onPointerLeave: onUpFn,
+    onPointerCancel: onUpFn,
+  });
+
+  const f = fightRef.current;
+  const lie = truthIdx >= 0 ? setup.lies[truthIdx] : null;
+  const finalCard = card ?? cardRef.current;
+
+  return (
+    <div className={styles.root}>
+      <div className={styles.stage}>
+        <canvas ref={canvasRef} width={960} height={540} className={styles.canvas} />
+
+        {overlay === "truth" && (
+          <div className={styles.overlay}>
+            <div className={styles.panel}>
+              <p className={styles.title}>TRUTH BREAK · {truthLeft}s</p>
+              {lie ? (
+                <>
+                  <p className={styles.text}>You said &ldquo;{lie.quote}&rdquo;</p>
+                  <p className={styles.text}>{lie.question}</p>
+                  <p className={styles.dim}>logged: {lie.fact}</p>
+                </>
+              ) : (
+                <p className={styles.text}>One more favour. Type a no.</p>
+              )}
+              {verdict ? (
+                <>
+                  <p className={styles.text}>
+                    {verdict.ok
+                      ? "True. 8 damage. The quote shatters."
+                      : `Excuse. He heals 4. ${verdict.reason}`}
+                  </p>
+                  {verdict.ok && verdict.quote && <p className={styles.dim}>&ldquo;{verdict.quote}&rdquo;</p>}
+                  <div className={styles.btnRow}>
+                    <button className={styles.btn} onClick={continueTruth}>
+                      continue
+                    </button>
+                  </div>
+                </>
+              ) : (
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    submitTruth();
+                  }}
+                >
+                  <input
+                    className={styles.input}
+                    autoFocus
+                    value={answer}
+                    disabled={busy}
+                    placeholder={lie ? "type the truth" : "no"}
+                    onChange={(e) => {
+                      answerRef.current = e.target.value;
+                      setAnswer(e.target.value);
+                    }}
+                  />
+                  <div className={styles.btnRow}>
+                    <button className={styles.btn} type="submit" disabled={busy || answer.trim() === ""}>
+                      {busy ? "checking…" : "say it"}
+                    </button>
+                  </div>
+                </form>
+              )}
+            </div>
+          </div>
+        )}
+
+        {overlay === "dead" && (
+          <div className={styles.overlay}>
+            <div className={styles.bubble}>on it 👍</div>
+            {deathNote && <p className={styles.text}>{deathNote}</p>}
+            <p className={styles.dim}>retry in {retryLeft}</p>
+          </div>
+        )}
+
+        {overlay === "win" && (winStage === "kneel" || winStage === "ready") && (
+          <div className={styles.overlay}>
+            <div className={styles.panel}>
+              <p className={styles.text}>He kneels.</p>
+              <p className={styles.bubble}>They&apos;ll be disappointed.</p>
+              <div className={styles.btnRow}>
+                <button className={styles.btn} disabled={winStage !== "ready"} onClick={pressHonestly}>
+                  honestly, I can&apos;t
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {overlay === "card" && finalCard && f && (
+          <div className={styles.overlay}>
+            <div className={styles.card}>
+              <p className={styles.title}>YOU WON</p>
+              <div className={styles.stat}>
+                <span>weapon</span>
+                <span className={styles.weapon} style={{ color: WEAPONS[setup.weapon].color }}>
+                  {WEAPONS[setup.weapon].name}
+                </span>
+              </div>
+              <div className={styles.stat}>
+                <span>hearts left</span>
+                <span>{finalCard.hearts}</span>
+              </div>
+              <div className={styles.stat}>
+                <span>time</span>
+                <span>{mmss(finalCard.seconds)}</span>
+              </div>
+              <div className={styles.stat}>
+                <span>lies</span>
+                <span>{setup.lies.length}</span>
+              </div>
+              <div className={styles.btnRow}>
+                <button className={styles.btn} onClick={copyResult}>
+                  {copied ? "copied" : "copy"}
+                </button>
+                <button
+                  className={styles.btn}
+                  onClick={() => onDoneRef.current({ won: true, hearts: finalCard.hearts, seconds: finalCard.seconds })}
+                >
+                  continue
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+
+      <div className={styles.touch}>
+        <button className={styles.key} {...btnProps(() => holdBtn("left", true), () => holdBtn("left", false))}>
+          ←
+        </button>
+        <button className={styles.key} {...btnProps(() => holdBtn("right", true), () => holdBtn("right", false))}>
+          →
+        </button>
+        <button className={styles.key} {...btnProps(() => holdBtn("down", true), () => holdBtn("down", false))}>
+          ↓
+        </button>
+        <button
+          className={styles.key}
+          {...btnProps(
+            () => {
+              tapBtn("jump");
+              holdBtn("jumpHeld", true);
+            },
+            () => holdBtn("jumpHeld", false),
+          )}
+        >
+          jump
+        </button>
+        <button className={styles.key} {...btnProps(() => tapBtn("slash"), () => undefined)}>
+          slash
+        </button>
+        <button className={styles.key} {...btnProps(() => tapBtn("dash"), () => undefined)}>
+          dash
+        </button>
+        <button className={styles.key} {...btnProps(() => tapBtn("chai"), () => undefined)}>
+          chai
+        </button>
+      </div>
+    </div>
+  );
+}

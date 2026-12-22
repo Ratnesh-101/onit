@@ -1,0 +1,36 @@
+.root {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #000;
+  user-select: none;
+  touch-action: none;
+}
+
+.canvas {
+  width: min(100vw, 177.78vh);
+  aspect-ratio: 16 / 9;
+  display: block;
+}
+
+.skip {
+  position: absolute;
+  right: 14px;
+  bottom: 14px;
+  padding: 8px 14px;
+  background: transparent;
+  border: 1px solid #555;
+  border-radius: 4px;
+  color: #aaa;
+  cursor: pointer;
+  font-size: 13px;
+}
+
+.skip:hover,
+.skip:focus-visible {
+  color: #fff;
+  border-color: #fff;
+}

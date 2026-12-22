@@ -29,7 +29,7 @@ export const ARENA = { w: 960, h: 540, floorY: 460, platforms: [{ x: 170, y: 340
 export const HZ = 60;
 export const P = {
   w: 28, h: 48,
-  run: 260, jumpV: -620, gravity: 1800, jumpCut: 0.45, // ~130 px variable jump
+  run: 260, jumpV: -680, gravity: 1800, jumpCut: 0.45, // ~128 px full jump, clears the 120 px platforms
   coyote: 0.1, buffer: 0.12,
   dashDist: 160, dashTime: 0.18, dashCooldown: 0.6, // invincible while dashing
   slashReach: 70, slashEvery: 0.32, slashActive: 0.1,

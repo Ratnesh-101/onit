@@ -1,0 +1,52 @@
+"use client";
+
+// /?boss=1&food=0-2&str=0-2&focus=0-2&lies=0-3&weapon=...&intro=0|1 opens the fight directly.
+import { useEffect, useState } from "react";
+import type { ReactNode } from "react";
+import { RARITY_ORDER } from "../../lib/boss/contract.ts";
+import type { FightSetup, LieCase, Pips, Rarity } from "../../lib/boss/contract.ts";
+import Intro from "../../lib/boss/intro/Intro.tsx";
+import BossFight from "./BossFight.tsx";
+
+const SAMPLE_LIES: LieCase[] = [
+  { id: "s1", personId: "iyer", quote: "I'm in class rn", question: "You said 'I'm in class rn'. Where were you?", fact: "1:50 PM: you were at the Cafe" },
+  { id: "s2", personId: "kavya", quote: "almost done", question: "You said 'almost done'. How far was it really?", fact: "3:10 PM: the poster was at 10%" },
+  { id: "s3", personId: "arjun", quote: "the wifi died", question: "You said 'the wifi died'. What actually happened?", fact: "5:40 PM: you told Iyer it was a fever" },
+];
+
+const pips = (v: string | null, fallback: Pips): Pips => (v === "0" || v === "1" || v === "2" ? (Number(v) as Pips) : fallback);
+
+function read(q: URLSearchParams): FightSetup {
+  const weapon = q.get("weapon") as Rarity;
+  const lies = Math.max(0, Math.min(3, Number(q.get("lies") ?? 3) || 0));
+  return {
+    stats: { food: pips(q.get("food"), 1), strength: pips(q.get("str"), 1), focus: pips(q.get("focus"), 1) },
+    weapon: RARITY_ORDER.includes(weapon) ? weapon : "epic",
+    lies: SAMPLE_LIES.slice(0, lies),
+    cracks: 0,
+    chaiBonus: 0,
+    seed: 1,
+  };
+}
+
+const TASKS = ["Project report", "Fest poster", "Lab record", "Pitch deck", "Party playlist"];
+const DONE: Record<Rarity, number> = { mythical: 5, legendary: 4, epic: 3, rare: 2, common: 1, broken: 0 };
+
+export default function BossGate({ children }: { children: ReactNode }) {
+  const [state, setState] = useState<null | "game" | { setup: FightSetup; intro: boolean }>(null);
+  useEffect(() => {
+    const q = new URLSearchParams(window.location.search);
+    setState(q.get("boss") === "1" ? { setup: read(q), intro: q.get("intro") !== "0" } : "game");
+  }, []);
+  if (state === null) return null;
+  if (state === "game") return <>{children}</>;
+  const { setup, intro } = state;
+  if (intro) {
+    return (
+      <Intro setup={setup} tasks={TASKS.map((title, i) => ({ title, done: i < DONE[setup.weapon] }))}
+        food={setup.stats.food} strength={setup.stats.strength} lies={setup.lies.length}
+        onDone={() => setState({ setup, intro: false })} />
+    );
+  }
+  return <BossFight setup={setup} onDone={() => { window.location.href = "/"; }} />;
+}
