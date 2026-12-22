@@ -118,8 +118,10 @@
     gap: 12px;
   }
   .modeBtn {
+    width: 100%;
     padding: 11px 18px;
     font-size: 15px;
+    min-height: 44px;
   }
   .controls {
     font-size: 11px;

@@ -491,7 +491,7 @@ export default function Game() {
       )}
 
       {doneToast && (
-        <div className={styles.storyBeat} role="status" data-testid="done-notice" style={storyNotice ? { top: 88 } : undefined}>
+        <div className={styles.storyBeat} role="status" data-testid="done-notice" style={storyNotice ? { top: 88, bottom: "auto" } : undefined}>
           {doneToast}
         </div>
       )}

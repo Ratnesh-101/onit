@@ -1,7 +1,7 @@
 .wrap {
   position: relative;
   width: 100%;
-  max-width: 820px;
+  max-width: min(100%, calc((100dvh - 88px) * 800 / 520));
   margin-inline: auto;
 }
 

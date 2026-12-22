@@ -55,7 +55,8 @@ Phones and narrow windows get clickable rooms instead of the walking map.
 | The fight | |
 |---|---|
 | A and D, or left and right arrows | Move |
-| Space, W or up arrow | Jump. Hold for higher |
+| Space, W or up arrow | Jump. Hold for higher. Jump over low danger |
+| S or down arrow | Duck under the clock hand. Duck for high danger |
 | J or X | Slash |
 | K or Shift | Dash. You cannot be hurt during it |
 | E | Drink chai for one heart, if you have any. A hit spills it |

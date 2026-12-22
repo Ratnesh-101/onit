@@ -192,3 +192,30 @@
   pointer-events: none;
   user-select: none;
 }
+
+.fit {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  width: min(100vw, calc(100vh * 16 / 9));
+  aspect-ratio: 16 / 9;
+  pointer-events: none;
+}
+
+.duckHint {
+  position: absolute;
+  margin: 0;
+  transform: translate(-50%, -100%);
+  padding: 0.25em 0.9em;
+  font-size: clamp(26px, 2.8vw, 44px);
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  white-space: nowrap;
+  color: #ffe7a3;
+  background: rgba(18, 13, 8, 0.9);
+  border: 3px solid #f0b429;
+  border-radius: 999px;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.5);
+  pointer-events: none;
+}

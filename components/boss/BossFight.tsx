@@ -22,6 +22,15 @@ const TRUTH_SECONDS = BOSS.truthSeconds;
 const JUDGE_TIMEOUT_MS = 6000;
 const RETRY_MS = 2000;
 const STEP = 1 / HZ;
+const DUCK_HINT_LIFT = 105;
+
+function placeDuckHint(el: HTMLElement | null, x: number, y: number) {
+  if (!el) return;
+  const left = Math.max(10, Math.min(90, (x / 960) * 100));
+  const top = Math.max(14, ((y - DUCK_HINT_LIFT) / 540) * 100);
+  el.style.left = `${left}%`;
+  el.style.top = `${top}%`;
+}
 
 // +1 heart after 2 deaths, +2 max.
 function bonusFor(deaths: number): number {
@@ -99,6 +108,8 @@ export default function BossFight({ setup, onDone }: Props) {
   const [deathNote, setDeathNote] = useState("");
   const [duckHint, setDuckHint] = useState(false);
   const handHintSeen = useRef(false);
+  const duckHintEl = useRef<HTMLParagraphElement | null>(null);
+  const duckHintAt = useRef({ x: 960, y: 810 });
   const [retryLeft, setRetryLeft] = useState(2);
   const [winStage, setWinStage] = useState<WinStage>("kneel");
   const [copied, setCopied] = useState(false);
@@ -216,6 +227,8 @@ export default function BossFight({ setup, onDone }: Props) {
       ed.jump = ed.slash = ed.dash = ed.chai = false;
       step(f, input, STEP);
 
+      placeDuckHint(duckHintEl.current, f.player.x, f.player.y);
+
       if (
         !handHintSeen.current &&
         deaths.current === 0 &&
@@ -223,8 +236,9 @@ export default function BossFight({ setup, onDone }: Props) {
         f.hazards.some((h) => h.kind === "hand")
       ) {
         handHintSeen.current = true;
+        duckHintAt.current = { x: f.player.x, y: f.player.y };
         setDuckHint(true);
-        later(2500, () => setDuckHint(false));
+        later(3000, () => setDuckHint(false));
       }
 
       if (f.events.length) {
@@ -400,11 +414,20 @@ export default function BossFight({ setup, onDone }: Props) {
       <div className={styles.stage}>
         <canvas ref={canvasRef} width={1920} height={1080} className={styles.canvas} />
 
-        {duckHint && overlay === "none" && (
-          <p className={styles.dim} style={{ position: "absolute", top: 86, left: "50%", transform: "translateX(-50%)", margin: 0, pointerEvents: "none" }}>
-            S to duck
-          </p>
-        )}
+        <div className={styles.fit}>
+          {duckHint && overlay === "none" && (
+            <p
+              className={styles.duckHint}
+              data-testid="duck-hint"
+              ref={(el) => {
+                duckHintEl.current = el;
+                if (el) placeDuckHint(el, duckHintAt.current.x, duckHintAt.current.y);
+              }}
+            >
+              S to duck
+            </p>
+          )}
+        </div>
 
         {overlay === "none" && (
           <div className={styles.controlsHint} aria-hidden="true">

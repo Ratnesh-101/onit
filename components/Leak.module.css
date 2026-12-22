@@ -7,6 +7,9 @@
   align-items: stretch;
   gap: 20px;
   padding: 16px;
+  width: 100%;
+  max-width: 100%;
+  overflow: hidden;
   background: rgba(26, 28, 44, 0.94);
   color: #f4f4f4;
   font-family: ui-monospace, Consolas, monospace;
@@ -344,6 +347,11 @@
     width: 112px;
     font-size: 15px;
   }
+
+  .receipts h3 {
+    letter-spacing: 3px;
+    font-size: 18px;
+  }
 }
 
 .bustedZoom {
@@ -357,8 +365,9 @@
   z-index: 60;
   display: grid;
   place-items: center;
+  overflow: hidden;
   pointer-events: none;
-  font-size: clamp(64px, 16vmin, 160px);
+  font-size: clamp(48px, 14vw, 160px);
   font-weight: 900;
   letter-spacing: 0.08em;
   color: #ff2d55;

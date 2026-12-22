@@ -196,12 +196,14 @@
 }
 
 .yesBtn {
+  min-height: 44px;
   padding: 8px 14px;
   background: var(--lime);
   border: 2px solid var(--line);
   color: var(--line);
   font-weight: 700;
   font-size: 13px;
+  touch-action: manipulation;
 }
 
 .yesBtn:hover {
@@ -209,12 +211,14 @@
 }
 
 .greyBtn {
+  min-height: 44px;
   padding: 8px 14px;
   background: var(--panel-2);
   border: 2px solid var(--line);
   color: var(--mist);
   font-size: 13px;
   opacity: 0.72;
+  touch-action: manipulation;
 }
 
 .shake {
@@ -267,9 +271,10 @@
 }
 
 .title {
-  font-size: 48px;
+  font-size: clamp(32px, 10vw, 48px);
   font-weight: 700;
-  letter-spacing: 8px;
+  letter-spacing: clamp(3px, 1.5vw, 8px);
+  margin-inline-end: calc(-1 * clamp(3px, 1.5vw, 8px));
   color: var(--gold);
   text-shadow: 4px 4px 0 var(--line);
 }

@@ -4,7 +4,7 @@ Use a laptop with a keyboard. If the site is slow, swap the address for https://
 
 **1. Tell a lie (about 45 seconds).** Open [the game](https://onit.auditready.studio), choose NORMAL and press Esc to skip the intro. Wait a few seconds for Prof Iyer's text. Type `Report is done sir, printing it now` and press Enter, then go back to the day. Do nothing. Soon the group chat quotes you and the receipt says BUSTED.
 
-**2. Fight after a good day (about 25 seconds).** Open [the strong build](https://onit.auditready.studio/?boss=1&intro=0&food=2&str=2&focus=2&lies=1&weapon=mythical). Move right with D and slash with J. Jump with Space, dash with K. When the fight stops, type the truth: `I was at the cafe, not in class`. It does 8 damage.
+**2. Fight after a good day (about 25 seconds).** Open [the strong build](https://onit.auditready.studio/?boss=1&intro=0&food=2&str=2&focus=2&lies=1&weapon=mythical). Move right with D and slash with J. Jump with Space for low danger, duck with S or down arrow under the clock hand for high danger, dash with K. When the fight stops, type the truth: `I was at the cafe, not in class`. It does 8 damage.
 
 **3. Fight after a bad day (about 15 seconds).** Open [the weak build](https://onit.auditready.studio/?boss=1&intro=0&food=0&str=0&focus=0&lies=3&weapon=broken). No food, no gym, no study, three lies. Same boss, much worse evening.
 
