@@ -2,7 +2,21 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { play, setMuted, isMuted, type SoundName } from "../lib/sound.ts";
 
-const ALL: SoundName[] = ["message", "send", "typing", "busted", "tick", "done", "win", "lose", "pop"];
+const ALL: SoundName[] = [
+  "message",
+  "send",
+  "typing",
+  "busted",
+  "tick",
+  "done",
+  "win",
+  "lose",
+  "pop",
+  "chime",
+  "chimeLow",
+  "alarm",
+  "buzz",
+];
 
 class FakeParam {
   calls: string[] = [];

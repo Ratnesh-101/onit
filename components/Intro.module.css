@@ -1,0 +1,359 @@
+.overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 120;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  font-family: var(--font);
+  color: var(--white);
+  overflow: hidden;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.night {
+  background: #06070c;
+  animation: fadeFromBlack 0.8s ease-out both;
+}
+
+.morning {
+  background: var(--ink);
+}
+
+.flash {
+  position: fixed;
+  inset: 0;
+  background: var(--white);
+  pointer-events: none;
+  z-index: 140;
+  animation: whiteFlash 0.45s ease-out forwards;
+}
+
+.skipBtn {
+  position: fixed;
+  top: 16px;
+  right: 16px;
+  z-index: 150;
+  padding: 6px 12px;
+  background: var(--panel);
+  border: 2px solid var(--line);
+  color: var(--mist);
+  font-size: 12px;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+}
+
+.skipBtn:hover {
+  color: var(--white);
+  border-color: var(--gold);
+}
+
+.bubbles {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 28px;
+  padding-bottom: 18vh;
+  pointer-events: none;
+  z-index: 1;
+  transition: opacity 0.6s ease-out;
+}
+
+.bubblesFade {
+  opacity: 0;
+}
+
+.bubble {
+  font-size: 28px;
+  padding: 6px 10px;
+  background: color-mix(in srgb, var(--panel-2) 70%, transparent);
+  border: 2px solid var(--mist);
+  border-radius: 999px;
+  animation: floatUp 1.8s ease-out forwards;
+}
+
+.room {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding-top: 14vh;
+  pointer-events: none;
+  z-index: 2;
+}
+
+.rohanBed {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+
+.snore {
+  min-height: 18px;
+  font-size: 12px;
+  letter-spacing: 2px;
+  color: var(--mist);
+  opacity: 0.7;
+}
+
+.eyesRow {
+  display: flex;
+  gap: 28px;
+}
+
+.eyePair {
+  display: flex;
+  gap: 6px;
+}
+
+.eye {
+  display: block;
+  width: 8px;
+  height: 4px;
+  background: var(--mist);
+  opacity: 0.25;
+  transition: all 0.25s ease;
+}
+
+.eyesOpen .eye {
+  height: 8px;
+  background: var(--gold);
+  opacity: 1;
+  box-shadow: 0 0 8px var(--gold);
+}
+
+.stage {
+  position: relative;
+  z-index: 10;
+  width: min(440px, 100%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+}
+
+.fadeIn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 16px;
+  animation: fadeFromBlack 0.9s ease-out both;
+}
+
+.phoneGlow {
+  width: 54px;
+  height: 88px;
+  background: var(--panel-2);
+  border: 3px solid var(--blue);
+  box-shadow: 0 0 28px color-mix(in srgb, var(--blue) 65%, transparent);
+}
+
+.caption {
+  font-size: 15px;
+  letter-spacing: 1px;
+  color: var(--white);
+}
+
+.phoneCard {
+  width: 100%;
+  padding: 20px;
+  background: var(--panel);
+  border: 4px solid var(--line);
+  box-shadow:
+    0 0 0 2px var(--blue),
+    8px 8px 0 var(--line);
+  text-align: left;
+  animation: popIn 0.16s steps(3, end) both;
+}
+
+.sender {
+  margin-bottom: 8px;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 2px;
+  text-transform: uppercase;
+  color: var(--gold);
+}
+
+.msg {
+  margin: 0 0 18px;
+  font-size: 15px;
+  line-height: 1.5;
+  color: var(--white);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.yesBtn {
+  padding: 8px 14px;
+  background: var(--lime);
+  border: 2px solid var(--line);
+  color: var(--line);
+  font-weight: 700;
+  font-size: 13px;
+}
+
+.yesBtn:hover {
+  filter: brightness(1.06);
+}
+
+.greyBtn {
+  padding: 8px 14px;
+  background: var(--panel-2);
+  border: 2px solid var(--line);
+  color: var(--mist);
+  font-size: 13px;
+  opacity: 0.72;
+}
+
+.shake {
+  animation: shakeBtn 0.3s ease-in-out;
+}
+
+.darkBeat {
+  padding: 24px 0;
+}
+
+.alarmBeat {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+}
+
+.clock {
+  font-size: 36px;
+  font-weight: 700;
+  letter-spacing: 4px;
+  color: var(--red);
+  text-shadow: 3px 3px 0 var(--line);
+}
+
+.taskList {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+}
+
+.taskSlam {
+  padding: 8px 12px;
+  background: var(--panel);
+  border: 2px solid var(--gold);
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--white);
+  animation: slamIn 0.14s steps(2, end) both;
+}
+
+.titleBeat {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+}
+
+.title {
+  font-size: 48px;
+  font-weight: 700;
+  letter-spacing: 8px;
+  color: var(--gold);
+  text-shadow: 4px 4px 0 var(--line);
+}
+
+.rohanLine {
+  font-size: 14px;
+  color: var(--white);
+}
+
+.hint {
+  margin-top: 6px;
+  padding: 6px 12px;
+  background: var(--panel);
+  border: 2px solid var(--line);
+  font-size: 12px;
+  color: var(--mist);
+}
+
+@keyframes fadeFromBlack {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes popIn {
+  from {
+    transform: translateY(8px) scale(0.96);
+    opacity: 0;
+  }
+  to {
+    transform: translateY(0) scale(1);
+    opacity: 1;
+  }
+}
+
+@keyframes floatUp {
+  0% {
+    transform: translateY(16px) scale(0.8);
+    opacity: 0;
+  }
+  20% {
+    opacity: 0.9;
+  }
+  100% {
+    transform: translateY(-90px) scale(1);
+    opacity: 0.75;
+  }
+}
+
+@keyframes shakeBtn {
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+  25% {
+    transform: translateX(-6px);
+  }
+  50% {
+    transform: translateX(6px);
+  }
+  75% {
+    transform: translateX(-4px);
+  }
+}
+
+@keyframes whiteFlash {
+  from {
+    opacity: 0.92;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes slamIn {
+  from {
+    transform: scale(1.16);
+    opacity: 0;
+  }
+  to {
+    transform: scale(1);
+    opacity: 1;
+  }
+}

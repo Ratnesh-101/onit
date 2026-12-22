@@ -1,7 +1,20 @@
 // Tiny WebAudio 8-bit synth. No asset files. Safe to import on the server:
 // nothing touches window or AudioContext at module load, and play() never throws.
 
-export type SoundName = "message" | "send" | "typing" | "busted" | "tick" | "done" | "win" | "lose" | "pop";
+export type SoundName =
+  | "message"
+  | "send"
+  | "typing"
+  | "busted"
+  | "tick"
+  | "done"
+  | "win"
+  | "lose"
+  | "pop"
+  | "chime"
+  | "chimeLow"
+  | "alarm"
+  | "buzz";
 
 type Wave = "square" | "triangle" | "sawtooth";
 
@@ -50,6 +63,34 @@ const SOUNDS: Record<SoundName, Note[]> = {
     { at: 0.54, freq: 262, dur: 0.4, wave: "sawtooth" },
   ],
   pop: [{ at: 0, freq: 340, glideTo: 680, dur: 0.08, wave: "triangle" }],
+  // Warm ascending chime (C5-E5-G5-C6)
+  chime: [
+    { at: 0.0, freq: 523.25, dur: 0.35, wave: "triangle" },
+    { at: 0.12, freq: 659.25, dur: 0.35, wave: "triangle" },
+    { at: 0.24, freq: 783.99, dur: 0.35, wave: "triangle" },
+    { at: 0.36, freq: 1046.5, dur: 0.6, wave: "triangle" },
+  ],
+  // Lower chime an octave down (C4-E4-G4-C5)
+  chimeLow: [
+    { at: 0.0, freq: 261.63, dur: 0.4, wave: "triangle" },
+    { at: 0.14, freq: 329.63, dur: 0.4, wave: "triangle" },
+    { at: 0.28, freq: 392.0, dur: 0.4, wave: "triangle" },
+    { at: 0.42, freq: 523.25, dur: 0.65, wave: "triangle" },
+  ],
+  // Insistent triple-beep alarm, two bursts (A5)
+  alarm: [
+    { at: 0.0, freq: 880, dur: 0.12, wave: "square" },
+    { at: 0.18, freq: 880, dur: 0.12, wave: "square" },
+    { at: 0.36, freq: 880, dur: 0.12, wave: "square" },
+    { at: 0.72, freq: 880, dur: 0.12, wave: "square" },
+    { at: 0.9, freq: 880, dur: 0.12, wave: "square" },
+    { at: 1.08, freq: 880, dur: 0.12, wave: "square" },
+  ],
+  // Phone-vibration style double buzz
+  buzz: [
+    { at: 0.0, freq: 130, glideTo: 105, dur: 0.15, wave: "sawtooth" },
+    { at: 0.24, freq: 130, glideTo: 105, dur: 0.15, wave: "sawtooth" },
+  ],
 };
 
 let muted = false;
