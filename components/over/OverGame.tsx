@@ -1,0 +1,316 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import { PEOPLE } from "../../lib/content.ts";
+import { greet, whatsGoingOn } from "../../lib/over/dialogue.ts";
+import { appendLog, createLog } from "../../lib/over/log.ts";
+import type { Log } from "../../lib/over/log.ts";
+import { MAPS } from "../../lib/over/maps.ts";
+import { NPCS } from "../../lib/over/npc.ts";
+import { createSession, facedNpc, frame } from "../../lib/over/session.ts";
+import type { Session } from "../../lib/over/session.ts";
+import type { Dir, NpcId } from "../../lib/over/types.ts";
+import type { GameState, Where } from "../../lib/types.ts";
+import Overworld from "./Overworld.tsx";
+import styles from "./OverGame.module.css";
+
+type Props = {
+  game: GameState;
+  paused: boolean;
+  onFrame(dtSeconds: number, place: Where, working: boolean, taskId: string | null): void;
+  runId: number;
+};
+
+type DialogueState = null | {
+  npcId: NpcId;
+  line: string;
+  askedInfo: boolean;
+  selected: 0 | 1;
+};
+
+const START = { map: "hostel" as const, tile: { x: 4, y: 4 }, facing: "down" as const };
+
+const DIR_KEYS: Record<string, Dir> = {
+  ArrowUp: "up",
+  KeyW: "up",
+  ArrowDown: "down",
+  KeyS: "down",
+  ArrowLeft: "left",
+  KeyA: "left",
+  ArrowRight: "right",
+  KeyD: "right",
+};
+
+function pushHeldDir(held: readonly Dir[], dir: Dir): Dir[] {
+  const next = held.filter((d) => d !== dir);
+  next.push(dir);
+  return next;
+}
+
+function removeHeldDir(held: readonly Dir[], dir: Dir): Dir[] {
+  return held.filter((d) => d !== dir);
+}
+
+function isInputTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  const tag = target.tagName;
+  return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || target.isContentEditable;
+}
+
+export default function OverGame({ game, paused, onFrame, runId }: Props) {
+  const [session, setSession] = useState<Session>(() => createSession(MAPS, START));
+  const [dialogue, setDialogue] = useState<DialogueState>(null);
+
+  const sessionRef = useRef<Session>(session);
+  const latestRef = useRef({ game, paused, onFrame, dialogue });
+  latestRef.current = { game, paused, onFrame, dialogue };
+
+  const heldRef = useRef<Dir[]>([]);
+  const spaceRef = useRef(false);
+  const ePressedRef = useRef(false);
+  const logRef = useRef<Log>(createLog());
+  const prevPlaceRef = useRef<Where>("hostel");
+  const prevWorkRef = useRef<{ place: Where; taskId: string | null }>({ place: "hostel", taskId: null });
+
+  const chooseWhatsGoingOn = useCallback(() => {
+    setDialogue((prev) => {
+      if (!prev || prev.askedInfo) return prev;
+      return {
+        ...prev,
+        line: whatsGoingOn(prev.npcId, latestRef.current.game),
+        askedInfo: true,
+        selected: 1,
+      };
+    });
+  }, []);
+
+  const closeDialogue = useCallback(() => {
+    setDialogue(null);
+  }, []);
+
+  // Reset session, dialogue, and log on new run.
+  useEffect(() => {
+    const fresh = createSession(MAPS, START);
+    sessionRef.current = fresh;
+    setSession(fresh);
+    setDialogue(null);
+    heldRef.current = [];
+    spaceRef.current = false;
+    ePressedRef.current = false;
+    logRef.current = createLog();
+    prevPlaceRef.current = "hostel";
+    prevWorkRef.current = { place: "hostel", taskId: null };
+  }, [runId]);
+
+  // Clear held keys whenever paused or dialogue opens.
+  useEffect(() => {
+    if (paused || dialogue !== null) {
+      heldRef.current = [];
+      spaceRef.current = false;
+      ePressedRef.current = false;
+    }
+  }, [paused, dialogue]);
+
+  // Keyboard listeners for movement, E tap, Space fast-forward, and dialogue navigation.
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (isInputTarget(e.target)) return;
+
+      const dlg = latestRef.current.dialogue;
+      if (dlg !== null) {
+        if (e.code === "Escape") {
+          e.preventDefault();
+          closeDialogue();
+          return;
+        }
+        if (e.code === "ArrowUp" || e.code === "KeyW" || e.code === "ArrowDown" || e.code === "KeyS") {
+          e.preventDefault();
+          if (!dlg.askedInfo) {
+            setDialogue((prev) => (prev ? { ...prev, selected: prev.selected === 0 ? 1 : 0 } : prev));
+          }
+          return;
+        }
+        if ((e.code === "Enter" || e.code === "Space" || e.code === "KeyE") && !e.repeat) {
+          e.preventDefault();
+          if (dlg.selected === 0 && !dlg.askedInfo) {
+            chooseWhatsGoingOn();
+          } else {
+            closeDialogue();
+          }
+          return;
+        }
+        return;
+      }
+
+      if (latestRef.current.paused) return;
+
+      const dir = DIR_KEYS[e.code];
+      if (dir) {
+        if (e.code.startsWith("Arrow")) e.preventDefault();
+        heldRef.current = pushHeldDir(heldRef.current, dir);
+        return;
+      }
+
+      if (e.code === "Space") {
+        e.preventDefault();
+        spaceRef.current = true;
+        return;
+      }
+
+      if (e.code === "KeyE" && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        ePressedRef.current = true;
+      }
+    };
+
+    const onKeyUp = (e: KeyboardEvent) => {
+      const dir = DIR_KEYS[e.code];
+      if (dir) {
+        heldRef.current = removeHeldDir(heldRef.current, dir);
+        return;
+      }
+      if (e.code === "Space") {
+        spaceRef.current = false;
+      }
+    };
+
+    const onBlur = () => {
+      heldRef.current = [];
+      spaceRef.current = false;
+      ePressedRef.current = false;
+    };
+
+    window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("keyup", onKeyUp);
+    window.addEventListener("blur", onBlur);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("keyup", onKeyUp);
+      window.removeEventListener("blur", onBlur);
+    };
+  }, [chooseWhatsGoingOn, closeDialogue]);
+
+  // Single rAF loop per runId.
+  useEffect(() => {
+    let raf = 0;
+    let last = performance.now();
+
+    const step = (now: number) => {
+      const dtMs = document.hidden ? 0 : Math.min(100, Math.max(0, now - last));
+      last = now;
+
+      const { game: g, paused: p, onFrame: cb, dialogue: dlg } = latestRef.current;
+
+      let ePressed = ePressedRef.current;
+      ePressedRef.current = false;
+
+      if (ePressed && !p && !dlg) {
+        const npc = facedNpc(sessionRef.current, MAPS);
+        if (npc) {
+          ePressed = false;
+          setDialogue({
+            npcId: npc.id,
+            line: greet(npc.id),
+            askedInfo: false,
+            selected: 0,
+          });
+        }
+      }
+
+      const frozen = p || dlg !== null || document.hidden;
+      const res = frame(sessionRef.current, MAPS, g, dtMs, {
+        held: heldRef.current,
+        ePressed,
+        space: spaceRef.current,
+        frozen,
+      });
+
+      if (res.session !== sessionRef.current) {
+        sessionRef.current = res.session;
+        setSession(res.session);
+      }
+
+      const minute = Math.floor(g.minute);
+      const prevPlace = prevPlaceRef.current;
+      if (res.place !== prevPlace) {
+        if (prevPlace !== "outside") {
+          logRef.current = appendLog(logRef.current, { kind: "leave", place: prevPlace, minute });
+        }
+        if (res.place !== "outside") {
+          logRef.current = appendLog(logRef.current, { kind: "enter", place: res.place, minute });
+        }
+        prevPlaceRef.current = res.place;
+      }
+
+      const prevWork = prevWorkRef.current;
+      const curTaskId = res.working ? res.taskId : null;
+      if (curTaskId !== null && (prevWork.taskId !== curTaskId || prevWork.place !== res.place)) {
+        if (res.place !== "outside") {
+          logRef.current = appendLog(logRef.current, {
+            kind: "work",
+            place: res.place,
+            taskId: curTaskId,
+            minute,
+          });
+        }
+      }
+      prevWorkRef.current = { place: res.place, taskId: curTaskId };
+
+      cb(res.dt, res.place, res.working, res.taskId);
+      raf = window.requestAnimationFrame(step);
+    };
+
+    raf = window.requestAnimationFrame(step);
+    return () => window.cancelAnimationFrame(raf);
+  }, [runId]);
+
+  return (
+    <div className={styles.wrap}>
+      <Overworld
+        maps={MAPS}
+        mover={session.mover}
+        tasks={game.tasks}
+        minute={game.minute}
+        workingTaskId={session.work}
+        fast={session.fast}
+        fade={session.fade}
+      />
+
+      {game.banner && (
+        <div className={styles.banner} role="status" aria-live="polite" data-testid="text-banner">
+          <div className={styles.bannerHead}>
+            <strong>New text: {PEOPLE[game.banner.personId].name}</strong>
+            {typeof game.bannerLeft === "number" && (
+              <span className={styles.bannerTimer}>{Math.max(0, Math.ceil(game.bannerLeft))}s</span>
+            )}
+          </div>
+          <p className={styles.bannerAsk}>{game.banner.ask}</p>
+        </div>
+      )}
+
+      {dialogue && (
+        <div className={styles.dialogue} role="dialog" aria-label={NPCS[dialogue.npcId].name} data-testid="npc-dialogue">
+          <div className={styles.dialogueSpeaker}>{NPCS[dialogue.npcId].name}</div>
+          <p className={styles.dialogueLine}>{dialogue.line}</p>
+          <div className={styles.dialogueChoices}>
+            {!dialogue.askedInfo && (
+              <button
+                type="button"
+                className={dialogue.selected === 0 ? `${styles.choice} ${styles.choiceActive}` : styles.choice}
+                onClick={chooseWhatsGoingOn}
+              >
+                What&apos;s going on?
+              </button>
+            )}
+            <button
+              type="button"
+              className={dialogue.selected === 1 ? `${styles.choice} ${styles.choiceActive}` : styles.choice}
+              onClick={closeDialogue}
+            >
+              Leave
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

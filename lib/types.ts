@@ -94,6 +94,8 @@ export type GameState = {
   script: TextPrompt[]; // the run's texts, max 6, sorted by `at`
   nextText: number; // index into script
   activeText: TextPrompt | null; // non-null = phone open, clock and movement frozen
+  banner?: TextPrompt | null;
+  bannerLeft?: number;
   followupUsed: boolean;
   honestUsed: number; // max 2
   lies: Lie[];

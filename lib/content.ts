@@ -149,7 +149,7 @@ const DONE_ASKS: Record<string, string> = {
 
 export const doneAsk = (taskId: string): string => DONE_ASKS[taskId] ?? "Good. Send it across when you can.";
 
-const SLOTS = [560, 650, 750, 890, 970, 1095];
+const SLOTS = [564, 650, 750, 890, 970, 1095];
 
 export function makeScript(seed: number, mode: Mode): TextPrompt[] {
   // A different stream from makeTasks so the two do not move together.
@@ -161,7 +161,7 @@ export function makeScript(seed: number, mode: Mode): TextPrompt[] {
   return order.map(({ asks, starters, ...d }, i): TextPrompt => ({
     ...d,
     id: `text-${i + 1}`,
-    // The first text is always at real second 5. Later ones drift a little in Daily mode.
+    // The first text is always at real second 6. Later ones drift a little in Daily mode.
     at: SLOTS[i] + (daily && i > 0 ? Math.floor(rand() * 5) * 5 - 10 : 0),
     ask: asks[daily ? Math.floor(rand() * asks.length) : 0],
     starters: [...starters],

@@ -1,6 +1,6 @@
 import { END_MINUTE, MINUTES_PER_SECOND, PEOPLE, PLACES, START_MINUTE, START_TRUST, doneAsk, makeScript, makeTasks } from "./content.ts";
 import type {
-  Claim, ExcuseType, GameState, Lie, Mode, PersonId, Receipt, ReplyResult, Task, Verdict, Where,
+  Claim, ExcuseType, GameState, Lie, Mode, PersonId, Receipt, ReplyResult, Task, TaskId, TextPrompt, Verdict, Where,
 } from "./types.ts";
 
 const EPS = 1e-6;
@@ -42,12 +42,12 @@ const anyZero = (trust: Record<PersonId, number>) => Object.values(trust).some((
 // Nothing can be due after the day ends, however far it was extended.
 const due = (t: Task) => Math.min(t.deadline, END_MINUTE);
 
-// Spends `minutes` of work on the open tasks here, earliest deadline first.
-function work(tasks: Task[], place: Where, minutes: number): Task[] {
+// Spends `minutes` of work on the open tasks here, earliest deadline first (or only `taskId` if given).
+function work(tasks: Task[], place: Where, minutes: number, taskId?: TaskId | null): Task[] {
   const out = [...tasks];
   const here = out
     .map((t, i) => ({ t, i }))
-    .filter(({ t }) => t.status === "open" && t.place === place)
+    .filter(({ t }) => t.status === "open" && t.place === place && (taskId == null || t.id === taskId))
     .sort((a, b) => a.t.deadline - b.t.deadline);
   let left = minutes;
   for (const { t, i } of here) {
@@ -62,12 +62,24 @@ function work(tasks: Task[], place: Where, minutes: number): Task[] {
   return out;
 }
 
-export function tick(s: GameState, dt: number, input: { place: Where; working: boolean }): GameState {
+function openPrompt(prompt: TextPrompt, tasks: Task[]): TextPrompt {
+  const done = tasks.some((t) => t.id === prompt.taskId && t.status === "done");
+  return done
+    ? { ...prompt, ask: doneAsk(prompt.taskId), starters: ["It is done.", prompt.starters[1], prompt.starters[2]] }
+    : prompt;
+}
+
+export function tick(
+  s: GameState,
+  dt: number,
+  input: { place: Where; working: boolean; taskId?: TaskId | null; deferTexts?: boolean },
+): GameState {
   if (s.activeText || s.leakPending || s.over || !(dt > 0)) return s;
 
   // A long step stops at the next event so that nothing is skipped over.
   const stops = [END_MINUTE];
   if (s.nextText < s.script.length) stops.push(s.script[s.nextText].at);
+  if (s.banner && (s.bannerLeft ?? 0) > EPS) stops.push(s.minute + s.bannerLeft! * MINUTES_PER_SECOND);
   for (const at of FIXED_LEAKS) if (!s.leaksDone.includes(at)) stops.push(at);
   for (const t of s.tasks) if (t.status === "open") stops.push(due(t));
   if (s.firstLieAtSeconds !== null && !s.leaksDone.includes(0)) {
@@ -78,9 +90,10 @@ export function tick(s: GameState, dt: number, input: { place: Where; working: b
 
   let minute = clean(s.minute + step);
   if (Math.abs(minute - Math.round(minute)) < EPS) minute = Math.round(minute);
-  const realSeconds = clean(s.realSeconds + step / MINUTES_PER_SECOND);
+  const realDt = step / MINUTES_PER_SECOND;
+  const realSeconds = clean(s.realSeconds + realDt);
 
-  let tasks = input.working ? work(s.tasks, input.place, step) : s.tasks;
+  let tasks = input.working ? work(s.tasks, input.place, step, input.taskId) : s.tasks;
   let trust = s.trust;
   tasks = tasks.map((t): Task => {
     if (t.status !== "open" || minute < due(t) - EPS) return t;
@@ -106,14 +119,28 @@ export function tick(s: GameState, dt: number, input: { place: Where; working: b
     return unpunished ? { ...next, leakPending: true } : { ...next, over: "won" };
   }
 
-  if (!next.leakPending && s.nextText < s.script.length && minute >= s.script[s.nextText].at - EPS) {
+  if (s.banner) {
+    const bannerLeft = Math.max(0, clean((s.bannerLeft ?? 0) - realDt));
+    if (bannerLeft <= EPS && !next.leakPending && !next.over && !next.activeText) {
+      next.activeText = openPrompt(s.banner, tasks);
+      next.followupUsed = false;
+      next.banner = null;
+      next.bannerLeft = 0;
+    } else {
+      next.bannerLeft = bannerLeft;
+    }
+  }
+
+  if (!next.leakPending && !next.activeText && s.nextText < s.script.length && minute >= s.script[s.nextText].at - EPS) {
     const prompt = s.script[s.nextText];
-    const done = tasks.some((t) => t.id === prompt.taskId && t.status === "done");
-    next.activeText = done
-      ? { ...prompt, ask: doneAsk(prompt.taskId), starters: ["It is done.", prompt.starters[1], prompt.starters[2]] }
-      : prompt;
+    if (input.deferTexts && s.nextText > 0) {
+      next.banner = prompt;
+      next.bannerLeft = 8;
+    } else {
+      next.activeText = openPrompt(prompt, tasks);
+      next.followupUsed = false;
+    }
     next.nextText = s.nextText + 1;
-    next.followupUsed = false;
   }
   return next;
 }

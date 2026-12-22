@@ -40,7 +40,7 @@ export default function Title({ onStart }: { onStart: (mode: Mode) => void }) {
       <section className={styles.how} aria-label="How to play">
         <h2>How to play</h2>
         <ul>
-          <li>Walk with WASD. Hold E to work on a task.</li>
+          <li>Walk with WASD or Arrow keys. Tap E at a station to work or talk to people. Hold Space to fast-forward.</li>
           <li>When your phone buzzes, type your own reply. You have 12 seconds.</li>
           <li>Time stops while your phone is open. Press Enter to send.</li>
           <li>Lies buy time, but the group compares notes. Your exact words get quoted back to you.</li>

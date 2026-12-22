@@ -46,13 +46,13 @@ test("world: constants, people, places, five tasks", () => {
   assert.equal(s.tasks.filter((t) => t.optional).length, 1);
 });
 
-test("script: six texts, first at second 5, covers the optional task, two per person", () => {
+test("script: six texts, first at second 6, covers the optional task, two per person", () => {
   for (const mode of ["normal", "daily", "nolies"] as const) {
     for (let seed = 0; seed < 200; seed++) {
       const script = makeScript(seed, mode);
       const tasks = makeTasks(seed, mode);
       assert.equal(script.length, 6);
-      assert.equal(script[0].at, 560);
+      assert.equal(script[0].at, 564);
       assert.equal(script[0].ask, "Started the report?");
       assert.equal(script[0].personId, tasks.find((t) => t.id === "report")!.owner);
       assert.ok(script.some((p) => tasks.find((t) => t.id === p.taskId)!.optional));
@@ -102,8 +102,8 @@ test("clock: 4 game minutes per second, frozen while phone, leak or end", () => 
 
 test("a text opens at its minute and a long step does not skip it", () => {
   const s = tick(newGame("normal", 1), 60, idle);
-  assert.equal(s.minute, 560);
-  assert.equal(s.realSeconds, 5);
+  assert.equal(s.minute, 564);
+  assert.equal(s.realSeconds, 6);
   assert.equal(s.activeText?.ask, "Started the report?");
   assert.equal(s.nextText, 1);
 });
@@ -507,4 +507,40 @@ test("double excuse: earlier separately false still BUSTED, later BUSTED", () =>
   s = send(s, "poster", excuse("health"));
   const r = reckon(s);
   assert.deepEqual(r.receipts.map((x) => [x.verdict, x.trustChange]), [["BUSTED", -30], ["BUSTED", -30]]);
+});
+
+test("tick taskId directs work to that open task at this place", () => {
+  const s = quiet(newGame("normal", 1));
+  const after = tick(s, 5, { place: "classroom", working: true, taskId: "lab" });
+  assert.equal(task(after, "lab").progress, 20);
+  assert.equal(task(after, "playlist").progress, 0);
+});
+
+test("tick deferTexts: first text opens immediately, later texts become 8s banner then activeText", () => {
+  let s = newGame("normal", 1);
+  s = tick(s, 6, { place: "outside", working: false, deferTexts: true });
+  assert.equal(s.activeText?.id, "text-1");
+  assert.equal(s.banner ?? null, null);
+
+  // Answer first text and advance to second text (at 650).
+  s = answer(s, "on it", reply());
+  const toSecond = (s.script[1].at - s.minute) / MINUTES_PER_SECOND;
+  s = tick(s, toSecond, { place: "outside", working: false, deferTexts: true });
+  assert.equal(s.activeText, null);
+  assert.equal(s.banner?.id, "text-2");
+  assert.equal(s.bannerLeft, 8);
+
+  // Clock keeps running while banner is showing; after 4s, bannerLeft is 4.
+  const minBefore = s.minute;
+  s = tick(s, 4, { place: "outside", working: false, deferTexts: true });
+  assert.equal(s.minute, minBefore + 16);
+  assert.equal(s.banner?.id, "text-2");
+  assert.equal(s.bannerLeft, 4);
+  assert.equal(s.activeText, null);
+
+  // After 4 more seconds, banner opens as activeText.
+  s = tick(s, 4, { place: "outside", working: false, deferTexts: true });
+  assert.equal(s.banner, null);
+  assert.equal(s.bannerLeft, 0);
+  assert.equal(s.activeText?.id, "text-2");
 });

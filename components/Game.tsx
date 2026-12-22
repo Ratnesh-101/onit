@@ -8,10 +8,10 @@ import type { ChatLine } from "../lib/leak.ts";
 import { answer, expire, newGame, reckon, tick } from "../lib/rules.ts";
 import { isMuted, play, setMuted } from "../lib/sound.ts";
 import type { GameState, Mode, PersonId, Receipt, ReplyResult, Where } from "../lib/types.ts";
-import CampusMap from "./CampusMap.tsx";
 import EndCard from "./EndCard.tsx";
 import Hud from "./Hud.tsx";
 import Leak from "./Leak.tsx";
+import OverGame from "./over/OverGame.tsx";
 import Phone from "./Phone.tsx";
 import type { Chats, Msg } from "./Phone.tsx";
 import Rooms from "./Rooms.tsx";
@@ -131,9 +131,28 @@ export default function Game() {
     input.current = { place, working };
   }, []);
 
+  const onFrame = useCallback(
+    (dtSeconds: number, place: Where, working: boolean, taskId: string | null) => {
+      input.current = { place, working };
+      if (dtSeconds > 0 && !frozen.current && !document.hidden) {
+        setGame((g) =>
+          g
+            ? tick(g, dtSeconds, {
+                place,
+                working,
+                taskId: taskId ?? undefined,
+                deferTexts: true,
+              })
+            : g,
+        );
+      }
+    },
+    [],
+  );
+
   const playing = game !== null && !game.over;
   useEffect(() => {
-    if (!playing) return;
+    if (!playing || !plain) return;
     let last = performance.now();
     const timer = setInterval(() => {
       const now = performance.now();
@@ -143,7 +162,7 @@ export default function Game() {
       if (!frozen.current && !document.hidden) setGame((g) => (g ? tick(g, dt, input.current) : g));
     }, TICK_MS);
     return () => clearInterval(timer);
-  }, [playing, runId]);
+  }, [playing, plain, runId]);
 
   // Leak: judge at once, then fetch banter while the world stays frozen.
   useEffect(() => {
@@ -203,7 +222,7 @@ export default function Game() {
     if (!mode) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.code !== "KeyR" || e.repeat || e.ctrlKey || e.metaKey || e.altKey || phoneOpen) return;
-      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || (e.target instanceof HTMLElement && e.target.isContentEditable)) return;
       e.preventDefault();
       start(mode);
     };
@@ -281,7 +300,7 @@ export default function Game() {
         <div className={styles.map}>
           {plain ? rooms : (
             <MapBoundary key={runId} fallback={rooms}>
-              <CampusMap tasks={game.tasks} minute={game.minute} paused={paused} onState={onState} />
+              <OverGame key={runId} game={game} paused={paused} onFrame={onFrame} runId={runId} />
             </MapBoundary>
           )}
         </div>
