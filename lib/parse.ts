@@ -129,6 +129,18 @@ function presentPlace(text: string, quote: string): boolean {
   return PLACE_EN.test(clause) || PLACE_HI.test(clause);
 }
 
+const FUTURE_PROGRESS_RE = /\b(will|won't|'ll|shall|gonna|going to|about to|plan(?:ning)? to)\b/i;
+const PROGRESS_NEGATED_RE = /\b(not|no|never|haven'?t|have\s+not|didn'?t|did\s+not|hasn'?t|has\s+not|isn'?t|is\s+not|aren'?t|are\s+not|nahi|nahin|zero)\b|n['\u2019]t\b/i;
+
+function isInvalidProgress(text: string, quote: string): boolean {
+  const plainSent = sentenceAround(text, quote).replace(/\u2019/g, "'");
+  if (plainSent.includes("?")) return true;
+  const before = text.slice(0, text.indexOf(quote)).split(CLAUSE_SPLIT).pop() ?? "";
+  if (PROGRESS_NEGATED_RE.test((before + quote).replace(/\u2019/g, "'"))) return true;
+  const plainClause = clauseAround(text, quote).replace(/\u2019/g, "'");
+  return FUTURE_PROGRESS_RE.test(plainClause);
+}
+
 const words = (s: string): string[] => s.toLowerCase().match(/[a-z0-9']+/g) ?? [];
 
 export function parseReply(
@@ -158,15 +170,17 @@ export function parseReply(
   let claims: Claim[] = [];
   for (const c of !followup && Array.isArray(o.claims) ? o.claims : []) {
     const quote = findQuote(playerText, c?.quote);
-    if (!quote || (c.type !== "reason" && negated(playerText, quote))) continue;
-    if (c.type === "place") {
+    if (!quote) continue;
+    if (c.type === "place" && !negated(playerText, quote)) {
       const value = mapPlace(c.value);
       if (value && presentPlace(playerText, quote)) claims.push({ type: "place", value, quote });
-    } else if (c.type === "task_done" && tag !== "honest" && !partial) {
+    } else if (c.type === "task_done" && tag !== "honest" && !partial && !negated(playerText, quote)) {
       const value = mapTask(c.value, taskId, tasks);
       if (value && reallyDone(playerText, quote)) claims.push({ type: "task_done", value, quote });
     } else if (c.type === "reason" && EXCUSES.includes(c.value) && !/\bworking on (it|this|that)\b/i.test(quote)) {
       claims.push({ type: "reason", value: c.value, quote });
+    } else if (c.type === "progress" && (c.value === "almost" || c.value === "started")) {
+      if (!isInvalidProgress(playerText, quote)) claims.push({ type: "progress", value: c.value, quote });
     }
   }
 
