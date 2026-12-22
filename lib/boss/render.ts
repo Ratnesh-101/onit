@@ -1,7 +1,9 @@
-// lib/boss/render.ts: draws the fight ONLY through art.ts (the art owner's renderer). No shapes stand in for art.
+// lib/boss/render.ts: draws the fight ONLY through art.ts (the art owner's renderer).
+// Plain shapes appear only while an image is missing: what can hurt the player must be visible.
 // Logical stage is 960x540; the canvas is 1920x1080 and this module sets scale(2,2).
 // Exports: draw, noteEvents, setFinale, resetFightFx.
 import { drawArenaBack, drawArenaFront, drawBoss, drawForesight, drawFx, drawHud, drawPlayer, drawQuote, drawShadow, drawSlash, FLOOR } from "./art.ts";
+import { FLAGS } from "../flags.ts";
 import { BOSS, P, WEAPONS } from "./contract.ts";
 import { zonesFor } from "./foresight.ts";
 import type { Attack, Fight, FightEvent, Hazard, Rect } from "./contract.ts";
@@ -125,6 +127,15 @@ function track(cur: Anim, key: string, now: number): { anim: Anim; t: number } {
   return { anim, t: Math.max(0, now - anim.start) };
 }
 
+function plainHazard(ctx: CanvasRenderingContext2D, r: Rect): void {
+  if (!FLAGS.priorityArt) return;
+  ctx.fillStyle = "#c21a24";
+  ctx.fillRect(r.x, r.y, r.w, r.h);
+  ctx.strokeStyle = "#ffdbb3";
+  ctx.lineWidth = 2;
+  ctx.strokeRect(r.x, r.y, r.w, r.h);
+}
+
 function hazardBox(h: Hazard): Rect { return h.rect; }
 
 export function draw(ctx: CanvasRenderingContext2D, f: Fight, now: number): void {
@@ -173,15 +184,17 @@ export function draw(ctx: CanvasRenderingContext2D, f: Fight, now: number): void
     if (h.warn > 0) continue;
     const r = hazardBox(h);
     const cx = r.x + r.w / 2;
-    if (h.kind === "shockwave") drawFx(ctx, "shockwave", cx, r.y + r.h, { anchor: [0.5, 0.92], frames: 3, frame: beat });
-    else if (h.kind === "slam") drawFx(ctx, "thumb_down", cx, r.y + r.h, { anchor: [0.5, 1], scale: 0.7 });
+    let shown = true;
+    if (h.kind === "shockwave") shown = drawFx(ctx, "shockwave", cx, r.y + r.h, { anchor: [0.5, 0.92], frames: 3, frame: beat });
+    else if (h.kind === "slam") shown = drawFx(ctx, "thumb_down", cx, r.y + r.h, { anchor: [0.5, 1], scale: 0.7 });
     else if (h.kind === "excuse") drawQuote(ctx, h.text ?? "on it", cx, r.y + r.h / 2);
     // the hand hangs from above the arena and sweeps across with its tip 66px above the floor
-    else if (h.kind === "hand") drawFx(ctx, "clock_hand", cx, r.y + r.h - 553, { rot: Math.PI / 2, anchor: [80 / 1660, 0.5], scale: 0.7 });
-    else drawFx(ctx, h.id % 2 ? "notif" : "notif_bump", cx, r.y + r.h, { anchor: [0.5, 1], scale: Math.min(0.8, r.w / 120) });
+    else if (h.kind === "hand") shown = drawFx(ctx, "clock_hand", cx, r.y + r.h - 553, { rot: Math.PI / 2, anchor: [80 / 1660, 0.5], scale: 0.7 });
+    else shown = drawFx(ctx, h.id % 2 ? "notif" : "notif_bump", cx, r.y + r.h, { anchor: [0.5, 1], scale: Math.min(0.8, r.w / 120) });
+    if (!shown) plainHazard(ctx, r);
   }
   for (const w of f.waves) {
-    drawFx(ctx, "shockwave", w.rect.x + w.rect.w / 2, FLOOR, { anchor: [0.5, 0.92], frames: 3, frame: Math.min(2, Math.floor(((now * 12) % 3))) });
+    if (!drawFx(ctx, "shockwave", w.rect.x + w.rect.w / 2, FLOOR, { anchor: [0.5, 0.92], frames: 3, frame: Math.min(2, Math.floor(((now * 12) % 3))) })) plainHazard(ctx, w.rect);
   }
 
   // player

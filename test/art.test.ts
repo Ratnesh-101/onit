@@ -174,3 +174,78 @@ test("flag off: everything is requested at once", async () => {
     FLAGS.priorityArt = true;
   }
 });
+
+test("the boss, player and room come before every other image", async () => {
+  const art = await fresh();
+  void art.preloadBossArt("epic");
+  const order = await drain();
+  assert.deepEqual(order.slice(0, 4), ["boss/idle.webp", "player/idle.webp", "arena/bg_far_a.webp", "arena/floor_a.webp"]);
+});
+
+test("offline: the second try waits, and a later call brings everything back", async () => {
+  mock.timers.enable({ apis: ["setTimeout"] });
+  try {
+    const art = await fresh();
+    void art.preloadBossArt("epic");
+    await drain(() => true);
+    const first = images.length;
+    assert.equal(new Set(images.map((i) => i.file)).size, first, "nothing tried twice in the same instant");
+    mock.timers.tick(1000);
+    await drain(() => true);
+    assert.equal(images.length, first * 2);
+    assert.equal(art.bossArtVisible(), false);
+    assert.equal(art.bossArtComplete(), false);
+    void art.preloadBossArt("epic"); // back online
+    await drain();
+    assert.equal(art.bossArtVisible(), true);
+    assert.equal(art.bossArtComplete(), true);
+  } finally {
+    mock.timers.reset();
+  }
+});
+
+test("an image that failed before gets 30 s, so a slow connection can finish it", async () => {
+  mock.timers.enable({ apis: ["setTimeout"] });
+  try {
+    const art = await fresh();
+    void art.preloadBossArt("epic");
+    await flush();
+    images[0].onerror!();
+    mock.timers.tick(1000);
+    await flush();
+    await drain((f) => f === "boss/idle.webp");
+    assert.equal(art.bossArtVisible(), false);
+    void art.preloadBossArt("epic");
+    await flush();
+    const again = open()[0];
+    assert.equal(again.file, "boss/idle.webp");
+    mock.timers.tick(29999);
+    assert.ok(again.onload);
+    again.onload!();
+    assert.equal(art.bossArtVisible(), true);
+  } finally {
+    mock.timers.reset();
+  }
+});
+
+test("nothing loaded: room, player and hearts are still drawn; missing effects are reported", async () => {
+  const art = await fresh();
+  const shapes = (run: (c: CanvasRenderingContext2D) => void) => { const x = canvas(); run(x.c); return x.shapes(); };
+  assert.ok(shapes((c) => art.drawArenaBack(c)) > 0);
+  assert.ok(shapes((c) => art.drawPlayer(c, "run", 0, 200, 430, 1, "epic")) > 0);
+  assert.equal(art.drawFx(canvas().c, "notif", 0, 0), false);
+  assert.equal(art.drawBlade(canvas().c, "epic", 0, 0), false);
+});
+
+test("a missing phase-3 room shows the normal one, a missing player pose shows idle", async () => {
+  const art = await fresh();
+  void art.preloadBossArt("epic");
+  await drain((f) => f.endsWith("_c.webp") || f === "player/run.webp");
+  const x = canvas();
+  art.drawArenaBack(x.c, true);
+  const files = x.drawn.map((i) => (i as FakeImage).file);
+  for (const f of ["arena/bg_far_a.webp", "arena/floor_a.webp", "arena/rays_a.webp"]) assert.ok(files.includes(f), f);
+  const y = canvas();
+  art.drawPlayer(y.c, "run", 0, 200, 430, 1, null);
+  assert.equal((y.drawn[0] as FakeImage).file, "player/idle.webp");
+});

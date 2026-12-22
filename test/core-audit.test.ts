@@ -310,7 +310,7 @@ test("providers: each gets its own 4 seconds, then the chain gives up at 8.5s", 
   assert.equal(ended, 8500);
 });
 
-test("providers: one bad JSON generation does not ban the model", async (t) => {
+test("providers: a lone provider gets one more try after one bad JSON generation", async (t) => {
   const { complete } = await freshLlm("badjson");
   let calls = 0;
   withFetch(t, ["GROQ_API_KEY"], async (url) => {
@@ -320,8 +320,8 @@ test("providers: one bad JSON generation does not ban the model", async (t) => {
     }
     return chat(raw({}));
   });
-  assert.equal(await complete("s", "u"), null);
   assert.equal((await complete("s", "u"))?.model, "openai/gpt-oss-120b");
+  assert.equal(calls, 2);
 });
 
 test("providers: gpt-oss is asked for low reasoning effort, other models get no such field", async (t) => {

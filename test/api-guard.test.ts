@@ -10,10 +10,10 @@ import { complete, getDailyUsage, resetDailyUsage } from "../lib/llm.ts";
 
 const LIMIT_BYTES = 4096;
 const ROUTES = [
-  { name: "reply", POST: replyPOST },
-  { name: "banter", POST: banterPOST },
-  { name: "truth", POST: truthPOST },
-  { name: "meeting", POST: meetingPOST },
+  { name: "reply", POST: replyPOST, limit: LIMIT_BYTES },
+  { name: "banter", POST: banterPOST, limit: LIMIT_BYTES },
+  { name: "truth", POST: truthPOST, limit: LIMIT_BYTES },
+  { name: "meeting", POST: meetingPOST, limit: 8192 },
 ] as const;
 
 type RouteName = (typeof ROUTES)[number]["name"];
@@ -198,20 +198,20 @@ function dataSlice(user: string): string | null {
   return user.slice(open + "<data>".length, close);
 }
 
-describe("1. body-size guard (> 4096 bytes rejected before parsing)", () => {
+describe("1. body-size guard (oversized bytes rejected before parsing)", () => {
   useIsolation();
 
-  for (const { name, POST } of ROUTES) {
+  for (const { name, POST, limit } of ROUTES) {
     const path = `/api/${name}`;
 
-    it(`${name}: rejects when content-length exceeds 4096 without calling fetch`, async () => {
+    it(`${name}: rejects when content-length exceeds the limit without calling fetch`, async () => {
       const { body } = payloadFor(name, freshSeed(name));
       const res = await POST(
         makeReq(path, {
           body,
           headers: {
             "x-vercel-forwarded-for": freshIp(),
-            "content-length": String(LIMIT_BYTES + 1),
+            "content-length": String(limit + 1),
           },
         }),
       );
@@ -219,17 +219,17 @@ describe("1. body-size guard (> 4096 bytes rejected before parsing)", () => {
       assert.equal(fetchCalls.filter((c) => c.url.endsWith("/chat/completions")).length, 0);
     });
 
-    it(`${name}: rejects streamed > 4096 byte body without content-length`, async () => {
-      const big = JSON.stringify({ pad: "a".repeat(LIMIT_BYTES + 50) });
+    it(`${name}: rejects streamed oversized body without content-length`, async () => {
+      const big = JSON.stringify({ pad: "a".repeat(limit + 50) });
       const res = await POST(streamedReq(path, big, { "x-vercel-forwarded-for": freshIp() }));
       assert.equal(res.status, 413);
       assert.equal(fetchCalls.filter((c) => c.url.endsWith("/chat/completions")).length, 0);
     });
 
-    it(`${name}: rejects multi-byte UTF-8 body > 4096 bytes even when string length < 4096`, async () => {
-      const bigUtf8 = JSON.stringify({ pad: "🎉".repeat(1100) });
-      assert.ok(bigUtf8.length < LIMIT_BYTES);
-      assert.ok(Buffer.byteLength(bigUtf8, "utf8") > LIMIT_BYTES);
+    it(`${name}: rejects multi-byte UTF-8 body over the limit even when the string is shorter`, async () => {
+      const bigUtf8 = JSON.stringify({ pad: "🎉".repeat(Math.ceil(limit / 4)) });
+      assert.ok(bigUtf8.length < limit);
+      assert.ok(Buffer.byteLength(bigUtf8, "utf8") > limit);
       const res = await POST(makeReq(path, { body: bigUtf8, headers: { "x-vercel-forwarded-for": freshIp() } }));
       assert.equal(res.status, 413);
     });

@@ -9,7 +9,7 @@ import { MAX_ANSWER, judgeOffline } from "../../lib/boss/judge.ts";
 import { autoInput } from "../../lib/boss/auto.ts";
 import { statusLine } from "../../lib/boss/status.ts";
 import { draw, noteEvents, resetFightFx, setFinale } from "../../lib/boss/render.ts";
-import { bossArtProgress, preloadBossArt } from "../../lib/boss/art.ts";
+import { bossArtComplete, bossArtProgress, bossArtVisible, pauseArt, preloadBossArt, resumeArt } from "../../lib/boss/art.ts";
 import { BOSS_GUARD_MS, isConfirmKey, useConfirm } from "../../lib/confirm.ts";
 import { FLAGS } from "../../lib/flags.ts";
 import { startLoop, stopLoop } from "../../lib/boss/intro/loop.ts";
@@ -31,6 +31,8 @@ const JUDGE_TIMEOUT_MS = 9500; // longer than the server's 8.5 s provider chain
 const RETRY_MS = 2000;
 const PRESS_GUARD_MS = 300; // a key or tap meant for the screen before must not press a new button
 const ART_HOLD_MS = 12000; // the fight starts by now, whatever is still downloading
+const ART_RETRY_MS = 3000; // before the fight starts
+const ART_HEAL_MS = [3000, 6000, 12000, 30000]; // during it
 const STEP = 1 / HZ;
 const DUCK_HINT_LIFT = 105;
 
@@ -63,6 +65,7 @@ function mmss(seconds: number): string {
 async function askJudge(answer: string, lie: LieCase | null): Promise<Verdict> {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), JUDGE_TIMEOUT_MS);
+  pauseArt(); // the answer goes before background art
   try {
     const res = await fetch("/api/truth", {
       method: "POST",
@@ -77,6 +80,7 @@ async function askJudge(answer: string, lie: LieCase | null): Promise<Verdict> {
     const off = judgeOffline(answer, lie);
     return { ok: off.ok !== false, quote: lie?.quote ?? "", reason: off.reason ?? "", offline: true };
   } finally {
+    resumeArt();
     clearTimeout(timer);
   }
 }
@@ -367,21 +371,37 @@ export default function BossFight({ setup, onDone, tour }: Props) {
       artReady.current = true;
       setLoading(false);
     };
-    // one retry if the manifest fails, then fight with whatever can be drawn
-    if (FLAGS.priorityArt) later(ART_HOLD_MS, begin);
     const preload = () => preloadBossArt(setupRef.current.weapon);
-    void preload().catch(preload).catch((e) => console.warn("boss art unavailable", e)).then(begin);
+    if (FLAGS.priorityArt) {
+      // Starts when the art is in, or at 12 s with plain shapes. Missing art is asked for again until it arrives.
+      later(ART_HOLD_MS, begin);
+      resumeArt(); // a pause left over from the screen before must not hold the fight
+      let heals = 0;
+      const load = () => {
+        void preload().catch((e) => console.warn("boss art unavailable", e)).then(() => {
+          if (gone) return;
+          if (bossArtVisible()) begin();
+          if (bossArtComplete()) return;
+          later(artReady.current ? ART_HEAL_MS[Math.min(heals++, ART_HEAL_MS.length - 1)] : ART_RETRY_MS, load);
+        });
+      };
+      load();
+    } else {
+      // one retry if the manifest fails, then fight with whatever can be drawn
+      void preload().catch(preload).catch((e) => console.warn("boss art unavailable", e)).then(begin);
+    }
     const canvas = canvasRef.current;
     let raf = 0;
     let last = -1;
     let acc = 0;
+    let drawFailed = false;
     const loop = (ms: number) => {
+      raf = requestAnimationFrame(loop); // first, so an error below cannot end the loop
       // The world waits for the art: nothing may hurt a player who cannot see it yet.
       if (!artReady.current) {
         const p = bossArtProgress(setupRef.current.weapon);
         setLoadPct(p.total ? Math.floor((p.loaded / p.total) * 100) : 0);
         last = -1;
-        raf = requestAnimationFrame(loop);
         return;
       }
       if (last < 0) last = ms;
@@ -397,8 +417,16 @@ export default function BossFight({ setup, onDone, tour }: Props) {
       if (n === 6) acc = 0;
       const f = fightRef.current;
       const ctx = canvas?.getContext("2d");
-      if (ctx && f && artReady.current) draw(ctx, f, ms / 1000);
-      raf = requestAnimationFrame(loop);
+      if (ctx && f && artReady.current) {
+        try {
+          draw(ctx, f, ms / 1000);
+        } catch (e) {
+          // one bad frame must not stop the loop: undo half-finished canvas state and go on
+          for (let i = 0; i < 8; i++) ctx.restore();
+          if (!drawFailed) console.warn("boss frame", e);
+          drawFailed = true;
+        }
+      }
     };
     raf = requestAnimationFrame(loop);
 

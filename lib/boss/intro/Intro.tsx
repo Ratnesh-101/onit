@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { BOSS_GUARD_MS, useConfirm } from "../../confirm.ts";
 import { FLAGS } from "../../flags.ts";
 import type { FightSetup, Pips } from "../contract.ts";
-import { loadBossArt } from "../art.ts";
+import { preloadBossArt } from "../art.ts";
 import { bossMusic, forgeNote } from "../audio.ts";
 import { stopVoice } from "../voice.ts";
 import { stopMusic } from "../../music.ts";
@@ -32,6 +32,7 @@ type Props = {
 type Step = "film" | "forge" | "title" | "done";
 
 const SHORT_TITLE = 2; // seconds of the title film on a retry
+const WAIT_NOTE = 0.7; // after this long without a moving picture, say so instead of showing black
 const STALL = 4; // a film that does not move for this long is skipped
 
 export default function Intro(props: Props) {
@@ -64,7 +65,7 @@ export default function Intro(props: Props) {
     } catch {
       // music is optional
     }
-    loadBossArt().catch(() => {});
+    preloadBossArt(setup.weapon).catch(() => {});
     loadLoop();
 
     let step: Step = "film";
@@ -73,6 +74,7 @@ export default function Intro(props: Props) {
     let clock = 0; // seconds in this step
     let still = 0; // seconds the current film has not moved
     let seen = -1;
+    let noted = false; // "Loading..." is on the canvas
     let last = performance.now();
     let cut = () => {};
     let cues: { at: number; run(): void }[] = [];
@@ -152,6 +154,14 @@ export default function Intro(props: Props) {
     title.onended = () => step === "title" && advance();
 
     const frame = (now: number) => {
+      try {
+        paint(now);
+      } catch (e) {
+        console.warn("intro frame", e); // one bad frame must not stop the sequence on black
+      }
+      if (!dead) raf = requestAnimationFrame(frame);
+    };
+    const paint = (now: number) => {
       // a hidden tab pauses the sequence instead of jumping through it
       const dt = Math.min(0.1, Math.max(0, (now - last) / 1000));
       last = now;
@@ -176,9 +186,16 @@ export default function Intro(props: Props) {
             }
           }
         }
+        if (FLAGS.priorityArt && c && still > WAIT_NOTE) {
+          if (step === "title") c.clearRect(0, 0, 960, 540);
+          noted = true;
+          drawSubtitle(c, "Loading...");
+        } else if (noted) {
+          noted = false;
+          if (step === "title") c?.clearRect(0, 0, 960, 540);
+        }
         if (still > STALL || (short && step === "title" && t >= SHORT_TITLE)) advance();
       }
-      if (!dead) raf = requestAnimationFrame(frame);
     };
 
     // the first gesture unlocks sound if the browser held it back

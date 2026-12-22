@@ -380,6 +380,7 @@ test("provider chain order is Cerebras, OpenAI, Groq, Gemini", async (t) => {
     "api.openai.com",
     "api.groq.com",
     "generativelanguage.googleapis.com",
+    "generativelanguage.googleapis.com", // the last one gets a second try
   ]);
 });
 

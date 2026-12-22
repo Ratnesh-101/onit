@@ -271,8 +271,9 @@ export default function Rooms({ tasks, paused, onState, minute, pips, statWork }
     };
     const up = (e: KeyboardEvent) => {
       gate.up(e);
-      if (!isConfirmKey(e) || isTyping(e.target)) return;
-      if (!keyRef.current.paused && !native(e.target)) e.preventDefault();
+      // Release even if focus moved into a text box while the key was held.
+      if (!isConfirmKey(e)) return;
+      if (!isTyping(e.target) && !keyRef.current.paused && !native(e.target)) e.preventDefault();
       keyRef.current.up();
     };
     const release = () => {

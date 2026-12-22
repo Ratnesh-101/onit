@@ -68,6 +68,7 @@ class BadAnswer extends Error {}
 
 const listCache = new Map<string, string[]>();
 const blockedUntil = new Map<string, number>(); // models that refused a request, so another is picked
+const slowUntil = new Map<string, number>(); // providers that used up a full budget: tried last, never skipped
 
 export function pickModel(ids: string[], prefer: RegExp[], skip: (id: string) => boolean = () => false): string | null {
   const usable = ids.filter((id) => !NOT_CHAT.test(id) && !skip(id));
@@ -101,6 +102,12 @@ function cooldown(err: unknown, signal: AbortSignal): number {
 
 const refused = (err: unknown): err is HttpError =>
   err instanceof HttpError && [400, 403, 404, 429, 503].includes(err.status);
+
+// Worth one more try when no other provider is left: the answer was unusable or the call broke.
+function transient(err: unknown): boolean {
+  if (err instanceof HttpError) return err.status === 422 || err.status >= 500;
+  return !(err instanceof BadAnswer && err.message === "no_model");
+}
 
 function headers(p: Provider, key: string): Record<string, string> {
   const auth: Record<string, string> =
@@ -253,29 +260,34 @@ export async function complete(
     logAi(route, "none", 0, "daily_cap");
     return null;
   }
+  const slow = (p: Provider) => Number((slowUntil.get(p.name) ?? 0) > Date.now());
+  keyed.sort((a, b) => slow(a) - slow(b)); // stable, so the usual order holds otherwise
   for (const [i, p] of keyed.entries()) {
     const key = process.env[p.keyVar]!;
     const budget = Math.min(PROVIDER_MS, deadline - Date.now());
     if (budget < 300) break;
     const ctl = new AbortController();
     const timer = setTimeout(() => ctl.abort(), budget);
+    const fullBudget = budget >= PROVIDER_MS - 1000;
     // With nothing left to fall back to, a quick refusal may try another model in the same budget.
     const attempts = i === keyed.length - 1 ? 5 : 1;
     try {
       for (let n = 1; ; n++) {
         const start = Date.now();
         try {
-          const out = await ask(p, key, system, user, ctl.signal, budget >= PROVIDER_MS - 1000);
+          const out = await ask(p, key, system, user, ctl.signal, fullBudget);
           if (!accept(out.text)) throw new BadAnswer("bad_answer");
           logAi(route, p.name, Date.now() - start, "ok");
           return out;
         } catch (err) {
           logAi(route, p.name, Date.now() - start, reason(err, ctl.signal));
-          if (n >= attempts || !refused(err)) throw err;
+          const again = refused(err) ? n < attempts : i === keyed.length - 1 && n < 2 && transient(err);
+          if (!again || ctl.signal.aborted) throw err;
         }
       }
     } catch {
-      // move on to the next provider
+      // A hang while listing models counts too: no model gets benched for that.
+      if (ctl.signal.aborted && fullBudget) slowUntil.set(p.name, Date.now() + 120_000);
     } finally {
       clearTimeout(timer);
     }

@@ -102,9 +102,14 @@ export async function POST(req: Request): Promise<Response> {
     const data = receipts.map(({ personId, quote, claim, fact, verdict }) => ({ told: personId, quote, claim, fact, verdict }));
     const angle = ANGLES[Math.floor(Math.random() * ANGLES.length)];
     const payload = { focus: angle, receipts: data };
-    const result = await complete(SYSTEM, `<data>\n${JSON.stringify(payload).replace(/</g, "\\u003c")}\n</data>`);
-    const lines = result && cleanBanter(result.text, receipts);
-    return lines && !inventsEntity(lines, receipts) ? Response.json({ lines, offline: false }) : fallback();
+    const usable = (text: string) => {
+      const lines = cleanBanter(text, receipts);
+      return lines && !inventsEntity(lines, receipts) ? lines : null;
+    };
+    const prompt = `<data>\n${JSON.stringify(payload).replace(/</g, "\\u003c")}\n</data>`;
+    const result = await complete(SYSTEM, prompt, "banter", (text) => usable(text) !== null);
+    const lines = result && usable(result.text);
+    return lines ? Response.json({ lines, offline: false }) : fallback();
   } catch {
     return fallback();
   }

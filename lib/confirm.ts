@@ -24,6 +24,10 @@ export function createGate(openedAt: number, guardMs: number = GUARD_MS, heldAtO
     up(e: KeyLike): void {
       stale.delete(e.code);
     },
+    // the window lost focus: a keyup may never arrive
+    clear(): void {
+      stale.clear();
+    },
   };
 }
 
@@ -75,7 +79,9 @@ export function useConfirm(onConfirm: () => void, options: ConfirmOptions = {}):
     };
     window.addEventListener("keydown", down);
     window.addEventListener("keyup", up);
+    window.addEventListener("blur", gate.clear);
     return () => {
+      window.removeEventListener("blur", gate.clear);
       window.removeEventListener("keydown", down);
       window.removeEventListener("keyup", up);
       owners.splice(owners.indexOf(me), 1);

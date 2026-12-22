@@ -20,13 +20,15 @@ let man: Manifest = { boss: { pxPerUnit: 1, anims: {} }, player: { pxPerUnit: 1,
 const MANIFEST_TIMEOUT_MS = 8000;
 const IMAGE_TIMEOUT_MS = 8000;
 const IMAGE_TRIES = 2; // one retry
+const SLOW_IMAGE_TIMEOUT_MS = 30000; // once an image has failed, a slow connection gets time to finish it
+const ERROR_RETRY_MS = 1000; // an instant failure (offline) must not use up both tries at once
 const MAX_DOWNLOADS = 6;
 const HOLD_CAP_MS = 12000; // nothing may hold the fight longer than this
 const PAUSE_CAP_MS = 12000;
 const LEGACY_IMAGE_TIMEOUT_MS = 45000;
 
 // priority 0: the fight waits for it. 1: background.
-type Job = { file: string; priority: number; tries: number; state: "queued" | "loading" | "ok" | "failed"; done: Promise<void>; settle: () => void };
+type Job = { file: string; priority: number; tries: number; limit: number; state: "queued" | "waiting" | "loading" | "ok" | "failed"; done: Promise<void>; settle: () => void };
 const jobs = new Map<string, Job>();
 let active = 0;
 let pauseTimer: ReturnType<typeof setTimeout> | null = null;
@@ -36,7 +38,7 @@ function start(job: Job) {
   job.tries++;
   active++;
   const i = new Image();
-  const finish = (ok: boolean) => {
+  const finish = (ok: boolean, timedOut = false) => {
     clearTimeout(timer);
     i.onload = i.onerror = null;
     active--;
@@ -45,7 +47,8 @@ function start(job: Job) {
       job.state = "ok";
       job.settle();
     } else if (job.tries < IMAGE_TRIES) {
-      job.state = "queued";
+      job.state = timedOut ? "queued" : "waiting";
+      if (!timedOut) setTimeout(() => { job.state = "queued"; pump(); }, ERROR_RETRY_MS);
     } else {
       console.warn("boss art missing", job.file);
       job.state = "failed";
@@ -53,7 +56,7 @@ function start(job: Job) {
     }
     pump();
   };
-  const timer = setTimeout(() => { finish(false); i.src = ""; }, IMAGE_TIMEOUT_MS); // empty src drops the stalled request
+  const timer = setTimeout(() => { finish(false, true); i.src = ""; }, job.limit); // empty src drops the stalled request
   i.onload = () => finish(true);
   i.onerror = () => finish(false);
   i.src = BASE + job.file;
@@ -73,7 +76,7 @@ function want(file: string, priority: number): Job {
   if (!job || job.state === "failed") {
     let settle = () => {};
     const done = new Promise<void>((ok) => { settle = ok; });
-    job = { file, priority, tries: 0, state: "queued", done, settle };
+    job = { file, priority, tries: job ? 1 : 0, limit: job ? SLOW_IMAGE_TIMEOUT_MS : IMAGE_TIMEOUT_MS, state: "queued", done, settle };
     jobs.set(file, job);
   }
   job.priority = Math.min(job.priority, priority);
@@ -100,13 +103,18 @@ function plan(m: Manifest, weapon?: Rarity) {
   const blade = (r: string) => [m.blades[r].file, `fx/slash_${r}.webp`];
   const arena = (v: "a" | "c") => [...LAYERS.filter((l) => v === "a" || !SHARED.has(l)), "rays"].map((l) => `arena/${l}_${v}.webp`);
   const rarities = Object.keys(m.blades);
-  const firstNeeded = [
+  // on a slow connection the wait can end early: a visible boss, player and room come before everything
+  const basics = ["idle", "idle_L"].flatMap((n) => (m.boss.anims[n] ? [m.boss.anims[n].file] : []));
+  const firstNeeded = [...new Set([
+    ...basics,
+    ...(m.player.anims.idle ? [m.player.anims.idle.file] : []),
+    "arena/bg_far_a.webp", "arena/floor_a.webp",
     ...anims.filter(([n]) => !isP3(n)).map(([, a]) => a.file),
     ...Object.values(m.player.anims).map((a) => a.file),
     ...(weapon && m.blades[weapon] ? blade(weapon) : []),
     ...Object.values(m.fx).flatMap((f) => (f.file ? [f.file] : [])),
     ...arena("a"),
-  ];
+  ])];
   const later = [
     ...rarities.filter((r) => r !== weapon).flatMap(blade), // small, and the forging scene needs one
     ...anims.filter(([n]) => isP3(n)).map(([, a]) => a.file),
@@ -127,6 +135,16 @@ export function bossArtProgress(weapon?: Rarity): Readonly<typeof progress> {
   const files = plan(man, weapon).firstNeeded;
   const loaded = files.filter((f) => { const s = jobs.get(f)?.state; return s === "ok" || s === "failed"; }).length;
   return { loaded, total: files.length, ready: loaded === files.length };
+}
+
+/** Can the fight show a real boss and player yet? */
+export function bossArtVisible(): boolean {
+  const boss = man.boss.anims.idle, player = man.player.anims.idle;
+  return !!boss && !!player && img.has(boss.file) && img.has(player.file);
+}
+/** Has every image arrived (background ones too)? */
+export function bossArtComplete(): boolean {
+  return manifestRead && [...jobs.values()].every((j) => j.state === "ok");
 }
 
 async function fetchManifest(): Promise<Manifest> {
@@ -199,8 +217,22 @@ const frameOf = (a: Anim, t: number) => {
   return a.loop ? f % a.frames : Math.min(f, a.frames - 1);
 };
 
+// a phase-3 layer that has not arrived shows the normal one
+const arenaImage = (l: string, phase3: boolean) =>
+  (phase3 ? img.get(`arena/${l}_c.webp`) : undefined) ?? (!phase3 || FLAGS.priorityArt ? img.get(`arena/${l}_a.webp`) : undefined);
+
+// no room yet: a lit wall and a floor, never plain black
+function drawPlainArena(c: CanvasRenderingContext2D) {
+  c.save();
+  c.fillStyle = "#23233a"; c.fillRect(-20, -20, 1000, FLOOR + 20);
+  c.fillStyle = "#30304c"; for (let x = 60; x < 960; x += 180) c.fillRect(x, 60, 100, 250);
+  c.fillStyle = "#4a3f3a"; c.fillRect(-20, FLOOR, 1000, 130);
+  c.fillStyle = "#c9b48a"; c.fillRect(-20, FLOOR, 1000, 2);
+  c.restore();
+}
+
 function layer(c: CanvasRenderingContext2D, l: string, phase3: boolean, cam: number) {
-  const i = img.get(`arena/${l}_${phase3 && !SHARED.has(l) ? "c" : "a"}.webp`);
+  const i = arenaImage(l, phase3 && !SHARED.has(l));
   if (!i) return;
   const s = 1.04;
   // scaled about the floor line so every layer still meets the ground
@@ -208,8 +240,9 @@ function layer(c: CanvasRenderingContext2D, l: string, phase3: boolean, cam: num
 }
 /** cam: -12..12, follow the player slightly */
 export function drawArenaBack(c: CanvasRenderingContext2D, phase3 = false, cam = 0) {
+  if (FLAGS.priorityArt && !(arenaImage("bg_far", phase3) && arenaImage("floor", phase3))) drawPlainArena(c);
   for (const l of LAYERS.slice(0, 6)) layer(c, l, phase3, cam);
-  const r = img.get(`arena/rays_${phase3 ? "c" : "a"}.webp`);
+  const r = arenaImage("rays", phase3);
   if (r) { c.save(); c.globalCompositeOperation = "lighter"; c.drawImage(r, 0, 0, 960, 540); c.restore(); }
 }
 export function drawArenaFront(c: CanvasRenderingContext2D, cam = 0) { layer(c, "foreground", false, cam); }
@@ -237,7 +270,7 @@ function bossPose(anim: string, face: 1 | -1, phase3: boolean): Anim | undefined
 function drawPlainBoss(c: CanvasRenderingContext2D, x: number, y: number, flash: number, scale: number) {
   const s = scale / 0.86;
   c.save();
-  c.fillStyle = c.strokeStyle = flash > 0 ? "#ffffff" : "#3a3a52";
+  c.fillStyle = c.strokeStyle = flash > 0 ? "#ffffff" : "#6b6b8a";
   c.fillRect(x - 55 * s, y - 220 * s, 110 * s, 220 * s);
   c.beginPath(); c.arc(x, y - 260 * s, 38 * s, 0, 7); c.fill();
   c.strokeStyle = "#e9e4d8"; c.lineWidth = 2; c.strokeRect(x - 55 * s, y - 220 * s, 110 * s, 220 * s);
@@ -257,9 +290,22 @@ export function drawBoss(c: CanvasRenderingContext2D, anim: string, t: number, x
   c.drawImage(i, frameOf(a, t) * w, 0, w, h, x - a.anchor[0] / k, y - a.anchor[1] / k, w / k, h / k);
   c.restore();
 }
+// no pose at all: a small bright figure
+function drawPlainPlayer(c: CanvasRenderingContext2D, x: number, y: number, face: 1 | -1, low: boolean) {
+  const h = low ? 24 : 46;
+  c.save();
+  c.fillStyle = "#f0b429"; c.fillRect(x - 11, y - h, 22, h);
+  c.fillStyle = "#ffe7c4"; c.beginPath(); c.arc(x, y - h - 9, 10, 0, 7); c.fill();
+  c.fillStyle = "#ffffff"; c.fillRect(face > 0 ? x + 11 : x - 33, y - h + 12, 22, 4); // the blade side
+  c.restore();
+}
 export function drawPlayer(c: CanvasRenderingContext2D, anim: string, t: number, x: number, y: number, face: 1 | -1, weapon: Rarity | null) {
-  const a = man.player.anims[anim], i = a && img.get(a.file);
-  if (!i) return;
+  const A = man.player.anims;
+  const a = FLAGS.priorityArt && !(A[anim] && img.has(A[anim].file)) ? A.idle : A[anim], i = a && img.get(a.file);
+  if (!i) {
+    if (FLAGS.priorityArt) drawPlainPlayer(c, x, y, face, anim === "duck");
+    return;
+  }
   const k = man.player.pxPerUnit, [w, h] = man.player.cell, [ax, ay] = man.player.anchor, f = frameOf(a, t);
   c.save(); c.translate(x, y); c.scale(face / k, 1 / k);
   const b = weapon && anim !== "drink" ? man.blades[weapon] : null, bi = b && img.get(b.file), hand = a.hand?.[f];
@@ -277,13 +323,14 @@ export function drawSlash(c: CanvasRenderingContext2D, weapon: Rarity, f: number
   const w = i.width / 3;
   c.save(); c.translate(x, y); c.scale(face / 2, 0.5); c.drawImage(i, f * w, 0, w, i.height, -149, -207, w, i.height); c.restore();
 }
-/** anchor is 0..1 of the image; art is 2x so scale 1 = intended size */
-export function drawFx(c: CanvasRenderingContext2D, name: string, x: number, y: number, o: { rot?: number; scale?: number; alpha?: number; frame?: number; frames?: number; anchor?: [number, number] } = {}) {
+/** anchor is 0..1 of the image; art is 2x so scale 1 = intended size. False if the image is not there. */
+export function drawFx(c: CanvasRenderingContext2D, name: string, x: number, y: number, o: { rot?: number; scale?: number; alpha?: number; frame?: number; frames?: number; anchor?: [number, number] } = {}): boolean {
   const i = img.get(`fx/${name}.webp`);
-  if (!i) return;
+  if (!i) return false;
   const n = o.frames ?? 1, w = i.width / n, s = (o.scale ?? 1) / 2, [u, v] = o.anchor ?? [0.5, 0.5];
   c.save(); c.globalAlpha *= o.alpha ?? 1; c.translate(x, y); c.rotate(o.rot ?? 0); c.scale(s, s);
   c.drawImage(i, (o.frame ?? 0) * w, 0, w, i.height, -w * u, -i.height * v, w, i.height); c.restore();
+  return true;
 }
 /** the player's real quote in the bubble style */
 export function drawQuote(c: CanvasRenderingContext2D, text: string, x: number, y: number) {
@@ -334,7 +381,10 @@ export type Hud = { hearts: number; maxHearts: number; chai: number; strength: n
 const RCOL: Record<Rarity, string> = { broken: "#9ea8bd", common: "#c7ccd6", rare: "#4d9eff", epic: "#b85cff", legendary: "#ffb329", mythical: "#fff2cc" };
 export function drawHud(c: CanvasRenderingContext2D, h: Hud) {
   c.save();
-  for (let i = 0; i < h.maxHearts; i++) drawFx(c, i < h.hearts ? "icon_heart" : "icon_heart_empty", 34 + i * 34, 34, { scale: 0.72 });
+  for (let i = 0; i < h.maxHearts; i++) {
+    if (drawFx(c, i < h.hearts ? "icon_heart" : "icon_heart_empty", 34 + i * 34, 34, { scale: 0.72 }) || !FLAGS.priorityArt) continue;
+    c.fillStyle = i < h.hearts ? "#e0343f" : "rgba(255,255,255,.2)"; c.fillRect(25 + i * 34, 25, 18, 18);
+  }
   for (let i = 0; i < h.chai; i++) drawFx(c, "icon_chai", 30 + i * 24, 66, { scale: 0.52 });
   const stat = (name: string, label: string, v: number, x: number, col: string) => {
     drawFx(c, "icon_" + name, x, 34, { scale: 0.7 });
@@ -352,9 +402,10 @@ export function drawHud(c: CanvasRenderingContext2D, h: Hud) {
   c.strokeStyle = "rgba(242,233,214,.6)"; c.lineWidth = 1; c.strokeRect(x - 2.5, y - 2.5, w + 5, 12);
   c.restore();
 }
-/** blade pointing up at rot = -PI/2. Used by the forging scene: starts where the film's cursor ends (480, 247). */
-export function drawBlade(c: CanvasRenderingContext2D, weapon: Rarity, x: number, y: number, rot = -Math.PI / 2, scale = 1, alpha = 1) {
+/** blade pointing up at rot = -PI/2. Used by the forging scene: starts where the film's cursor ends (480, 247). False if the image is not there. */
+export function drawBlade(c: CanvasRenderingContext2D, weapon: Rarity, x: number, y: number, rot = -Math.PI / 2, scale = 1, alpha = 1): boolean {
   const b = man.blades[weapon], i = b && img.get(b.file);
-  if (!i) return;
+  if (!i) return false;
   c.save(); c.globalAlpha *= alpha; c.translate(x, y); c.rotate(rot); c.scale(scale / 2, scale / 2); c.drawImage(i, -i.width / 2, -i.height / 2); c.restore();
+  return true;
 }

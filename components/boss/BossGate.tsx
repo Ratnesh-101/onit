@@ -4,6 +4,7 @@
 // /?boss=1&food=0-2&str=0-2&focus=0-2&lies=0-3&weapon=...&intro=0|1 opens the fight directly.
 import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
+import { FLAGS } from "../../lib/flags.ts";
 import { RARITY_ORDER } from "../../lib/boss/contract.ts";
 import type { FightSetup, LieCase, Pips, Rarity } from "../../lib/boss/contract.ts";
 import Intro from "../../lib/boss/intro/Intro.tsx";
@@ -44,7 +45,16 @@ export default function BossGate({ children }: { children: ReactNode }) {
     }
     setState(q.get("boss") === "1" ? { setup: read(q), intro: q.get("intro") !== "0" } : "game");
   }, []);
-  if (state === null) return null;
+  if (state === null) {
+    // the page as sent, before any script runs: never an empty dark screen
+    return FLAGS.priorityArt ? (
+      <main style={{ minHeight: "100vh", display: "grid", placeContent: "center", textAlign: "center" }}>
+        <p style={{ fontSize: 32, fontWeight: 700 }}>ON IT</p>
+        <p>Loading...</p>
+        <noscript>This game needs JavaScript.</noscript>
+      </main>
+    ) : null;
+  }
   if (state === "game") return <>{children}</>;
   if ("tour" in state) return <Tour auto={state.auto} />;
   const { setup, intro } = state;
