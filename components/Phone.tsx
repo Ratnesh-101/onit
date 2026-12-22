@@ -22,7 +22,7 @@ const RED_MS = 4000;
 const FETCH_MS = 10000;
 const IDS: PersonId[] = ["iyer", "kavya", "arjun"];
 
-async function getReply(req: ReplyRequest): Promise<ReplyResult> {
+export async function getReply(req: ReplyRequest): Promise<ReplyResult> {
   const stop = new AbortController();
   const timer = setTimeout(() => stop.abort(), FETCH_MS);
   try {

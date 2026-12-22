@@ -11,6 +11,8 @@ import { answer, expire, newGame, reckon, tick } from "../lib/rules.ts";
 import { isMuted, play, setMuted } from "../lib/sound.ts";
 import { ARJUN_BANNER, beat, endingLine, introSeen, markIntroSeen, resetBeats } from "../lib/story.ts";
 import type { GameState, Mode, PersonId, Receipt, ReplyResult, Where } from "../lib/types.ts";
+import { BATTLE_UI } from "../lib/battle.ts";
+import Battle from "./Battle.tsx";
 import BustedFlash from "./BustedFlash.tsx";
 import EndCard from "./EndCard.tsx";
 import Hud from "./Hud.tsx";
@@ -419,8 +421,13 @@ export default function Game() {
 
       {phoneOpen && game.activeText && (
         <div className={styles.layer} data-testid="phone">
-          <Phone key={phoneKey} prompt={game.activeText} followupUsed={game.followupUsed}
-            minute={game.minute} chats={chats} onMessage={onMessage} onAnswer={onAnswer} onExpire={onExpire} />
+          {BATTLE_UI ? (
+            <Battle key={phoneKey} game={{ ...game, place: input.current.place }} prompt={game.activeText} followupUsed={game.followupUsed}
+              minute={game.minute} chats={chats} onMessage={onMessage} onAnswer={onAnswer} onExpire={onExpire} />
+          ) : (
+            <Phone key={phoneKey} prompt={game.activeText} followupUsed={game.followupUsed}
+              minute={game.minute} chats={chats} onMessage={onMessage} onAnswer={onAnswer} onExpire={onExpire} />
+          )}
         </div>
       )}
 
