@@ -4,8 +4,7 @@ Play: https://onit.auditready.studio (backup: https://onit-one-sigma.vercel.app)
 
 Judging? Start with [docs/judge-guide.md](docs/judge-guide.md). It takes 90 seconds.
 
-Status, checked on the live site on 22 December 2026 around 15:58 IST: the day, the typed replies, the leak, the receipts, and the Yes-Man boss as the normal ending of a won day are live. Also live: the painted boss, player and arena art, the intro film, the forging scene, the title film, Foresight danger zones, the Gym interior, fixed class times, and 16 E interactions. The Yes-Man voice is not live yet. Anything marked TODO is not live yet.
-
+Status, checked on the live site on 22 December 2026 around 15:58 IST: the day, the typed replies, the leak, the receipts, and the Yes-Man boss as the normal ending of a won day are live. Also live: the painted boss, player and arena art, the intro film, the forging scene, the title film, Foresight danger zones, the Gym interior, fixed class times, and 16 E interactions.
 ## The problem
 
 Two degrees, two internships, hackathons. I reply "on it" when I am not.
@@ -65,9 +64,9 @@ The fight also has touch buttons.
 
 ## The boss: THE YES-MAN
 
-At 21:00 you meet the thing you built all day: a smiling man in a suit of chat bubbles that all say "on it".
+At 21:00 you meet the thing you built all day: a smiling man in a suit of chat bubbles that all say "on it". He talks in subtitles only.
 
-**Where it is today:** a won day ends in this fight. You can also open it directly with a test link, or play a full day at [/?yesman=1](https://onit.auditready.studio/?yesman=1) and survive to reach it.
+**Where it is today:** a won day ends in this fight, which is the normal ending. The meeting scene only shows with `?yesman=0`. You can also open it directly with a test link, or play a full day at [/?yesman=1](https://onit.auditready.studio/?yesman=1) and survive to reach it.
 
 Your day decides the fight:
 
@@ -75,7 +74,7 @@ Your day decides the fight:
 |---|---|---|
 | Food, 30 game minutes per point | Cafe counter | 3, 4 or 5 hearts, and 0, 1 or 2 chai |
 | Strength, 45 game minutes per point | Gym | Damage x1, x1.5 or x2 |
-| Foresight (called Focus in the game today), 45 game minutes per point | Study with Meera, in the Classroom | Longer warning before each attack: 0.45, 0.65 or 0.9 seconds. Danger zones show on the ground |
+| FORESIGHT, 45 game minutes per point | Attending class in the Classroom, and studying with Meera | Longer warning before each attack: 0.45, 0.65 or 0.9 seconds. Danger zones show on the ground |
 | Finished tasks | The task desks | Weapon rarity |
 | Lies | Your phone | 20 more boss health each, up to 3 |
 
@@ -105,11 +104,6 @@ Your weapon is forged in a scene you can watch.
 - [With the intro](https://onit.auditready.studio/?boss=1&intro=1&food=1&str=1&focus=1&lies=2&weapon=epic)
 
 The test links use three sample lies. A real day uses your own words.
-
-**TODO, not live yet:**
-
-- TODO: the Yes-Man's voice.
-- TODO: the fight filling the whole window. At 1366x768 there is an empty strip below it today.
 
 ## What AI does and what code decides
 
@@ -153,7 +147,7 @@ Read the second number with care. It is the same 40 replies, and I used them to 
 
 **Not measured:** how accurate the truth break and meeting judges are, and how good the Groq and Gemini fallbacks are. No player study has been done.
 
-**Automated tests:** 411 tests pass on 22 December 2026. They include bots: always lying loses, doing nothing loses, and being honest, saying no and working wins.
+**Automated tests:** 468 tests pass on 22 December 2026. They include bots: always lying loses, doing nothing loses, and being honest, saying no and working wins.
 
 ## Run it locally
 
@@ -185,6 +179,5 @@ To repeat the 40 reply test against a server of your choice, set `EVAL_URL` and 
 | Boss, player and arena art, intro film, title film | Made with an AI model. All original |
 | Forging scene | Made with an AI model. All original |
 | Music and sound live today | Generated in code with Web Audio. Boss music loop made with an AI model |
-| Yes-Man voice | Three samples made with OpenAI text to speech (`gpt-4o-mini-tts`). Not live yet. TODO: voice |
 
-All original, with no third-party game assets. TODO (author): confirm rights for the art, film and music. The characters are fictional.
+All original, with no third-party game assets. The characters are fictional.

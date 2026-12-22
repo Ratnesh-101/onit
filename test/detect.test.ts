@@ -127,3 +127,12 @@ test("typo place and honest replies", () => {
   for (const t of ["Honestly sir, I have done nothing", "my bad, I forgot completely", "about 5% in, rest is pending", "I was in class in the morning"])
     assert.deepEqual(detectClaims(t, "report"), [], t);
 });
+
+describe("mergeClaims retraction", () => {
+  it("drops task_done claims from model and detector when the player retracts", () => {
+    const text = "I said it was done but I lied";
+    const model: Claim[] = [{ type: "task_done", value: TASK_ID, quote: "it was done" }];
+    const merged = mergeClaims(model, detectClaims(text, TASK_ID), text);
+    assert.deepEqual(merged.filter((c) => c.type === "task_done"), []);
+  });
+});

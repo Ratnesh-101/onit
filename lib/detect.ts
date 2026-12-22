@@ -152,12 +152,16 @@ export function detectClaims(text: string, taskId: TaskId): Claim[] {
   return claims;
 }
 
+// "I said it was done but I lied" retracts the claim, whoever extracted it.
+const RETRACTED_DONE = /\b(lied|lie|said|told|not)\b/i;
+
 export function mergeClaims(llm: Claim[], code: Claim[], text: string): Claim[] {
   const out: Claim[] = [];
   const seen = new Set<string>();
   for (const c of [...(llm ?? []), ...(code ?? [])]) {
     const quote = findQuote(text, c?.quote);
     if (!quote) continue;
+    if (c.type === "task_done" && RETRACTED_DONE.test(text)) continue;
     const key = `${c.type}:${c.value}`;
     if (seen.has(key)) continue;
     seen.add(key);

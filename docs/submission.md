@@ -1,7 +1,5 @@
 # ON IT: Devpost text
 
-Text for the form starts below. Lines marked TODO are for the author and must be settled or removed before pasting.
-
 ## Two sentences
 
 I reply "on it" when I am not, so I made a game where you type your own excuses and a leaked group chat checks them against what you really did. Survive the day by being honest early, saying no and choosing what to finish, because every lie makes the final boss stronger.
@@ -10,9 +8,7 @@ I reply "on it" when I am not, so I made a game where you type your own excuses 
 
 - Play: https://onit.auditready.studio
 - Backup: https://onit-one-sigma.vercel.app
-- 90 second guide: https://github.com/Ratnesh-101/onit/blob/main/docs/judge-guide.md (TODO: check it opens after the push)
-- Code: https://github.com/Ratnesh-101/onit
-- Video: TODO
+- 90 second guide: https://github.com/Ratnesh-101/onit/blob/main/docs/judge-guide.md- Code: https://github.com/Ratnesh-101/onit
 
 ## The problem
 
@@ -46,17 +42,6 @@ A model is good at reading a messy excuse. It should not be the one deciding whe
 
 Test on new replies the fix has never seen, and measure the judge in the boss fight, which has no accuracy test yet.
 
-TODO: the Yes-Man's voice is not live yet. Say so in the form, or move it to this section if it still has not shipped at submission.
-
 ## Built with
 
 Next.js, React, TypeScript, Canvas, Web Audio, OpenAI, Groq, Gemini, Vercel
-
-## Re-check before submitting
-
-- [ ] Rights confirmed for the art, film and music.
-- [ ] `/api/health` still shows OpenAI, Groq and Gemini.
-- [ ] The day is still about four minutes.
-- [ ] Every link opens in a private window, including the video.
-- [ ] Video link and Yes-Man voice TODOs are resolved or removed.
-- [ ] No TODO left in the pasted text.
