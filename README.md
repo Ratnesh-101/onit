@@ -77,7 +77,7 @@ ON IT is that habit as a game. Now survive the day. Lying is tempting and buys m
 - Trust starts at 60 with each person. If anyone reaches 0, you lose. Reach 21:00 and you win.
 - About 15 seconds of play after your first lie, Kavya makes a group called "people waiting on him". It quotes your exact words. Then the receipts show what you said, what you claimed, what was true and the verdict. Lies are checked again at 14:00, 18:00 and the end of the day.
 - Rohan, Meera and Chotu Bhaiya are around campus. Talk to them. Each can help once.
-- There are 16 campus interactions around campus. The SECRETS counter shows how many you have found, out of 16.
+- There are 16 interactions around campus. The SECRETS counter shows how many you have found, out of 16.
 
 What a reply does:
 
