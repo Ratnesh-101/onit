@@ -95,6 +95,14 @@ export type Receipt = {
   trustChange: number; // 0, -15 or -30
 };
 
+export type DoneNotice = {
+  id: string;
+  personId: PersonId;
+  taskId: TaskId;
+  text: string;
+  minute: number;
+};
+
 export type GameState = {
   mode: Mode;
   seed: number;
@@ -116,6 +124,7 @@ export type GameState = {
   leakPending: boolean; // UI must run the leak now (world frozen)
   receipts: Receipt[];
   over: null | "won" | "lost";
+  doneNotices?: DoneNotice[];
   npcHelped?: NpcId[];
   chaiBoost?: boolean;
   chaiTaskId?: TaskId | null;

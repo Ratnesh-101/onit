@@ -409,14 +409,58 @@ test("all-true excuse on an unfinished task counts as honest; truthful done stay
   assert.equal(noClaims.lies.length, 1);
 });
 
-test("a text about an already-done task still fires with truthful starter and non-stale ask", () => {
+test("a text about an already-done task does not open a prompt, adds +5 trust (cap 100), and records a notice", () => {
   const base = newGame("normal", 1);
-  const doneReport = { ...base, tasks: base.tasks.map((t): Task => (t.id === "report" ? { ...t, status: "done" } : t)) };
+  const doneReport: GameState = {
+    ...base,
+    trust: { ...base.trust, iyer: 98 },
+    tasks: base.tasks.map((t): Task => (t.id === "report" ? { ...t, status: "done" } : t)),
+  };
   const fired = tick(doneReport, 60, idle);
-  assert.ok(fired.activeText);
-  assert.equal(fired.activeText.taskId, "report");
-  assert.equal(fired.activeText.starters[0], "It is done.");
-  assert.notEqual(fired.activeText.ask, "Started the report?");
+  assert.equal(fired.activeText, null);
+  assert.equal(fired.nextText, 1);
+  assert.equal(fired.trust.iyer, 100);
+  assert.equal(fired.lies.length, 0);
+  assert.equal(fired.doneNotices?.length, 1);
+  assert.equal(fired.doneNotices?.[0].personId, "iyer");
+  assert.equal(fired.doneNotices?.[0].taskId, "report");
+});
+
+test("a task finishing while its banner is waiting resolves as done without opening activeText", () => {
+  let s = newGame("normal", 1);
+  s = tick(s, 6, { place: "outside", working: false, deferTexts: true });
+  s = answer(s, "On it.", { tag: "vague", excuse_type: null, claims: [], reply: "Okay.", followup: false, offline: true });
+  const toSecond = (s.script[1].at - s.minute) / 3;
+  s = tick(s, toSecond, { place: "outside", working: false, deferTexts: true });
+  assert.equal(s.banner?.id, "text-2");
+  const trustBefore = s.trust.kavya;
+  s = {
+    ...s,
+    tasks: s.tasks.map((t): Task => (t.id === s.banner!.taskId ? { ...t, status: "done" } : t)),
+  };
+  s = tick(s, 1, { place: "outside", working: false, deferTexts: true });
+  assert.equal(s.banner, null);
+  assert.equal(s.activeText, null);
+  assert.equal(s.trust.kavya, trustBefore + 5);
+  assert.equal(s.doneNotices?.length, 1);
+});
+
+test("a text about a dropped task skips silently without prompt, notice, or trust change", () => {
+  let s = newGame("normal", 1);
+  const playlistIdx = s.script.findIndex((p) => p.taskId === "playlist");
+  assert.ok(playlistIdx >= 0);
+  s = {
+    ...s,
+    minute: s.script[playlistIdx].at - 3,
+    nextText: playlistIdx,
+    tasks: s.tasks.map((t): Task => (t.id === "playlist" ? { ...t, status: "dropped" } : t)),
+  };
+  const trustBefore = s.trust.kavya;
+  const fired = tick(s, 5, idle);
+  assert.equal(fired.activeText, null);
+  assert.equal(fired.nextText, playlistIdx + 1);
+  assert.equal(fired.trust.kavya, trustBefore);
+  assert.equal(fired.doneNotices?.length ?? 0, 0);
 });
 
 const progress = (value: "almost" | "started", quote: string = value): Claim => ({ type: "progress", value, quote });

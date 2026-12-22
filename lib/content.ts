@@ -167,14 +167,25 @@ const DECK_SECOND: Draft = {
 };
 
 const DONE_ASKS: Record<string, string> = {
-  report: "Good. Mail me the final file today.",
-  poster: "Nice. Show me the final print then.",
-  playlist: "Nice. Share the final list tonight.",
-  lab: "Good. Bring the record to class tomorrow.",
-  deck: "Good. Forward the file to my inbox again.",
+  report: "Got the report. Good work.",
+  poster: "Saw the poster! Looks great!",
+  playlist: "Got the playlist! Love it!",
+  lab: "Got the record. Good work.",
+  deck: "Got the deck. Solid ship, let's roll.",
 };
 
-export const doneAsk = (taskId: string): string => DONE_ASKS[taskId] ?? "Good. Send it across when you can.";
+export const doneAsk = (taskId: string): string => DONE_ASKS[taskId] ?? "Got it. Good work.";
+
+/** Index in `log` where older messages (`m.minute < currentMinute`) end and new ones/typing begin, or -1 if no divider is needed. */
+export function earlierTodayIndex(
+  log: readonly { minute: number }[],
+  currentMinute: number,
+  typing: boolean,
+): number {
+  const firstNew = log.findIndex((m) => m.minute >= currentMinute);
+  const boundary = firstNew === -1 ? (typing ? log.length : -1) : firstNew;
+  return boundary > 0 ? boundary : -1;
+}
 
 const SLOTS = [START_MINUTE + 6 * MINUTES_PER_SECOND, 650, 750, 890, 970, 1095];
 

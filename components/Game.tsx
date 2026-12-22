@@ -88,6 +88,7 @@ export default function Game() {
   const [flashed, setFlashed] = useState<Receipt[] | null>(null);
   const [notice, setNotice] = useState("");
   const [storyNotice, setStoryNotice] = useState("");
+  const [doneToast, setDoneToast] = useState("");
   const [arjunBanner, setArjunBanner] = useState(false);
   const [quiet, setQuiet] = useState(false);
   const [plain, setPlain] = useState(false);
@@ -129,6 +130,7 @@ export default function Game() {
   const frozen = useRef(false);
   const before = useRef<GameState | null>(null);
   const openPhone = useRef(""); // key of the phone allowed to answer, "" = none
+  const seenDoneNotices = useRef<Set<string>>(new Set());
   frozen.current = overlay !== null;
 
   const start = useCallback((mode: Mode) => {
@@ -137,6 +139,7 @@ export default function Game() {
     said.current = [];
     before.current = null;
     openPhone.current = "";
+    seenDoneNotices.current = new Set();
     resetBeats();
     setRunId(run.current);
     setQuiet(isMuted());
@@ -149,6 +152,7 @@ export default function Game() {
     setOffline(false);
     setNotice("");
     setStoryNotice("");
+    setDoneToast("");
     setArjunBanner(true);
     setLayers(0);
     startMusic();
@@ -171,6 +175,7 @@ export default function Game() {
   const toTitle = useCallback(() => {
     run.current += 1;
     openPhone.current = "";
+    seenDoneNotices.current = new Set();
     setScene("campus");
     setQuiet(isMuted());
     startMusic();
@@ -180,6 +185,7 @@ export default function Game() {
     setPendingIntroMode(null);
     setArjunBanner(false);
     setStoryNotice("");
+    setDoneToast("");
     setGame(null);
   }, []);
 
@@ -295,6 +301,29 @@ export default function Game() {
     const timer = setTimeout(() => setStoryNotice(""), 4500);
     return () => clearTimeout(timer);
   }, [storyNotice]);
+
+  useEffect(() => {
+    const list = game?.doneNotices;
+    if (!list?.length) return;
+    let latest = "";
+    for (const n of list) {
+      if (seenDoneNotices.current.has(n.id)) continue;
+      seenDoneNotices.current.add(n.id);
+      setChats((c) => ({
+        ...c,
+        [n.personId]: [...c[n.personId], { from: "them", text: n.text, minute: n.minute }],
+      }));
+      play("message");
+      latest = `${PEOPLE[n.personId].name}: ${n.text}`;
+    }
+    if (latest) setDoneToast(latest);
+  }, [game?.doneNotices]);
+
+  useEffect(() => {
+    if (!doneToast) return;
+    const timer = setTimeout(() => setDoneToast(""), 4000);
+    return () => clearTimeout(timer);
+  }, [doneToast]);
 
   // R restarts, except while the phone is open (a late keystroke must not wipe the run).
   const mode = game?.mode;
@@ -458,6 +487,12 @@ export default function Game() {
       {storyNotice && (
         <div className={styles.storyBeat} role="status" data-testid="story-beat">
           {storyNotice}
+        </div>
+      )}
+
+      {doneToast && (
+        <div className={styles.storyBeat} role="status" data-testid="done-notice" style={storyNotice ? { top: 88 } : undefined}>
+          {doneToast}
         </div>
       )}
 

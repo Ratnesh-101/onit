@@ -17,6 +17,8 @@
 .read { color: #7fe0ff; font-weight: bold; }
 .head .offline { color: var(--gold); font-size: 10px; }
 .note { align-self: center; font-size: 12px; color: var(--mist); }
+.divider { display: flex; align-items: center; gap: 10px; margin: 8px 0 4px; font-size: 11px; color: var(--mist); text-transform: uppercase; letter-spacing: 0.06em; }
+.divider::before, .divider::after { content: ""; flex: 1; height: 1px; background: currentColor; opacity: 0.25; }
 .dots { display: flex; gap: 4px; padding: 14px; }
 .dots i { width: 7px; height: 7px; background: var(--mist); animation: blink 1s infinite; }
 .dots i:nth-child(2) { animation-delay: 0.2s; }

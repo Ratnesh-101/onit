@@ -1,8 +1,8 @@
 "use client";
 
 // The chat overlay. The world is frozen for as long as this is open.
-import { useEffect, useRef, useState } from "react";
-import { PEOPLE } from "../lib/content.ts";
+import { Fragment, useEffect, useRef, useState } from "react";
+import { PEOPLE, earlierTodayIndex } from "../lib/content.ts";
 import { detectClaims, mergeClaims } from "../lib/detect.ts";
 import { offlineReply } from "../lib/offline.ts";
 import { play } from "../lib/sound.ts";
@@ -160,6 +160,12 @@ export default function Phone({ prompt, followupUsed, minute, chats, onMessage, 
   const lastReply = log.reduce((last, m, i) => (m.from === "them" ? i : last), -1);
   const offline = IDS.some((id) => chats[id].some((m) => m.offline));
   const urgent = left < RED_MS;
+  const dividerAt = earlierTodayIndex(log, minute, typing);
+  const divider = (
+    <p className={styles.divider} role="separator">
+      <span>Earlier today</span>
+    </p>
+  );
 
   return (
     <div className={styles.shade}>
@@ -187,23 +193,35 @@ export default function Phone({ prompt, followupUsed, minute, chats, onMessage, 
         <div className={styles.log} ref={logRef} aria-live="polite">
           {log.length === 0 && !typing && <p className={styles.note}>No messages yet</p>}
           {log.map((m, i) => {
-            if (m.from === "note") return <p key={i} className={styles.note}>{m.text}</p>;
+            const sep = i === dividerAt ? divider : null;
+            if (m.from === "note") {
+              return (
+                <Fragment key={i}>
+                  {sep}
+                  <p className={styles.note}>{m.text}</p>
+                </Fragment>
+              );
+            }
             // Read once they answered it, or while they are busy answering it.
             const read = i < lastReply || (seen && viewing === person && i === log.length - 1);
             return (
-              <div key={i} className={m.from === "me" ? styles.me : styles.them}>
-                <p>{m.text}</p>
-                <small>
-                  <time>{clock(m.minute)}</time>
-                  {m.from === "me" && (
-                    <span className={read ? styles.read : styles.sent} role="img" aria-label={read ? "read" : "delivered"}>
-                      {"\u2713\u2713"}
-                    </span>
-                  )}
-                </small>
-              </div>
+              <Fragment key={i}>
+                {sep}
+                <div className={m.from === "me" ? styles.me : styles.them}>
+                  <p>{m.text}</p>
+                  <small>
+                    <time>{clock(m.minute)}</time>
+                    {m.from === "me" && (
+                      <span className={read ? styles.read : styles.sent} role="img" aria-label={read ? "read" : "delivered"}>
+                        {"\u2713\u2713"}
+                      </span>
+                    )}
+                  </small>
+                </div>
+              </Fragment>
             );
           })}
+          {dividerAt === log.length && divider}
           {typing && (
             <div className={`${styles.them} ${styles.dots}`} aria-label="typing">
               <i /><i /><i />

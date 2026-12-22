@@ -7,7 +7,7 @@ import type { Pips, Stats } from "./boss/contract.ts";
 import type { PropEffect } from "./over/props.ts";
 import { formatTime, pct } from "./progress.ts";
 import type {
-  Claim, ClaimSnapshot, ExcuseType, GameState, Lie, Mode, NpcId, PersonId, PlaceId, Receipt, ReplyResult, Task, TaskId, TextPrompt, Verdict, Where,
+  Claim, ClaimSnapshot, DoneNotice, ExcuseType, GameState, Lie, Mode, NpcId, PersonId, PlaceId, Receipt, ReplyResult, Task, TaskId, TextPrompt, Verdict, Where,
 } from "./types.ts";
 
 const EPS = 1e-6;
@@ -90,6 +90,7 @@ export function newGame(mode: Mode, seed: number): GameState {
     leakPending: false,
     receipts: [],
     over: null,
+    doneNotices: [],
     npcHelped: [],
     chaiBoost: false,
     chaiTaskId: null,
@@ -131,7 +132,7 @@ export function applyNpcHelp(s: GameState, npcId: NpcId): GameState {
 }
 
 function addTrust(trust: Record<PersonId, number>, person: PersonId, change: number): Record<PersonId, number> {
-  return { ...trust, [person]: Math.max(0, trust[person] + change) };
+  return { ...trust, [person]: Math.min(100, Math.max(0, trust[person] + change)) };
 }
 
 const anyZero = (trust: Record<PersonId, number>) => Object.values(trust).some((t) => t <= 0);
@@ -187,11 +188,19 @@ function work(
   return { tasks: out, chaiBoost: boost, chaiTaskId: boostTask };
 }
 
-function openPrompt(prompt: TextPrompt, tasks: Task[]): TextPrompt {
-  const done = tasks.some((t) => t.id === prompt.taskId && t.status === "done");
-  return done
-    ? { ...prompt, ask: doneAsk(prompt.taskId), starters: ["It is done.", prompt.starters[1], prompt.starters[2]] }
-    : prompt;
+type PromptAction = "open" | "done" | "skip";
+
+function promptAction(prompt: TextPrompt, tasks: Task[]): { action: PromptAction; owner: PersonId } {
+  const task = tasks.find((t) => t.id === prompt.taskId);
+  if (task?.status === "done") return { action: "done", owner: task.owner };
+  if (task?.status === "dropped") return { action: "skip", owner: task.owner };
+  return { action: "open", owner: task?.owner ?? prompt.personId };
+}
+
+function applyDoneNotice(next: GameState, owner: PersonId, taskId: TaskId, id: string, minute: number): void {
+  next.trust = addTrust(next.trust, owner, 5);
+  const notice: DoneNotice = { id, personId: owner, taskId, text: doneAsk(taskId), minute };
+  next.doneNotices = [...(next.doneNotices ?? []), notice];
 }
 
 export function tick(
@@ -294,25 +303,40 @@ export function tick(
   }
 
   if (cur.banner) {
-    const bannerLeft = Math.max(0, clean((cur.bannerLeft ?? 0) - realDt));
-    if (bannerLeft <= EPS && !next.leakPending && !next.over && !next.activeText) {
-      next.activeText = openPrompt(cur.banner, tasks);
-      next.followupUsed = false;
+    const res = promptAction(cur.banner, tasks);
+    if (res.action === "done") {
+      applyDoneNotice(next, res.owner, cur.banner.taskId, cur.banner.id, minute);
+      next.banner = null;
+      next.bannerLeft = 0;
+    } else if (res.action === "skip") {
       next.banner = null;
       next.bannerLeft = 0;
     } else {
-      next.bannerLeft = bannerLeft;
+      const bannerLeft = Math.max(0, clean((cur.bannerLeft ?? 0) - realDt));
+      if (bannerLeft <= EPS && !next.leakPending && !next.over && !next.activeText) {
+        next.activeText = cur.banner;
+        next.followupUsed = false;
+        next.banner = null;
+        next.bannerLeft = 0;
+      } else {
+        next.bannerLeft = bannerLeft;
+      }
     }
   }
 
   if (!next.leakPending && !next.activeText && cur.nextText < cur.script.length && minute >= cur.script[cur.nextText].at - EPS) {
     const prompt = cur.script[cur.nextText];
-    if (input.deferTexts && cur.nextText > 0) {
-      next.banner = prompt;
-      next.bannerLeft = 8;
-    } else {
-      next.activeText = openPrompt(prompt, tasks);
-      next.followupUsed = false;
+    const res = promptAction(prompt, tasks);
+    if (res.action === "done") {
+      applyDoneNotice(next, res.owner, prompt.taskId, prompt.id, minute);
+    } else if (res.action === "open") {
+      if (input.deferTexts && cur.nextText > 0) {
+        next.banner = prompt;
+        next.bannerLeft = 8;
+      } else {
+        next.activeText = prompt;
+        next.followupUsed = false;
+      }
     }
     next.nextText = cur.nextText + 1;
   }

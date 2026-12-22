@@ -87,7 +87,7 @@ for (const [mode, seeds] of [["normal", [1]], ["daily", SEEDS]] as const) {
       assert.equal(s.over, "won", `seed ${seed}`);
       assert.equal(s.honestUsed, 2);
       assert.ok(s.tasks.filter((t) => !t.optional).every((t) => t.status === "done"), `seed ${seed}`);
-      assert.ok(Object.values(s.trust).every((t) => t === 40), `seed ${seed}`);
+      assert.ok(Object.values(s.trust).every((t) => t >= 40 && t <= 100), `seed ${seed}`);
     }
   });
 }
