@@ -2,7 +2,12 @@
 
 import { Component, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
+import {
+  chaseOf, claimBoard, dueSoon, fuseSeconds, isFirstRun, markFirstRunDone, missed, reactions, tutorialHint,
+} from "../lib/campus/api.ts";
+import type { Reaction } from "../lib/campus/api.ts";
 import { makeTasks, PEOPLE } from "../lib/content.ts";
+import type { MapId, Tile } from "../lib/over/types.ts";
 import { FLAGS } from "../lib/flags.ts";
 import { applyOwned } from "../lib/finale.ts";
 import { buildCard, buildEnding, buildLeak, GROUP_NAME } from "../lib/leak.ts";
@@ -23,6 +28,9 @@ import BossIntro from "../lib/boss/intro/Intro.tsx";
 import BossFight from "./boss/BossFight.tsx";
 import Battle from "./Battle.tsx";
 import BustedFlash from "./BustedFlash.tsx";
+import { ClaimButton, Hint, ReactionPop, Toast } from "./campus/Campus.tsx";
+import { routeTo } from "./campus/route.ts";
+import campus from "./campus/Campus.module.css";
 import EndCard from "./EndCard.tsx";
 import Hud from "./Hud.tsx";
 import Intro from "./Intro.tsx";
@@ -41,6 +49,10 @@ const NO_RECEIPTS: Receipt[] = [];
 
 const RESTART_WINDOW_MS = 2000;
 const TIMEOUT_GRACE_MS = 2000;
+const POP_MS = 1500;
+const MISSED_MS = 3500;
+const DUE_MS = 6000;
+const CHASE_MS = 6000;
 
 export type RestartGate = {
   endCard: boolean;
@@ -122,6 +134,15 @@ export default function Game() {
   const [propState, setPropState] = useState<PropState>(newPropState);
   const [scorchUntil, setScorchUntil] = useState(0);
 
+  // Campus update pop-ups: each is shown once, then clears itself.
+  const [pop, setPop] = useState<Reaction | null>(null);
+  const [missedNote, setMissedNote] = useState<{ taskId: string; text: string; personId?: PersonId } | null>(null);
+  const [dueNote, setDueNote] = useState<string | null>(null);
+  const [chaseNote, setChaseNote] = useState<{ personId: PersonId; text: string } | null>(null);
+  const [caught, setCaught] = useState<Receipt | null>(null);
+  const [claimsOpen, setClaimsOpen] = useState(false);
+  const shown = useRef(new Set<string>());
+
   useEffect(() => {
     const flag = new URLSearchParams(window.location.search).get("yesman");
     if (flag === "1") setYesman(true);
@@ -147,7 +168,8 @@ export default function Game() {
     };
   }, []);
 
-  const input = useRef<{ place: Where; working: boolean }>({ place: "hostel", working: false });
+  // map and tile are only known on the walking map, not in the rooms view.
+  const input = useRef<{ place: Where; working: boolean; map?: MapId; tile?: Tile }>({ place: "hostel", working: false });
   const said = useRef<string[]>([]);
   const run = useRef(0);
   const frozen = useRef(false);
@@ -158,7 +180,7 @@ export default function Game() {
   const armedAtRef = useRef<number | null>(null);
   const armTimerRef = useRef<number | null>(null);
   const lastExpireAtRef = useRef<number | null>(null);
-  frozen.current = overlay !== null;
+  frozen.current = overlay !== null || caught !== null;
 
   const disarmRestart = useCallback(() => {
     armedAtRef.current = null;
@@ -178,6 +200,13 @@ export default function Game() {
     lastExpireAtRef.current = null;
     disarmRestart();
     seenDoneNotices.current = new Set();
+    shown.current = new Set();
+    setPop(null);
+    setMissedNote(null);
+    setDueNote(null);
+    setChaseNote(null);
+    setCaught(null);
+    setClaimsOpen(false);
     resetBeats();
     setRunId(run.current);
     setQuiet(isMuted());
@@ -197,7 +226,7 @@ export default function Game() {
     startMusic();
     setPropState(newPropState());
     setScorchUntil(0);
-    setGame({ ...newGame(mode, seedFor(mode)), place: "hostel" });
+    setGame({ ...newGame(mode, seedFor(mode), { firstRun: isFirstRun() }), place: "hostel" });
   }, []);
 
   const requestStart = useCallback(
@@ -243,8 +272,8 @@ export default function Game() {
   }, []);
 
   const onFrame = useCallback(
-    (dtSeconds: number, place: Where, working: boolean, taskId: string | null) => {
-      input.current = { place, working };
+    (dtSeconds: number, place: Where, working: boolean, taskId: string | null, map: MapId, tile: Tile) => {
+      input.current = { place, working, map, tile };
       if (dtSeconds > 0 && !frozen.current && !document.hidden) {
         setGame((g) =>
           g
@@ -253,6 +282,8 @@ export default function Game() {
                 working,
                 taskId: taskId ?? undefined,
                 deferTexts: true,
+                map,
+                tile,
               })
             : g,
         );
@@ -296,6 +327,68 @@ export default function Game() {
       setOverlay({ lines, receipts });
     });
   }, [game?.leakPending]);
+
+  // Reply reactions, missed deadlines and the half-hour warning, each once per id.
+  useEffect(() => {
+    if (!game || game.over || overlay || game.activeText) return;
+    const once = (key: string) => !shown.current.has(key) && !!shown.current.add(key);
+    const r = reactions(game);
+    if (r && once(`r:${r.id}`)) {
+      setPop(r);
+      play(r.delta < 0 ? "chimeLow" : "chime");
+    }
+    const m = missed(game);
+    if (m && once(`m:${m.id}`)) {
+      setMissedNote({ taskId: m.taskId, text: m.text, personId: game.tasks.find((t) => t.id === m.taskId)?.owner });
+      play("busted");
+    }
+    const d = dueSoon(game);
+    if (d && once(`d:${d}`)) {
+      setDueNote(d);
+      play("tick");
+    }
+  }, [game, overlay]);
+
+  useEffect(() => {
+    if (!pop || caught) return; // the BUSTED flash goes first
+    const timer = setTimeout(() => setPop(null), POP_MS);
+    return () => clearTimeout(timer);
+  }, [pop, caught]);
+
+  useEffect(() => {
+    if (!missedNote) return;
+    const timer = setTimeout(() => setMissedNote(null), MISSED_MS);
+    return () => clearTimeout(timer);
+  }, [missedNote]);
+
+  useEffect(() => {
+    if (!dueNote) return;
+    const timer = setTimeout(() => setDueNote(null), DUE_MS);
+    return () => clearTimeout(timer);
+  }, [dueNote]);
+
+  // The person walking over: their line shows once each time the wording changes.
+  const chase = game && !game.over ? chaseOf(game) : null;
+  const chaseText = chase?.text ?? "";
+  useEffect(() => {
+    if (!game || !chase || !chaseText) return;
+    setChaseNote({ personId: chase.personId, text: chaseText });
+    play("buzz");
+    if (chase.phase !== "arrived") return;
+    // Caught in person: the lie is stamped there and then.
+    const receipt = [...game.receipts].reverse().find((r) => r.verdict === "BUSTED" && r.personId === chase.personId);
+    if (receipt && !shown.current.has(`c:${receipt.lieId}`)) {
+      shown.current.add(`c:${receipt.lieId}`);
+      setCaught(receipt);
+      play("busted");
+    }
+  }, [chaseText]);
+
+  useEffect(() => {
+    if (!chaseNote) return;
+    const timer = setTimeout(() => setChaseNote(null), CHASE_MS);
+    return () => clearTimeout(timer);
+  }, [chaseNote]);
 
   // Short notes on what just changed, so the cost of each choice is visible.
   useEffect(() => {
@@ -449,6 +542,7 @@ export default function Game() {
     // Only a first follow up keeps the phone open.
     if (!result.followup || game?.followupUsed) openPhone.current = "";
     said.current.push(text);
+    markFirstRunDone();
     // The map may have moved one last frame after the final tick: record where the player stands now.
     const { place } = input.current;
     setGame((g) => (g ? answer({ ...g, place }, text, result) : g));
@@ -458,6 +552,7 @@ export default function Game() {
     if (!phoneKey || openPhone.current !== phoneKey) return;
     openPhone.current = "";
     lastExpireAtRef.current = Date.now();
+    markFirstRunDone();
     disarmRestart();
     setGame((g) => (g ? expire(g) : g));
   };
@@ -585,14 +680,20 @@ export default function Game() {
     );
   }
 
-  const paused = !!game.activeText || game.leakPending || !!overlay || !!game.over;
-  const rooms = <Rooms key={runId} tasks={game.tasks} paused={paused} onState={onState} />;
+  const paused = !!game.activeText || game.leakPending || !!overlay || !!caught || !!game.over;
+  const rooms = <Rooms key={runId} tasks={game.tasks} paused={paused} onState={onState} chaser={chase} />;
+  const hint = game.over ? null : tutorialHint(game);
+  // First run: while a hint is up and no text is open, no other text is shown.
+  const hushed = hint !== null && !game.activeText;
+  const claims = claimBoard(game);
+  const dueTask = game.tasks.find((t) => t.id === dueNote && t.status === "open");
 
   return (
     <main className={styles.game}>
       <header className={styles.bar}>
         <b>ON IT</b>
-        <span className={styles.notice} role="status">{restartHint ? "Press R again to restart" : notice}</span>
+        <span className={styles.notice} role="status">{restartHint ? "Press R again to restart" : hushed ? "" : notice}</span>
+        <ClaimButton lines={claims} open={claimsOpen} onToggle={setClaimsOpen} />
         <button type="button" onClick={(e) => {
           setMuted(!quiet);
           setQuiet(!quiet);
@@ -603,19 +704,19 @@ export default function Game() {
         <span>R restarts</span>
       </header>
 
-      {arjunBanner && (
+      {arjunBanner && !hushed && (
         <div className={styles.arjunBanner} role="status" data-testid="arjun-banner">
           <b>Arjun:</b> {ARJUN_BANNER}
         </div>
       )}
 
-      {storyNotice && (
+      {storyNotice && !hushed && (
         <div className={styles.storyBeat} role="status" data-testid="story-beat">
           {storyNotice}
         </div>
       )}
 
-      {doneToast && (
+      {doneToast && !hushed && (
         <div className={styles.storyBeat} role="status" data-testid="done-notice" style={storyNotice ? { top: 88, bottom: "auto" } : undefined}>
           {doneToast}
         </div>
@@ -630,17 +731,31 @@ export default function Game() {
             </MapBoundary>
           )}
         </div>
-        <Hud game={game} offline={offline} yesman={yesman} />
+        <Hud game={game} offline={offline} yesman={yesman} shakeId={missedNote?.taskId} dueId={dueNote}
+          map={plain ? null : input.current.map} />
       </div>
+
+      {hint && <Hint text={plain && hint === "Hold SPACE to work" ? "Hold the task to work" : hint} />}
+      {pop && !caught && !overlay && !game.over && <ReactionPop reaction={pop} trust={game.trust[pop.personId]} />}
+      {!hushed && !overlay && !game.over && (
+        <div className={campus.toasts}>
+          {chaseNote && <Toast who={chaseNote.personId} text={chaseNote.text} bad />}
+          {missedNote && <Toast who={missedNote.personId} text={missedNote.text} bad />}
+          {dueTask && (
+            <Toast who={dueTask.owner} text={`${dueTask.title}: under 30 min. ${routeTo(dueTask, plain ? null : input.current.map ?? null, game.place)}.`} />
+          )}
+        </div>
+      )}
+      {caught && !overlay && <BustedFlash quote={caught.quote} onDone={() => setCaught(null)} />}
 
       {phoneOpen && game.activeText && (
         <div className={styles.layer} data-testid="phone">
           {BATTLE_UI ? (
             <Battle key={phoneKey} game={{ ...game, place: input.current.place }} prompt={game.activeText} followupUsed={game.followupUsed}
-              minute={game.minute} chats={chats} onMessage={onMessage} onAnswer={onAnswer} onExpire={onExpire} />
+              minute={game.minute} chats={chats} onMessage={onMessage} onAnswer={onAnswer} onExpire={onExpire} seconds={fuseSeconds(game)} />
           ) : (
             <Phone key={phoneKey} prompt={game.activeText} followupUsed={game.followupUsed}
-              minute={game.minute} chats={chats} onMessage={onMessage} onAnswer={onAnswer} onExpire={onExpire} />
+              minute={game.minute} chats={chats} onMessage={onMessage} onAnswer={onAnswer} onExpire={onExpire} seconds={fuseSeconds(game)} />
           )}
         </div>
       )}

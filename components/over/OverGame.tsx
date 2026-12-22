@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { chaseOf, tutorialHint } from "../../lib/campus/api.ts";
 import { canNpcHelp, focusOpen, nextClassStart, statOf, withStatTasks } from "../../lib/rules.ts";
 import { CLASS_EARLY_MINUTES, CLASS_SIGN_MINUTES, CLASS_STARTS, PEOPLE } from "../../lib/content.ts";
 import { greet, whatsGoingOn } from "../../lib/over/dialogue.ts";
@@ -31,7 +32,7 @@ import styles from "./OverGame.module.css";
 type Props = {
   game: GameState;
   paused: boolean;
-  onFrame(dtSeconds: number, place: Where, working: boolean, taskId: string | null): void;
+  onFrame(dtSeconds: number, place: Where, working: boolean, taskId: string | null, map: MapId, tile: Tile): void;
   runId: number;
   yesman: boolean; // day-stat stations, their tasks and the Rohan food line only exist with the flag on
   propState: PropState; // presses per prop, kept by the parent for the end card
@@ -403,7 +404,7 @@ export default function OverGame({ game, paused, onFrame, runId, yesman, propSta
 
       const { game: g, paused: p, onFrame: cb, dialogue: dlg } = latestRef.current;
 
-      if (!p && !dlg && !rohanTipShownRef.current) {
+      if (!p && !dlg && !rohanTipShownRef.current && tutorialHint(g) === null) {
         rohanTipShownRef.current = true;
         setNpcShout({ npcId: "rohan", line: "talk to people, bro. they help.", untilMs: now + TIP_MS });
         rohanTipUntilRef.current = now + TIP_MS;
@@ -541,7 +542,7 @@ export default function OverGame({ game, paused, onFrame, runId, yesman, propSta
         pendingHelpRef.current = null;
       }
 
-      cb(res.dt, res.place, res.working, frameTaskId);
+      cb(res.dt, res.place, res.working, frameTaskId, res.session.mover.map, res.session.mover.tile);
       raf = window.requestAnimationFrame(step);
     };
 
@@ -560,6 +561,10 @@ export default function OverGame({ game, paused, onFrame, runId, yesman, propSta
   const propVerb = propSpot ? PROPS.find((p) => p.id === propSpot.id)?.verb ?? "" : "";
   const activeStat = session.work ? statOf(session.work) : null;
   const statusText = activeStat !== null ? STAT_IN_USE[activeStat] : stationMsg?.text ?? null;
+
+  const chase = chaseOf(game);
+  // First run: nothing else is written on screen while a hint is up.
+  const hinting = tutorialHint(game) !== null;
 
   return (
     <div className={styles.wrap} style={scorched ? { boxShadow: "inset 0 0 60px rgba(255, 90, 20, 0.45)" } : undefined} data-testid="over" data-map={session.mover.map} data-x={session.mover.tile.x} data-y={session.mover.tile.y} data-facing={session.mover.facing} data-work={session.work ?? ""} data-step={session.mover.stepping ? 1 : 0}>
@@ -580,6 +585,7 @@ export default function OverGame({ game, paused, onFrame, runId, yesman, propSta
         seatOpen={focusOpen(game.minute, game.statWork?.focus ?? 0)}
         pips={game.pips}
         statWork={game.statWork}
+        chaser={chase}
       />
 
       {game.banner && (
@@ -594,7 +600,7 @@ export default function OverGame({ game, paused, onFrame, runId, yesman, propSta
         </div>
       )}
 
-      {statusText && (
+      {statusText && !hinting && (
         <div className={styles.stationStatus} role="status" aria-live="polite" data-testid="station-status">
           {statusText}
         </div>

@@ -7,7 +7,9 @@ import { STEP_MS } from "../../lib/over/types.ts";
 import { interpolated } from "../../lib/over/move.ts";
 import { shouldShowFollowerQuote } from "../../lib/over/train.ts";
 import type { Follower } from "../../lib/over/train.ts";
-import type { Task } from "../../lib/types.ts";
+import type { PersonId, Task } from "../../lib/types.ts";
+import { PEOPLE } from "../../lib/content.ts";
+import { FACES, PALETTE } from "../Avatar.tsx";
 import { pct as taskPct } from "../../lib/progress.ts";
 import { nextClassStart, statOf } from "../../lib/rules.ts";
 import { PIP_COST } from "../../lib/boss/contract.ts";
@@ -71,7 +73,26 @@ export type OverworldProps = {
   seatOpen?: boolean;
   pips?: Stats;
   statWork?: Record<keyof Stats, number>;
+  // Someone who texted is walking over to find the player. Drawn only on their map, never solid.
+  chaser?: { personId: PersonId; map: MapId; at: Tile } | null;
 };
+
+// The phone face at one world pixel per cell, on two walking legs.
+function drawPerson(ctx: CanvasRenderingContext2D, who: PersonId, px: number, py: number, now: number): void {
+  const x = Math.round(px) + 2;
+  const y = Math.round(py) - 1;
+  FACES[who].rows.forEach((row, dy) => {
+    for (let dx = 0; dx < row.length; dx++) {
+      if (row[dx] === ".") continue;
+      ctx.fillStyle = PALETTE[row[dx]];
+      ctx.fillRect(x + dx, y + dy, 1, 1);
+    }
+  });
+  const stride = Math.floor(now / 160) % 2;
+  ctx.fillStyle = "#1d1b26";
+  ctx.fillRect(x + 3, y + 12, 2, stride ? 4 : 3);
+  ctx.fillRect(x + 7, y + 12, 2, stride ? 3 : 4);
+}
 
 const PIP_STATS: (keyof Stats)[] = ["food", "strength", "focus"];
 const ICON_FLIGHT_MS = 750;
@@ -237,6 +258,9 @@ function drawFrame(
     drawFollower(ctx, f, f.tile.x * TILE_SIZE, f.tile.y * TILE_SIZE, now);
   }
 
+  const chaser = props.chaser && props.chaser.map === mover.map ? props.chaser : null;
+  if (chaser) drawPerson(ctx, chaser.personId, chaser.at.x * TILE_SIZE, chaser.at.y * TILE_SIZE, now);
+
   const activeStat = workingTaskId ? statOf(workingTaskId) : null;
   const activity = activeStat === "strength" ? "lift" : activeStat === "food" ? "eat" : null;
   const walkFrame = mover.stepping ? 1 + (Math.floor((mover.t / STEP_MS) * 2) % 2) : 0;
@@ -263,6 +287,11 @@ function drawFrame(
     if (sign.map !== mover.map) continue;
     const sp = toScreen(sign.tile.x * TILE_SIZE + TILE_SIZE / 2, sign.tile.y * TILE_SIZE);
     drawSpeechLabel(ctx, sp.x, sp.y - 14, sign.text);
+  }
+
+  if (chaser) {
+    const c = toScreen(chaser.at.x * TILE_SIZE + TILE_SIZE / 2, chaser.at.y * TILE_SIZE);
+    drawSpeechLabel(ctx, c.x, c.y - 14, PEOPLE[chaser.personId].name);
   }
 
   // Station name labels: day-stat stations are visible from anywhere in the room;

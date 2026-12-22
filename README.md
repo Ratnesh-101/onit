@@ -30,6 +30,15 @@ Status: the day, the typed replies, the leak, the receipts, and the Yes-Man boss
   - Phone: a "turn your phone sideways" prompt (the fight waits), larger touch buttons and text in landscape.
   - Restarting a running day needs R twice. Typing on the story's question screen goes into the text box.
 
+## Campus update (branch `campus`, not live)
+
+Each item has its own switch in `lib/flags.ts`.
+
+- **First minute** (`firstMinute`, first run only): no text arrives until you have walked to a desk and worked for 5 seconds. Three short hints show the way, and the first reply gets 25 seconds instead of 12.
+- **Loud reactions** (`loudReactions`): after a reply the person's face shows large with the trust change and one reason. A missed deadline shakes its task and makes a sound. 30 game minutes before a deadline the task pulses once and shows how to get there.
+- **What you told them** (`claimBoard`): a panel under Tasks (a `Told` button on narrow screens) lists your open claims against the real state. Make one true before the leak and it is not punished.
+- **Caught in person** (`caughtInPerson`): after a false claim about where you are, that person may walk over. Be there first and the lie holds.
+
 ## 90-second story
 
 Open https://onit.auditready.studio/?tour=1 on a laptop with a keyboard. Add `&auto=1` to watch the autopilot play the fight.

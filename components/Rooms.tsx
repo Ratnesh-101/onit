@@ -7,12 +7,15 @@ import { PIP_COST } from "../lib/boss/contract.ts";
 import type { Stats } from "../lib/boss/contract.ts";
 import {
   CLASS_EARLY_MINUTES,
+  PEOPLE,
   PLACES,
   STAT_EFFECTS,
   STAT_NAMES,
 } from "../lib/content.ts";
 import { classSoon, focusOpen, nextClassStart, statOf } from "../lib/rules.ts";
-import type { PlaceId, Task, TaskId, Where } from "../lib/types.ts";
+import type { MapId } from "../lib/over/types.ts";
+import type { PersonId, PlaceId, Task, TaskId, Where } from "../lib/types.ts";
+import Avatar from "./Avatar.tsx";
 import styles from "./Rooms.module.css";
 
 export type RoomId = PlaceId | "gym";
@@ -24,6 +27,8 @@ type Props = {
   minute?: number;
   pips?: Stats;
   statWork?: Record<keyof Stats, number>;
+  // Someone walking over to find the player: their face sits on the room they are in.
+  chaser?: { personId: PersonId; map: MapId } | null;
 };
 
 const ROOM_IDS: RoomId[] = ["classroom", "hostel", "cafe", "gym"];
@@ -79,7 +84,7 @@ export function roomToWhere(room: RoomId): Where {
   return room === "gym" ? "outside" : room;
 }
 
-export default function Rooms({ tasks, paused, onState, minute, pips, statWork }: Props) {
+export default function Rooms({ tasks, paused, onState, minute, pips, statWork, chaser = null }: Props) {
   const [room, setRoom] = useState<RoomId>("hostel");
   const [heldId, setHeldId] = useState<TaskId | null>(null);
   const [tappedId, setTappedId] = useState<TaskId | null>(null);
@@ -319,11 +324,23 @@ export default function Rooms({ tasks, paused, onState, minute, pips, statWork }
                   {roomStation.label} ({curPips[roomStation.stat]}/2)
                 </span>
               )}
+              {chaser?.map === id && (
+                <span className={styles.chaser} data-testid="chaser">
+                  <Avatar who={chaser.personId} size={28} />
+                  {PEOPLE[chaser.personId].name} is here
+                </span>
+              )}
               {id === room && <em>You are here</em>}
             </button>
           );
         })}
       </div>
+
+      {chaser && !ROOM_IDS.includes(chaser.map as RoomId) && (
+        <div className={styles.feedback} role="status" data-testid="chaser-outside">
+          {PEOPLE[chaser.personId].name} is crossing campus.
+        </div>
+      )}
 
       {statusText && (
         <div className={styles.feedback} role="status" data-testid="station-feedback">
