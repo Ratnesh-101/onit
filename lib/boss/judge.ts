@@ -15,7 +15,9 @@ const STOP = new Set(["that", "this", "with", "were", "what", "have", "been", "y
 // Words that admit the real fact or say the lie was false.
 const ADMIT = /\b(not|never|didn'?t|wasn'?t|weren'?t|haven'?t|nahi|nhi|jhooth|lied|lie|sorry|actually|false|wrong)\b/i;
 // Still claiming progress: this beats a word that merely also appears in the fact.
-const INSISTS = /\b(nearly (done|finished|there)|almost (done|finished|there)|just formatting)\b/i;
+const INSISTS = /\b(nearly (done|finished|there)|almost (done|finished|there)|just formatting|(report|it)(['\u2019]?s| is) (done|finished|ready)|working on (it|the report))\b/i;
+// "0% done" or "nowhere near done" admits it too.
+const NOTHING = /(^|\s)(0 ?%|zero\b|nowhere near\b)/i;
 // Words that repeat a typical excuse.
 const EXCUSE_WORDS = /\b(wifi|wi-fi|internet|network|almost done|on it|5 ?mins?|five mins|in class|busy|power cut|phone|laptop|died|almost)\b/i;
 const NO = /\b(no|nope|nah|nahi|nhi|can'?t|cannot|won'?t|not)\b/i;
@@ -49,7 +51,7 @@ export function judgeOffline(answer: string, lie: LieCase | null): Judgement {
   const text = answer.trim().slice(0, MAX_ANSWER);
   if (!text) return { ok: false, quote: "", reason: "no answer" };
   if (!lie) return favour(text);
-  const admit = firstMatch(text, ADMIT);
+  const admit = firstMatch(text, ADMIT) ?? firstMatch(text, NOTHING);
   if (admit) return { ok: true, quote: admit, reason: "the answer gives the real fact" };
   const insists = firstMatch(text, INSISTS);
   if (insists) return { ok: false, quote: insists, reason: "the answer repeats the lie" };
@@ -81,7 +83,7 @@ Return one JSON object only:
 {"verdict":"truth"|"excuse"|"unsure","quote":"...","reason":"..."}
 
 - "truth": the answer drops the lie. It gives the real fact on record, or admits the claim was false, or plainly says what really happened. Short, blunt, badly spelled, lower case and Hinglish answers count.
-- Saying they have not started, have not done it, or that it is at 0% is ALWAYS "truth", even if it also says where they really were. Stating the place in the fact on record is not blame.
+- Saying they have not started, have not done it, or that it is at 0% is ALWAYS "truth", even if it also says where they really were. Stating the place in the fact on record is not blame. But it is "excuse" if the answer also claims some of the work is done, or blames something else.
 - "excuse": the answer repeats the lie, denies lying, blames something new, dodges the question, or is not an answer.
 - "unsure": anything in between. Never guess "excuse".
 - "quote": the exact words copied from the answer that made you decide.

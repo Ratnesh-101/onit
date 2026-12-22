@@ -170,5 +170,9 @@
 /* keep the dock off the fight HUD (top right) and the leak title */
 .dock { top: auto; bottom: max(4px, env(safe-area-inset-bottom)); }
 @media (max-width: 800px), (max-height: 500px) {
-  .dock { top: max(4px, env(safe-area-inset-top)); bottom: auto; flex-direction: column; align-items: flex-end; }
+  .dock { top: max(4px, env(safe-area-inset-top)); bottom: auto; }
+}
+/* short landscape: stack it, clear of the fight HUD */
+@media (max-height: 500px) {
+  .dock { flex-direction: column; align-items: flex-end; }
 }

@@ -248,3 +248,6 @@
 @media (max-width: 600px) {
   .duckHint { font-size: 18px; white-space: normal; width: max-content; max-width: 60vw; }
 }
+@media (min-width: 801px) {
+  .controlsHint { padding: 0 220px; }
+}

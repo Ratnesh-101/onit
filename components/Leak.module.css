@@ -331,7 +331,7 @@
 @media (max-width: 800px) {
   .overlay {
     flex-direction: column;
-    padding: 8px;
+    padding: 56px 8px 8px; /* room for the story's autopilot toggle and example tag */
     gap: 10px;
   }
 
