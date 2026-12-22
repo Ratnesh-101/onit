@@ -8,7 +8,8 @@ I reply "on it" when I am not, so I made a game where you type your own excuses 
 
 - Play: https://onit.auditready.studio
 - Backup: https://onit-one-sigma.vercel.app
-- 90 second guide: https://github.com/Ratnesh-101/onit/blob/main/docs/judge-guide.md- Code: https://github.com/Ratnesh-101/onit
+- 90 second guide: https://github.com/Ratnesh-101/onit/blob/main/docs/judge-guide.md
+- Code: https://github.com/Ratnesh-101/onit
 
 ## The problem
 
