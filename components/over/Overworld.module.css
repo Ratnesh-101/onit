@@ -2,19 +2,24 @@
 
 .frame {
   width: 100%;
-  max-width: 820px;
+  max-width: min(100%, calc((100dvh - 88px) * 800 / 520));
+  max-height: 100%;
   margin-inline: auto;
   padding: 10px;
   background: #12121a;
   border: 2px solid #2a2a36;
   border-radius: 12px;
   box-shadow: 0 14px 34px rgba(0, 0, 0, 0.45);
+  display: flex;
+  align-items: center;
+  justify-content: center;
 }
 
 .canvas {
   display: block;
   width: 100%;
   height: auto;
+  max-height: 100%;
   aspect-ratio: 800 / 520;
   border-radius: 6px;
   background: #0b0b10;

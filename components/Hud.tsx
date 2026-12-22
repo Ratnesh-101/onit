@@ -10,6 +10,11 @@ import styles from "./Hud.module.css";
 
 const IDS: PersonId[] = ["iyer", "kavya", "arjun"];
 const STAT_KEYS = ["food", "strength", "focus"] as const;
+const STAT_COLORS: Record<(typeof STAT_KEYS)[number], string> = {
+  food: "#e05252",
+  strength: "#e8923c",
+  focus: "#5a8fd8",
+};
 
 // Small blade for the weapon line; coloured by the weapon's rarity.
 function Blade({ color }: { color: string }) {
@@ -66,12 +71,20 @@ export default function Hud({ game, offline, yesman }: { game: GameState; offlin
         <h2>Day stats</h2>
         {STAT_KEYS.map((k) => {
           const level = statsFrom(game)[k];
+          const color = STAT_COLORS[k];
           return (
             <div key={k} className={styles.line} data-testid={`stat-${k}`}>
               <span><b>{STAT_NAMES[k]}</b> <small>{STAT_EFFECTS[k]}</small></span>
               <span aria-label={`${level} of 2`} style={{ display: "inline-flex", gap: 4, marginLeft: "auto" }}>
                 {[0, 1].map((i) => (
-                  <i key={i} style={{ width: 16, height: 8, borderRadius: 2, background: i < level ? "#e8d9a8" : "#3a3540" }} />
+                  <i
+                    key={i}
+                    style={
+                      i < level
+                        ? { width: 16, height: 8, borderRadius: 2, boxSizing: "border-box", background: color }
+                        : { width: 16, height: 8, borderRadius: 2, boxSizing: "border-box", background: "transparent", border: `2px solid ${color}` }
+                    }
+                  />
                 ))}
               </span>
             </div>

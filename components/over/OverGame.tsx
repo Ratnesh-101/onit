@@ -1,8 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { canNpcHelp, classSoon, focusOpen, statOf, withStatTasks } from "../../lib/rules.ts";
-import { PEOPLE } from "../../lib/content.ts";
+import { canNpcHelp, classSoon, focusOpen, nextClassStart, statOf, withStatTasks } from "../../lib/rules.ts";
+import { CLASS_EARLY_MINUTES, PEOPLE } from "../../lib/content.ts";
 import { greet, whatsGoingOn } from "../../lib/over/dialogue.ts";
 import { appendLog, createLog } from "../../lib/over/log.ts";
 import type { Log } from "../../lib/over/log.ts";
@@ -11,7 +11,7 @@ import { PROPS, usePropt } from "../../lib/over/props.ts";
 import type { PropId, PropResult, PropState } from "../../lib/over/props.ts";
 import { facingTile } from "../../lib/over/move.ts";
 import { npcProfile } from "../../lib/over/npc.ts";
-import { createSession, facedNpc, frame } from "../../lib/over/session.ts";
+import { createSession, facedNpc, facedStation, frame } from "../../lib/over/session.ts";
 import type { Session } from "../../lib/over/session.ts";
 import {
   checkNpcReadLie,
@@ -47,9 +47,33 @@ type DialogueState = null | {
   kind: "prop";
   propId: PropId;
   line: string;
+  hasMore: boolean;
   askedInfo: true;
   selected: 0 | 1;
 };
+
+const STAT_IN_USE: Record<"food" | "strength" | "focus", string> = {
+  strength: "LIFTING... 45 min",
+  food: "EATING... 30 min",
+  focus: "IN CLASS... 45 min",
+};
+
+const STAT_GAIN_MSG: Record<"food" | "strength" | "focus", string> = {
+  strength: "+1 STRENGTH: you hit harder tonight",
+  food: "+1 FOOD: +1 heart tonight",
+  focus: "+1 FORESIGHT: you see attacks coming",
+};
+
+const STAT_MAX_MSG: Record<"food" | "strength" | "focus", string> = {
+  food: "You're full.",
+  strength: "Any more and you'll pull something.",
+  focus: "You've had enough class for today.",
+};
+
+function clock(minute: number): string {
+  const m = Math.floor(minute);
+  return `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+}
 
 const START = { map: "hostel" as const, tile: { x: 4, y: 4 }, facing: "down" as const };
 
@@ -113,13 +137,14 @@ export default function OverGame({ game, paused, onFrame, runId, yesman, propSta
   const [session, setSession] = useState<Session>(() => createSession(MAPS, START));
   const [dialogue, setDialogue] = useState<DialogueState>(null);
   const [npcShout, setNpcShout] = useState<{ npcId: NpcId; line: string; untilMs: number } | null>(null);
+  const [stationMsg, setStationMsg] = useState<{ text: string; untilMs: number } | null>(null);
   const [sparkleKey, setSparkleKey] = useState(0);
   const [sparkling, setSparkling] = useState(false);
 
   const sessionRef = useRef<Session>(session);
   const trainRef = useRef<TrainState>(createTrainState(START.map, START.tile));
-  const latestRef = useRef({ game, paused, onFrame, dialogue, npcShout, onProp });
-  latestRef.current = { game, paused, onFrame, dialogue, npcShout, onProp };
+  const latestRef = useRef({ game, paused, onFrame, dialogue, npcShout, stationMsg, onProp });
+  latestRef.current = { game, paused, onFrame, dialogue, npcShout, stationMsg, onProp };
   const propRef = useRef<PropState>(propState);
   useEffect(() => {
     propRef.current = propState;
@@ -135,6 +160,12 @@ export default function OverGame({ game, paused, onFrame, runId, yesman, propSta
   const logRef = useRef<Log>(createLog());
   const prevPlaceRef = useRef<Where>("hostel");
   const prevWorkRef = useRef<{ place: Where; taskId: string | null }>({ place: "hostel", taskId: null });
+  const prevStatWorkRef = useRef<string | null>(null);
+  const prevPipsRef = useRef<{ food: number; strength: number; focus: number }>({
+    food: game.pips?.food ?? 0,
+    strength: game.pips?.strength ?? 0,
+    focus: game.pips?.focus ?? 0,
+  });
 
   const chooseWhatsGoingOn = useCallback(() => {
     setDialogue((prev) => {
@@ -164,7 +195,7 @@ export default function OverGame({ game, paused, onFrame, runId, yesman, propSta
     propRef.current = res.state;
     send(res, g.realSeconds);
     if (res.firstUse) setSparkleKey((k) => k + 1);
-    setDialogue({ kind: "prop", propId: id, line: res.line, askedInfo: true, selected: 1 });
+    setDialogue({ kind: "prop", propId: id, line: res.line, hasMore: res.hasMore, askedInfo: true, selected: 1 });
   }, []);
 
   useEffect(() => {
@@ -182,6 +213,7 @@ export default function OverGame({ game, paused, onFrame, runId, yesman, propSta
     setSession(fresh);
     setDialogue(null);
     setNpcShout(null);
+    setStationMsg(null);
     heldRef.current = [];
     spaceRef.current = false;
     ePressedRef.current = false;
@@ -192,7 +224,31 @@ export default function OverGame({ game, paused, onFrame, runId, yesman, propSta
     logRef.current = createLog();
     prevPlaceRef.current = "hostel";
     prevWorkRef.current = { place: "hostel", taskId: null };
+    prevStatWorkRef.current = null;
+    prevPipsRef.current = { food: 0, strength: 0, focus: 0 };
   }, [runId]);
+
+  // Detect pip gains: announce, chime, and stop working automatically so E is pressed again for the next pip.
+  useEffect(() => {
+    const cur = {
+      food: game.pips?.food ?? 0,
+      strength: game.pips?.strength ?? 0,
+      focus: game.pips?.focus ?? 0,
+    };
+    const prev = prevPipsRef.current;
+    for (const k of ["food", "strength", "focus"] as const) {
+      if (cur[k] > prev[k]) {
+        setStationMsg({ text: STAT_GAIN_MSG[k], untilMs: performance.now() + 3500 });
+        play("chime");
+        if (sessionRef.current.work === `stat:${k}`) {
+          const stopped = { ...sessionRef.current, work: null, fast: false };
+          sessionRef.current = stopped;
+          setSession(stopped);
+        }
+      }
+    }
+    prevPipsRef.current = cur;
+  }, [game.pips?.food, game.pips?.strength, game.pips?.focus]);
 
   // Clear held keys whenever paused or dialogue opens.
   useEffect(() => {
@@ -216,10 +272,13 @@ export default function OverGame({ game, paused, onFrame, runId, yesman, propSta
           return;
         }
         if (dlg.kind === "prop") {
-          // A prop's box steps through its lines on each E / Enter / Space press.
+          // A prop's box steps through its lines on each E / Enter / Space press, then closes after the last.
           if (e.code === "Enter" || e.code === "Space" || e.code === "KeyE") {
             e.preventDefault();
-            if (!e.repeat) pressProp(dlg.propId);
+            if (!e.repeat) {
+              if (dlg.hasMore) pressProp(dlg.propId);
+              else closeDialogue();
+            }
           }
           return;
         }
@@ -310,7 +369,8 @@ export default function OverGame({ game, paused, onFrame, runId, yesman, propSta
       ePressedRef.current = false;
 
       if (ePressed && !p && !dlg) {
-        const npc = facedNpc(sessionRef.current, yesman ? VIEW_MAPS : MAPS);
+        const maps = yesman ? VIEW_MAPS : MAPS;
+        const npc = facedNpc(sessionRef.current, maps);
         if (npc) {
           ePressed = false;
           // Bunty has one line and no questions: the dialogue opens on Leave.
@@ -322,10 +382,39 @@ export default function OverGame({ game, paused, onFrame, runId, yesman, propSta
             selected: npc.id === "bunty" ? 1 : 0,
           });
         } else {
-          const spot = facedProp(sessionRef.current, yesman ? VIEW_MAPS : MAPS);
+          const spot = facedProp(sessionRef.current, maps);
           if (spot) {
             ePressed = false;
             pressProp(spot.id);
+          } else {
+            const station = facedStation(sessionRef.current, maps);
+            if (station) {
+              const st = statOf(station.taskId);
+              if (st !== null) {
+                if ((g.pips?.[st] ?? 0) >= 2) {
+                  setStationMsg({ text: STAT_MAX_MSG[st], untilMs: now + 3000 });
+                  ePressed = false;
+                } else if (st === "focus" && !focusOpen(g.minute, g.statWork?.focus ?? 0)) {
+                  const next = nextClassStart(g.minute);
+                  const msg = next !== null
+                    ? `Next class ${clock(next)}. Come at ${clock(next - CLASS_EARLY_MINUTES)}.`
+                    : "No more classes today.";
+                  setStationMsg({ text: msg, untilMs: now + 3500 });
+                  ePressed = false;
+                } else if (sessionRef.current.fade > 0) {
+                  setStationMsg({ text: STAT_IN_USE[st], untilMs: now + 1500 });
+                }
+              } else {
+                const task = g.tasks.find((t) => t.id === station.taskId);
+                if (!task || task.status !== "open") {
+                  const msg = task?.status === "done" ? `${station.label}: already done.` : `${station.label}: no longer open.`;
+                  setStationMsg({ text: msg, untilMs: now + 3000 });
+                  ePressed = false;
+                } else {
+                  setStationMsg({ text: `Working: ${station.label}`, untilMs: now + 2000 });
+                }
+              }
+            }
           }
         }
       }
@@ -341,6 +430,16 @@ export default function OverGame({ game, paused, onFrame, runId, yesman, propSta
       if (res.session !== sessionRef.current) {
         sessionRef.current = res.session;
         setSession(res.session);
+      }
+
+      const activeStatId = res.working && statOf(res.taskId) !== null ? res.taskId : null;
+      if (activeStatId !== null && prevStatWorkRef.current !== activeStatId) {
+        play("pop");
+      }
+      prevStatWorkRef.current = activeStatId;
+
+      if (latestRef.current.stationMsg !== null && now >= latestRef.current.stationMsg.untilMs) {
+        setStationMsg(null);
       }
 
       const trainUpd = updateTrainState(trainRef.current, res.session.mover, g.lies, now);
@@ -414,6 +513,8 @@ export default function OverGame({ game, paused, onFrame, runId, yesman, propSta
   const helpableNpcs = (["rohan", "meera", "chotu"] as const).filter((id) => canNpcHelp(game, id));
   const propSpot = dialogue === null && !paused ? facedProp(session, yesman ? VIEW_MAPS : MAPS) : null;
   const propVerb = propSpot ? PROPS.find((p) => p.id === propSpot.id)?.verb ?? "" : "";
+  const activeStat = session.work ? statOf(session.work) : null;
+  const statusText = activeStat !== null ? STAT_IN_USE[activeStat] : stationMsg?.text ?? null;
 
   return (
     <div className={styles.wrap} style={scorched ? { boxShadow: "inset 0 0 60px rgba(255, 90, 20, 0.45)" } : undefined} data-testid="over" data-map={session.mover.map} data-x={session.mover.tile.x} data-y={session.mover.tile.y} data-facing={session.mover.facing} data-work={session.work ?? ""} data-step={session.mover.stepping ? 1 : 0}>
@@ -443,6 +544,12 @@ export default function OverGame({ game, paused, onFrame, runId, yesman, propSta
             )}
           </div>
           <p className={styles.bannerAsk}>{game.banner.ask}</p>
+        </div>
+      )}
+
+      {statusText && (
+        <div className={styles.stationStatus} role="status" aria-live="polite" data-testid="station-status">
+          {statusText}
         </div>
       )}
 

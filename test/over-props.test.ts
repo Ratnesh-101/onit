@@ -208,3 +208,25 @@ test("best-count helpers survive missing or throwing storage", () => {
     g.localStorage = saved;
   }
 });
+
+test("hasMore is true until the last line, then false", () => {
+  let s = newPropState();
+  const g = game();
+  const r1 = press("diary", s, g);
+  assert.equal(r1.hasMore, true);
+  s = r1.state;
+  const r2 = press("diary", s, g);
+  assert.equal(r2.hasMore, true);
+  s = r2.state;
+  const r3 = press("diary", s, g);
+  assert.equal(r3.hasMore, false);
+
+  assert.equal(press("cat", newPropState(), g).hasMore, false);
+
+  const m1 = press("mirror", newPropState(), game({ lies: 1 }));
+  assert.equal(m1.hasMore, true);
+  const m2 = press("mirror", m1.state, game({ lies: 1 }));
+  assert.equal(m2.hasMore, false);
+
+  assert.equal(press("campfire", newPropState(), game({ focus: 0 })).hasMore, false);
+});

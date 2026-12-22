@@ -1,10 +1,15 @@
-.game { max-width: 1248px; width: 100%; margin: 0 auto; padding: 12px 16px; display: flex; flex-direction: column; gap: 12px; }
-.bar { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 16px; font-size: 13px; color: var(--mist); }
+.game { max-width: 1840px; width: 100%; margin: 0 auto; padding: clamp(8px, 1.1vh, 14px) clamp(12px, 1.5vw, 24px); display: flex; flex-direction: column; gap: clamp(6px, 0.9vh, 12px); }
+.bar { flex: 0 0 auto; display: flex; align-items: center; flex-wrap: wrap; gap: 8px 16px; font-size: 13px; color: var(--mist); }
 .bar b { font-size: 24px; color: var(--gold); }
 .bar button { padding: 4px 10px; background: var(--panel); border: 3px solid var(--line); }
 .notice { flex: 1; min-height: 1.2em; color: var(--white); }
-.world { display: flex; gap: 16px; align-items: flex-start; flex-wrap: wrap; justify-content: center; width: 100%; }
-.map { flex: 1; min-width: min(320px, 100%); width: 100%; max-width: 800px; }
+.world { display: flex; gap: clamp(12px, 1.4vw, 20px); align-items: flex-start; flex-wrap: wrap; justify-content: center; width: 100%; }
+.map { flex: 1 1 0; min-width: min(320px, 100%); width: 100%; }
+@media (min-width: 900px) {
+  .game { height: 100dvh; overflow: hidden; }
+  .world { flex: 1 1 0; min-height: 0; flex-wrap: nowrap; align-items: stretch; }
+  .map { min-width: 0; min-height: 0; display: flex; align-items: center; justify-content: center; }
+}
 .buzz { position: fixed; inset: 0; z-index: 30; display: flex; align-items: center; justify-content: center; background: rgba(10, 11, 20, 0.85); font-size: 22px; color: var(--gold); text-align: center; padding: 20px; }
 .layer { position: fixed; inset: 0; z-index: 30; }
 .arjunBanner { padding: 8px 14px; background: var(--panel); border: 3px solid var(--gold); box-shadow: 4px 4px 0 var(--line); color: var(--white); font-size: 14px; pointer-events: none; }

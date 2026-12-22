@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { DECOR, MAPS, PROP_SPOTS, START, withDayStats, STAT_STATIONS } from "../lib/over/maps.ts";
+import { CAMPUS_ROWS, campusTileKind, DECOR, GYM_FOOTPRINT, MAPS, PROP_SPOTS, START, withDayStats, STAT_STATIONS } from "../lib/over/maps.ts";
 import { PROP_IDS } from "../lib/over/props.ts";
 import { makeTasks } from "../lib/content.ts";
 import type { MapId, TileMap } from "../lib/over/types.ts";
@@ -321,6 +321,23 @@ test("main paths are two tiles wide from the entry spawn to the exit mat", () =>
     assert.ok(reach.has(`${exit.at.x},${exit.at.y}`), `${id}: exit mat reachable`);
     for (let y = ENTRY[id].y; y <= exit.at.y; y++) {
       assert.ok(walkable(m, 4, y) && walkable(m, 5, y), `${id}: path tiles (4,${y}) and (5,${y}) are walkable`);
+    }
+  }
+});
+
+test("CAMPUS_ROWS and campusTileKind expose building, tree, wall, path, and gym kinds", () => {
+  assert.equal(CAMPUS_ROWS.length, MAPS.campus.h);
+  assert.equal(campusTileKind(0, 0), "wall");
+  assert.equal(campusTileKind(1, 3), "tree");
+  assert.equal(campusTileKind(3, 3), "hostel");
+  assert.equal(campusTileKind(15, 3), "classroom");
+  assert.equal(campusTileKind(10, 9), "cafe");
+  assert.equal(campusTileKind(6, 5), "path");
+
+  for (let y = GYM_FOOTPRINT.y0; y <= GYM_FOOTPRINT.y1; y++) {
+    for (let x = GYM_FOOTPRINT.x0; x <= GYM_FOOTPRINT.x1; x++) {
+      assert.notEqual(campusTileKind(x, y, false), "gym");
+      assert.equal(campusTileKind(x, y, true), "gym");
     }
   }
 });

@@ -11,6 +11,7 @@ import type {
 } from "../../lib/over/types.ts";
 import { STEP_MS } from "../../lib/over/types.ts";
 import type { Task } from "../../lib/types.ts";
+import { campusTileKind } from "../../lib/over/maps.ts";
 
 export const TILE_SIZE = 16;
 export const VIEW_W = 800;
@@ -224,6 +225,7 @@ export function drawTile(
   solid: boolean,
   isDoor: boolean,
   minute: number,
+  hasGym = false,
 ): void {
   const px = x * TILE_SIZE;
   const py = y * TILE_SIZE;
@@ -232,67 +234,89 @@ export function drawTile(
 
   if (mapId === "campus") {
     if (isDoor) {
-      // Campus building entrance mat + wooden double door
-      ctx.fillStyle = "#5c4033";
+      // Campus building entrance mat + wooden double door on paved threshold
+      ctx.fillStyle = dusk ? "#6d614e" : "#a69272";
       ctx.fillRect(px, py, 16, 16);
+      ctx.fillStyle = "#5c4033";
+      ctx.fillRect(px + 1, py, 14, 14);
       ctx.fillStyle = "#8a5a36";
-      ctx.fillRect(px + 2, py + 1, 12, 13);
+      ctx.fillRect(px + 2, py + 1, 12, 12);
       ctx.fillStyle = "#422b1d";
-      ctx.fillRect(px + 7, py + 1, 2, 13);
+      ctx.fillRect(px + 7, py + 1, 2, 12);
       ctx.fillStyle = "#ffd23f";
-      ctx.fillRect(px + 5, py + 8, 1, 2);
-      ctx.fillRect(px + 10, py + 8, 1, 2);
+      ctx.fillRect(px + 5, py + 7, 1, 2);
+      ctx.fillRect(px + 10, py + 7, 1, 2);
       ctx.fillStyle = "#c9b38c";
-      ctx.fillRect(px + 2, py + 14, 12, 2);
+      ctx.fillRect(px + 2, py + 13, 12, 2);
       return;
     }
 
-    if (solid) {
-      // Brick/stone building or hedge
-      if (hash < 4) {
-        // Chunky hedge / shrub
-        ctx.fillStyle = dusk ? "#234229" : "#2d5a34";
-        ctx.fillRect(px, py, 16, 16);
-        ctx.fillStyle = dusk ? "#325c39" : "#427a48";
-        ctx.fillRect(px + 2, py + 2, 12, 10);
-        ctx.fillStyle = dusk ? "#46784c" : "#5ea062";
-        ctx.fillRect(px + 3, py + 3, 4, 4);
-        ctx.fillRect(px + 9, py + 4, 4, 3);
-      } else {
-        // Campus building wall
-        ctx.fillStyle = dusk ? "#4a4458" : "#625b73";
-        ctx.fillRect(px, py, 16, 16);
-        ctx.fillStyle = dusk ? "#5c556e" : "#78708c";
-        ctx.fillRect(px + 1, py + 1, 14, 6);
-        ctx.fillStyle = "#363142";
-        ctx.fillRect(px, py + 7, 16, 1);
-        ctx.fillRect(px, py + 15, 16, 1);
-        if ((x + y) % 2 === 0) {
-          ctx.fillStyle = dusk ? "#f2c14e" : "#9bd4e4";
-          ctx.fillRect(px + 4, py + 9, 8, 4);
-        }
-      }
+    const kind = campusTileKind(x, y, hasGym);
+
+    if (kind === "wall") {
+      // Trimmed campus perimeter hedge with a stone curb
+      ctx.fillStyle = dusk ? "#1d3622" : "#24472a";
+      ctx.fillRect(px, py, 16, 16);
+      ctx.fillStyle = dusk ? "#2d5233" : "#386b3e";
+      ctx.fillRect(px + 1, py + 1, 14, 11);
+      ctx.fillStyle = dusk ? "#3e6e44" : "#518f55";
+      ctx.fillRect(px + 2, py + 2, 5, 4);
+      ctx.fillRect(px + 9, py + 3, 5, 4);
+      ctx.fillStyle = dusk ? "#4a4654" : "#6a6478";
+      ctx.fillRect(px, py + 13, 16, 3);
       return;
     }
 
-    // Walkable campus grass / stone path, three grass variants
-    const isPath = (x + y) % 7 === 0 || hash === 0;
+    // Grass base for trees, buildings, props, and open lawn
     const gv = variantOf(x, y);
     const grass = dusk
       ? ["#355e3b", "#33593a", "#3a6440"][gv]
       : ["#4a7c47", "#467844", "#4f834c"][gv];
     ctx.fillStyle = grass;
     ctx.fillRect(px, py, 16, 16);
-    if (isPath) {
-      ctx.fillStyle = dusk ? "#416e45" : "#5b8f54";
-      ctx.fillRect(px + 3, py + 5, 3, 2);
-      ctx.fillRect(px + 10, py + 11, 2, 2);
-    } else {
+
+    if (kind === "path") {
+      // Warm paved stone walkway between building doors
+      ctx.fillStyle = dusk ? "#6d614e" : "#a89474";
+      ctx.fillRect(px, py, 16, 16);
+      ctx.fillStyle = dusk ? "#7c6f5a" : "#baa685";
+      ctx.fillRect(px + 1, py + 1, 6, 6);
+      ctx.fillRect(px + 9, py + 2, 6, 5);
+      ctx.fillRect(px + 2, py + 9, 7, 6);
+      ctx.fillRect(px + 10, py + 9, 5, 6);
+      ctx.fillStyle = dusk ? "#594e3f" : "#8a785d";
+      ctx.fillRect(px, py + 7, 16, 1);
+      ctx.fillRect(px + 8, py, 1, 16);
+      return;
+    }
+
+    if (kind === "tree") {
+      // Ground shadow + trunk + layered pixel-art canopy
+      ctx.fillStyle = "rgba(0,0,0,0.2)";
+      ctx.fillRect(px + 3, py + 13, 10, 2);
+      ctx.fillStyle = "#5c3d28";
+      ctx.fillRect(px + 6, py + 10, 4, 5);
+      ctx.fillStyle = dusk ? "#1f4225" : "#25522c";
+      ctx.fillRect(px + 2, py + 3, 12, 8);
+      ctx.fillRect(px + 4, py + 1, 8, 10);
+      ctx.fillStyle = dusk ? "#2e5e34" : "#37753e";
+      ctx.fillRect(px + 3, py + 2, 10, 6);
+      ctx.fillStyle = dusk ? "#407a46" : "#519955";
+      ctx.fillRect(px + 4, py + 2, 5, 3);
+      return;
+    }
+
+    if (kind === "hostel" || kind === "classroom" || kind === "cafe" || kind === "gym") {
+      // Building footprint is painted as one cohesive structure in drawCampusBuildings
+      return;
+    }
+
+    // Open grass & prop-underlay grass
+    if (kind === "grass") {
       if (hash > 8) {
         ctx.fillStyle = dusk ? "#2d5233" : "#3f6e3d";
         ctx.fillRect(px + 2, py + 10, 4, 2);
       }
-      // Grass tuft: three blades, placed by hash so it stays put between frames
       if (hash === 4 || hash === 6) {
         ctx.fillStyle = dusk ? "#4b7d4f" : "#6aa35f";
         ctx.fillRect(px + 9 + (hash % 3), py + 12, 1, 2);
@@ -369,6 +393,135 @@ export function drawTile(
 /** Deterministic 0..2 variant for floor tiles. */
 function variantOf(x: number, y: number): number {
   return (x * 7 + y * 13 + x * y * 3) % 3;
+}
+
+type BuildingSpec = {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  label: string;
+  roof: string;
+  roofHi: string;
+  roofDark: string;
+  wall: string;
+  wallShade: string;
+  trim: string;
+  doorSide: "south" | "north";
+  winCols: number[];
+};
+
+function drawOneBuilding(ctx: Canvas2D, b: BuildingSpec, dusk: boolean): void {
+  const px = b.x * TILE_SIZE;
+  const py = b.y * TILE_SIZE;
+  const pw = b.w * TILE_SIZE;
+  const ph = b.h * TILE_SIZE;
+  const roofH = Math.min(18, Math.floor(ph * 0.42));
+  const wallY = py + roofH;
+  const wallH = ph - roofH;
+
+  // Ground shadow
+  ctx.fillStyle = "rgba(0,0,0,0.24)";
+  ctx.fillRect(px + 2, py + ph - 2, pw - 2, 4);
+
+  // Main facade wall
+  ctx.fillStyle = b.wall;
+  ctx.fillRect(px + 1, wallY, pw - 2, wallH);
+  ctx.fillStyle = b.wallShade;
+  ctx.fillRect(px + 1, py + ph - 5, pw - 2, 5);
+  ctx.fillStyle = "#2b2733";
+  ctx.fillRect(px, py + ph - 1, pw, 1);
+
+  // Roof (stepped eaves + ridge)
+  ctx.fillStyle = b.roofDark;
+  ctx.fillRect(px, py + 2, pw, roofH);
+  ctx.fillStyle = b.roof;
+  ctx.fillRect(px + 1, py + 1, pw - 2, roofH - 2);
+  ctx.fillStyle = b.roofHi;
+  ctx.fillRect(px + 3, py + 2, pw - 6, 4);
+  ctx.fillStyle = b.trim;
+  ctx.fillRect(px, wallY - 1, pw, 2);
+
+  // Windows across the facade
+  const winY = wallY + Math.max(5, Math.floor((wallH - 12) / 2));
+  const winColor = dusk ? "#f2c14e" : "#9bd4e4";
+  const winHi = dusk ? "#fff3b0" : "#d8f3fa";
+  for (const wx of b.winCols) {
+    ctx.fillStyle = "#363142";
+    ctx.fillRect(px + wx - 1, winY - 1, 10, 9);
+    ctx.fillStyle = winColor;
+    ctx.fillRect(px + wx, winY, 8, 7);
+    ctx.fillStyle = winHi;
+    ctx.fillRect(px + wx + 1, winY + 1, 2, 4);
+    ctx.fillStyle = "#363142";
+    ctx.fillRect(px + wx + 4, winY, 1, 7);
+  }
+
+  // Entrance awning/stoop connecting to the door tile
+  const doorCx = px + Math.floor(pw / 2);
+  if (b.doorSide === "south") {
+    ctx.fillStyle = b.trim;
+    ctx.fillRect(doorCx - 8, py + ph - 6, 16, 6);
+    ctx.fillStyle = "#5c4033";
+    ctx.fillRect(doorCx - 6, py + ph - 4, 12, 4);
+  } else {
+    ctx.fillStyle = b.trim;
+    ctx.fillRect(doorCx - 8, py, 16, 5);
+    ctx.fillStyle = "#5c4033";
+    ctx.fillRect(doorCx - 6, py, 12, 3);
+  }
+
+  // Name sign plaque centered on roof/eave
+  const signW = Math.min(pw - 8, b.label.length * 6 + 8);
+  const signX = Math.round(doorCx - signW / 2);
+  const signY = py + 5;
+  ctx.fillStyle = "#1e1b24";
+  ctx.fillRect(signX, signY, signW, 10);
+  ctx.fillStyle = "#d9a441";
+  ctx.strokeStyle = "#d9a441";
+  ctx.lineWidth = 1;
+  ctx.strokeRect(signX + 0.5, signY + 0.5, signW - 1, 9);
+  ctx.font = "bold 7px monospace";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillStyle = "#fff6dd";
+  ctx.fillText(b.label, doorCx, signY + 5);
+}
+
+/** Draw the 3 (or 4 with gym) campus buildings as cohesive structures with roofs, windows, and signs. */
+export function drawCampusBuildings(ctx: Canvas2D, hasGym: boolean, minute: number): void {
+  const dusk = isEvening(minute);
+  const buildings: BuildingSpec[] = [
+    {
+      x: 2, y: 2, w: 5, h: 3, label: "HOSTEL",
+      roof: dusk ? "#6e342d" : "#96473d", roofHi: dusk ? "#87433a" : "#b55a4e", roofDark: "#4a221d",
+      wall: dusk ? "#9e8e75" : "#cfc0a5", wallShade: dusk ? "#82735d" : "#b09f84", trim: "#5c4033",
+      doorSide: "south", winCols: [8, 22, 50, 64],
+    },
+    {
+      x: 13, y: 2, w: 5, h: 3, label: "CLASS",
+      roof: dusk ? "#2d3d52" : "#3f5775", roofHi: dusk ? "#3e536e" : "#567499", roofDark: "#1f2a38",
+      wall: dusk ? "#6c7685" : "#95a0b2", wallShade: dusk ? "#555e6b" : "#788394", trim: "#363e4a",
+      doorSide: "south", winCols: [8, 22, 50, 64],
+    },
+    {
+      x: 8, y: 8, w: 5, h: 3, label: "CAFE",
+      roof: dusk ? "#5e2828" : "#853838", roofHi: dusk ? "#7a3636" : "#a84a4a", roofDark: "#3d1919",
+      wall: dusk ? "#7d543a" : "#ad7653", wallShade: dusk ? "#613f2a" : "#8c5c3e", trim: "#e6d5b8",
+      doorSide: "north", winCols: [8, 22, 50, 64],
+    },
+  ];
+  if (hasGym) {
+    buildings.push({
+      x: 2, y: 9, w: 3, h: 2, label: "GYM",
+      roof: dusk ? "#242c38" : "#323d4d", roofHi: dusk ? "#344052" : "#4a5a70", roofDark: "#181e26",
+      wall: dusk ? "#313b47" : "#445161", wallShade: dusk ? "#232b34" : "#323d4a", trim: "#34d399",
+      doorSide: "north", winCols: [6, 32],
+    });
+  }
+  ctx.save();
+  for (const b of buildings) drawOneBuilding(ctx, b, dusk);
+  ctx.restore();
 }
 
 /** Draw an interactive work station and a bobbing "!" if its task is still open. */

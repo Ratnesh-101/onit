@@ -24,6 +24,66 @@ const toSolid = (w: number, h: number, rows: string[]): boolean[][] => {
 
 const tile = (x: number, y: number): Tile => ({ x, y });
 
+export const CAMPUS_ROWS = [
+  "####################",
+  "#l.......TT........#",
+  "#.HHHHH......CCCCC.#",
+  "#THHHHH...T..CCCCCT#",
+  "#.HHHHH......CCCCC.#",
+  "#ff.,,,,,,,,,,,,...#",
+  "#...,,,,,,,,,,,,..l#",
+  "#...,,,,,,,,,,,,...#",
+  "#......NFFFFF......#",
+  "#T.B....FFFFF..Bc.T#",
+  "#T....g.FFFFF......#",
+  "#..T.LL..fff....T..#",
+  "####################",
+] as const;
+
+export type CampusTileKind =
+  | "wall"
+  | "tree"
+  | "hostel"
+  | "classroom"
+  | "cafe"
+  | "gym"
+  | "path"
+  | "grass"
+  | "prop";
+
+export const GYM_FOOTPRINT = { x0: 2, x1: 4, y0: 9, y1: 10 } as const; // gym building on campus
+
+export function campusTileKind(x: number, y: number, hasGym = false): CampusTileKind {
+  if (
+    hasGym &&
+    x >= GYM_FOOTPRINT.x0 &&
+    x <= GYM_FOOTPRINT.x1 &&
+    y >= GYM_FOOTPRINT.y0 &&
+    y <= GYM_FOOTPRINT.y1
+  ) {
+    return "gym";
+  }
+  const ch = CAMPUS_ROWS[y]?.[x];
+  switch (ch) {
+    case "#":
+      return "wall";
+    case "T":
+      return "tree";
+    case "H":
+      return "hostel";
+    case "C":
+      return "classroom";
+    case "F":
+      return "cafe";
+    case ",":
+      return "path";
+    case ".":
+      return "grass";
+    default:
+      return "prop";
+  }
+}
+
 export const MAPS: Record<MapId, TileMap> = {
   campus: {
     id: "campus",
@@ -34,21 +94,7 @@ export const MAPS: Record<MapId, TileMap> = {
     // Campfire (6,10) with logs (5-6,11), notice board (7,8), bench with cat (15-16,9),
     // flower beds (1-2,5) and (9-11,11), lamps (1,1) and (18,6).
     // Door-to-door BFS distances: 11, 8 and 7 steps (all <= 12).
-    solid: toSolid(20, 13, [
-      "####################",
-      "#l.......TT........#",
-      "#.HHHHH......CCCCC.#",
-      "#THHHHH...T..CCCCCT#",
-      "#.HHHHH......CCCCC.#",
-      "#ff.,,,,,,,,,,,,...#",
-      "#...,,,,,,,,,,,,..l#",
-      "#...,,,,,,,,,,,,...#",
-      "#......NFFFFF......#",
-      "#T.B....FFFFF..Bc.T#",
-      "#T....g.FFFFF......#",
-      "#..T.LL..fff....T..#",
-      "####################",
-    ]),
+    solid: toSolid(20, 13, [...CAMPUS_ROWS]),
     doors: [
       { at: tile(4, 5), to: "hostel", spawn: tile(4, 4), facing: "up" },
       { at: tile(15, 5), to: "classroom", spawn: tile(4, 4), facing: "up" },
@@ -222,7 +268,6 @@ export const DECOR: { kind: string; map: MapId; at: Tile; w?: number; h?: number
 // Day-stat stations and the day-only parts of the campus (gym building and its door, class signs).
 // Kept out of MAPS on purpose: MAPS stays the flag-off day, and the map tests check MAPS.stations
 // against real tasks. Use withDayStats() for the view the yes-man flag shows.
-export const GYM_FOOTPRINT = { x0: 2, x1: 4, y0: 9, y1: 10 } as const; // gym building on campus
 export const GYM_DOOR_TILE = tile(3, 8); // campus door into the gym
 export const CLASSROOM_DOOR_TILE = tile(15, 5); // campus door into the classroom
 export const STAT_STATIONS: Record<keyof Stats, { map: MapId; station: Station }> = {

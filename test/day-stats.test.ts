@@ -222,3 +222,60 @@ test("MAPS itself is unchanged: the static grid has no stat stations", () => {
   assert.equal(MAPS.classroom.stations.length, 2);
   assert.equal(MAPS.campus.stations.length, 0);
 });
+
+test("pressing E from every reachable side of all three stat stations starts work", () => {
+  const entry: Partial<Record<MapId, { x: number; y: number }>> = {
+    cafe: { x: 4, y: 5 },
+    gym: { x: 4, y: 5 },
+    classroom: { x: 4, y: 5 },
+  };
+  const dirs = [
+    { dx: 1, dy: 0, facing: "left" as const },
+    { dx: -1, dy: 0, facing: "right" as const },
+    { dx: 0, dy: 1, facing: "up" as const },
+    { dx: 0, dy: -1, facing: "down" as const },
+  ];
+  const g = withStatTasks(quiet({ minute: 600 }));
+  for (const key of Object.keys(STAT_STATIONS) as (keyof typeof STAT_STATIONS)[]) {
+    const { map, station } = STAT_STATIONS[key];
+    const m = VIEW[map];
+    const ok = reachable(m, entry[map] ?? { x: 4, y: 5 });
+    let tested = 0;
+    for (const { dx, dy, facing } of dirs) {
+      const tile = { x: station.at.x + dx, y: station.at.y + dy };
+      if (!ok.has(`${tile.x},${tile.y}`)) continue;
+      tested++;
+      const s = createSession(VIEW, { map, tile, facing });
+      const res = frame(s, VIEW, g, 0, { held: [], ePressed: true, space: false, frozen: false });
+      assert.equal(res.working, true, `${key} from (${tile.x},${tile.y}) facing ${facing}`);
+      assert.equal(res.taskId, station.taskId);
+    }
+    assert.ok(tested >= 1, `${key} has at least one reachable side`);
+  }
+});
+
+test("pressing E works right after walking into a room (once door fade clears) and with a text banner on screen", () => {
+  const g = withStatTasks(quiet({
+    minute: 600,
+    banner: { id: "t1", at: 600, taskId: "report", personId: "iyer", ask: "Are you on it?", starters: ["a", "b", "c"] },
+  }));
+  // Step onto campus gym door (3,8) from (3,7)
+  let s = createSession(VIEW, { map: "campus", tile: { x: 3, y: 7 }, facing: "down" });
+  for (let i = 0; i < 10 && s.mover.map !== "gym"; i++) {
+    s = frame(s, VIEW, g, 50, { held: ["down"], ePressed: false, space: false, frozen: false }).session;
+  }
+  assert.equal(s.mover.map, "gym");
+  assert.ok(s.fade > 0, "door fade starts on entry");
+  // Clear door fade, then step left from (4,5) to (2,5) and face down toward bench (2,6)
+  s = frame(s, VIEW, g, 300, { held: [], ePressed: false, space: false, frozen: false }).session;
+  assert.equal(s.fade, 0);
+  for (let i = 0; i < 20 && s.mover.tile.x > 2; i++) {
+    s = frame(s, VIEW, g, 50, { held: ["left"], ePressed: false, space: false, frozen: false }).session;
+  }
+  s = frame(s, VIEW, g, 150, { held: [], ePressed: false, space: false, frozen: false }).session;
+  assert.deepEqual(s.mover.tile, { x: 2, y: 5 });
+  s = frame(s, VIEW, g, 10, { held: ["down"], ePressed: false, space: false, frozen: false }).session;
+  const atBench = frame(s, VIEW, g, 0, { held: [], ePressed: true, space: false, frozen: false });
+  assert.equal(atBench.working, true);
+  assert.equal(atBench.taskId, "stat:strength");
+});

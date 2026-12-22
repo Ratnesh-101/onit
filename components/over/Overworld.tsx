@@ -27,6 +27,7 @@ import {
   clamp,
   computeCamera,
   drawCampusArrow,
+  drawCampusBuildings,
   drawDecor,
   drawFastBadge,
   drawGlow,
@@ -97,11 +98,15 @@ function buildStatic(map: TileMap, scale: number, minute: number): HTMLCanvasEle
   g.setTransform(scale, 0, 0, scale, 0, 0);
   const doorSet = new Set<string>();
   for (const d of map.doors) doorSet.add(`${d.at.x},${d.at.y}`);
+  const hasGym = map.id === "campus" && map.doors.some((d) => d.to === "gym");
   for (let y = 0; y < map.h; y++) {
     const row = map.solid[y];
     for (let x = 0; x < map.w; x++) {
-      drawTile(g, map.id, x, y, row ? Boolean(row[x]) : false, doorSet.has(`${x},${y}`), minute);
+      drawTile(g, map.id, x, y, row ? Boolean(row[x]) : false, doorSet.has(`${x},${y}`), minute, hasGym);
     }
+  }
+  if (map.id === "campus") {
+    drawCampusBuildings(g, hasGym, minute);
   }
   drawSkirting(g, map);
   return canvas;

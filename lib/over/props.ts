@@ -160,6 +160,7 @@ export type PropResult = {
   state: PropState;
   firstUse: boolean;
   effect: PropEffect;
+  hasMore: boolean;
 };
 
 export const PROP_COUNT = PROPS.length;
@@ -205,11 +206,14 @@ export function usePropt(id: PropId, state: PropState, game: GameState): PropRes
   if (eff.minutes !== undefined && (id !== "bed" || firstUse)) effect.minutes = eff.minutes;
   if (eff.labPct !== undefined && firstUse) effect.labPct = eff.labPct;
 
+  const hasMore = !(id === "campfire" && focus <= 0) && before + 1 < lines.length;
+
   return {
     line,
     state: { presses: { ...state.presses, [id]: before + 1 } },
     firstUse,
     effect,
+    hasMore,
   };
 }
 
