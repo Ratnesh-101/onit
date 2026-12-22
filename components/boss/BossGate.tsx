@@ -1,5 +1,6 @@
 "use client";
 
+// /?tour=1&auto=0|1 opens the 90-second story.
 // /?boss=1&food=0-2&str=0-2&focus=0-2&lies=0-3&weapon=...&intro=0|1 opens the fight directly.
 import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
@@ -7,6 +8,7 @@ import { RARITY_ORDER } from "../../lib/boss/contract.ts";
 import type { FightSetup, LieCase, Pips, Rarity } from "../../lib/boss/contract.ts";
 import Intro from "../../lib/boss/intro/Intro.tsx";
 import BossFight from "./BossFight.tsx";
+import Tour from "../tour/Tour.tsx";
 
 const SAMPLE_LIES: LieCase[] = [
   { id: "s1", personId: "iyer", quote: "I'm in class rn", question: "You said 'I'm in class rn'. Where were you?", fact: "1:50 PM: you were at the Cafe" },
@@ -33,13 +35,18 @@ const TASKS = ["Project report", "Fest poster", "Lab record", "Pitch deck", "Par
 const DONE: Record<Rarity, number> = { mythical: 5, legendary: 4, epic: 3, rare: 2, common: 1, broken: 0 };
 
 export default function BossGate({ children }: { children: ReactNode }) {
-  const [state, setState] = useState<null | "game" | { setup: FightSetup; intro: boolean }>(null);
+  const [state, setState] = useState<null | "game" | { tour: true; auto: boolean } | { setup: FightSetup; intro: boolean }>(null);
   useEffect(() => {
     const q = new URLSearchParams(window.location.search);
+    if (q.get("tour") === "1") {
+      setState({ tour: true, auto: q.get("auto") === "1" });
+      return;
+    }
     setState(q.get("boss") === "1" ? { setup: read(q), intro: q.get("intro") !== "0" } : "game");
   }, []);
   if (state === null) return null;
   if (state === "game") return <>{children}</>;
+  if ("tour" in state) return <Tour auto={state.auto} />;
   const { setup, intro } = state;
   if (intro) {
     return (

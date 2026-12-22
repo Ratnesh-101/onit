@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { isMusicMuted, setScene, startMusic } from "../lib/music.ts";
 import { isMuted } from "../lib/sound.ts";
 import type { Mode } from "../lib/types.ts";
@@ -85,6 +85,24 @@ function Logo() {
 export default function Title({ onStart }: { onStart: (mode: Mode) => void }) {
   // Browsers block sound until a gesture, so say so. Set after mount: the mute choice lives in the browser.
   const [hint, setHint] = useState(false);
+  // Menu items in order: NORMAL, DAILY, 90-SECOND STORY. Arrows move focus between them;
+  // Enter and Space then activate the focused button natively (one activation, no double fire).
+  const items = useRef<Array<HTMLButtonElement | null>>([]);
+  useEffect(() => {
+    const onArrow = (e: KeyboardEvent) => {
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      const step = e.key === "ArrowDown" || e.key === "ArrowRight" ? 1 : e.key === "ArrowUp" || e.key === "ArrowLeft" ? -1 : 0;
+      if (!step) return;
+      const buttons = items.current.filter((b): b is HTMLButtonElement => !!b);
+      if (buttons.length === 0) return;
+      e.preventDefault();
+      const at = buttons.indexOf(document.activeElement as HTMLButtonElement);
+      const next = at < 0 ? (step > 0 ? 0 : buttons.length - 1) : (at + step + buttons.length) % buttons.length;
+      buttons[next].focus();
+    };
+    window.addEventListener("keydown", onArrow);
+    return () => window.removeEventListener("keydown", onArrow);
+  }, []);
   useEffect(() => {
     setHint(!isMusicMuted() && !isMuted());
     const startOnGesture = () => {
@@ -106,13 +124,14 @@ export default function Title({ onStart }: { onStart: (mode: Mode) => void }) {
     <main className={styles.title}>
       <div className={styles.inner}>
         <Logo />
-        <p className={styles.pitch}>You told everyone you&apos;re on it. You&apos;re not.</p>
+        <p className={styles.pitch}>You text people &quot;on it&quot; when you haven&apos;t started. Then the group chat posts the receipts.</p>
 
         <div className={styles.modes} role="group" aria-label="Choose a mode">
           <button
             type="button"
             data-testid="start-normal"
             autoFocus
+            ref={(el) => { items.current[0] = el; }}
             className={styles.modeBtn}
             onClick={() => onStart("normal")}
           >
@@ -121,10 +140,20 @@ export default function Title({ onStart }: { onStart: (mode: Mode) => void }) {
           <button
             type="button"
             data-testid="start-daily"
+            ref={(el) => { items.current[1] = el; }}
             className={`${styles.modeBtn} ${styles.daily}`}
             onClick={() => onStart("daily")}
           >
             DAILY: same day for everyone. Compare scores.
+          </button>
+          <button
+            type="button"
+            data-testid="start-tour"
+            ref={(el) => { items.current[2] = el; }}
+            className={`${styles.modeBtn} ${styles.tour}`}
+            onClick={() => window.location.assign("/?tour=1")}
+          >
+            90-SECOND STORY: one lie, one boss, one truth.
           </button>
         </div>
 

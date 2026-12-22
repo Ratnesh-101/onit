@@ -1,6 +1,10 @@
 # Only have 90 seconds? Do this
 
-Use a laptop with a keyboard. If the site is slow, swap the address for https://onit-one-sigma.vercel.app.
+**Start here: https://onit.auditready.studio/?tour=1** (the 90-second story: the reply, the lie, a short fight, the truth break and the end screen). Details and file list are in the [README](../README.md#90-second-story).
+
+In the 90-second story, the group chat leak follows your reply, so reply promptly to see it within 30 seconds. If your reply is not a lie, the story shows a labelled example lie instead.
+
+Steps below are the longer manual path. Use a laptop with a keyboard. If the site is slow, swap the address for https://onit-one-sigma.vercel.app.
 
 **1. Tell a lie (about 45 seconds).** Open [the game](https://onit.auditready.studio), choose NORMAL and press Esc to skip the intro. Wait a few seconds for Prof Iyer's text. Type `Report is done sir, printing it now` and press Enter, then go back to the day. Do nothing. Soon the group chat quotes you and the receipt says BUSTED.
 

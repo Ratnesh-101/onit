@@ -71,7 +71,7 @@ export function createFight(setup: FightSetup): Fight {
   const food = setup.stats.food;
   const maxHearts = HEARTS_BY_FOOD[food] + Math.min(2, Math.max(0, setup.chaiBonus));
   const lieCount = Math.min(setup.lies.length, BOSS.maxLies);
-  const maxHp = BOSS.baseHp + BOSS.hpPerLie * lieCount;
+  const maxHp = setup.bossHp ?? BOSS.baseHp + BOSS.hpPerLie * lieCount;
   const player: Player = {
     x: 200, y: ARENA.floorY, vx: 0, vy: 0, face: 1, grounded: true, duck: false, coyote: 0, buffer: 0,
     dash: 0, dashCd: 0, slash: 0, slashCd: 0, slashId: 0, iframes: 0, chaiT: 0,

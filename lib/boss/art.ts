@@ -13,19 +13,42 @@ const LAYERS = ["bg_far", "windows", "clock", "columns", "chairs", "floor", "for
 const PARALLAX: Record<string, number> = { bg_far: 0.05, windows: 0.12, clock: 0.12, columns: 0.3, chairs: 0.6, floor: 1, foreground: 1.25 };
 const SHARED = new Set(["columns", "chairs", "foreground"]);
 const img = new Map<string, HTMLImageElement>();
-let man: Manifest;
+// empty until the manifest arrives, so every draw call is safe (it just draws less)
+let man: Manifest = { boss: { pxPerUnit: 1, anims: {} }, player: { pxPerUnit: 1, cell: [1, 1], anchor: [0, 0], anims: {} }, blades: {}, fx: {} } as unknown as Manifest;
+const MANIFEST_TIMEOUT_MS = 8000;
+const IMAGE_TIMEOUT_MS = 45000; // a stalled image must not hold the fight forever
 
 const load = (file: string) =>
   img.has(file) ? Promise.resolve() :
   new Promise<void>((ok) => {
     const i = new Image();
-    i.onload = () => { img.set(file, i); ok(); };
-    i.onerror = () => { console.warn("boss art missing", file); ok(); };
+    const timer = setTimeout(ok, IMAGE_TIMEOUT_MS);
+    const done = () => { clearTimeout(timer); ok(); };
+    i.onload = () => { img.set(file, i); done(); };
+    i.onerror = () => { console.warn("boss art missing", file); done(); };
     i.src = BASE + file;
   });
 
-export async function loadBossArt() {
-  man = await (await fetch(BASE + "manifest.json")).json();
+const progress = { loaded: 0, total: 0, ready: false };
+let pending: Promise<void> | null = null;
+
+/** Images finished so far. total is 0 until the manifest is read. */
+export const bossArtProgress = (): Readonly<typeof progress> => progress;
+
+async function fetchManifest(): Promise<Manifest> {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), MANIFEST_TIMEOUT_MS);
+  try {
+    const res = await fetch(BASE + "manifest.json", { signal: ctrl.signal });
+    if (!res.ok) throw new Error(`boss manifest: status ${res.status}`);
+    return await res.json();
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function loadAll() {
+  man = await fetchManifest();
   const files = [
     ...Object.values(man.boss.anims).map((a) => a.file),
     ...Object.values(man.player.anims).map((a) => a.file),
@@ -35,8 +58,18 @@ export async function loadBossArt() {
     ...LAYERS.flatMap((l) => (SHARED.has(l) ? [`arena/${l}_a.webp`] : [`arena/${l}_a.webp`, `arena/${l}_c.webp`])),
     "arena/rays_a.webp", "arena/rays_c.webp",
   ];
-  await Promise.all(files.map(load));
+  progress.loaded = 0;
+  progress.total = files.length;
+  await Promise.all(files.map((f) => load(f).then(() => { progress.loaded++; })));
+  progress.ready = true;
 }
+
+/** Safe to call many times: everyone shares one load. Rejects only if the manifest fails; the next call then retries. */
+export function preloadBossArt(): Promise<void> {
+  pending ??= loadAll().catch((e) => { pending = null; throw e; });
+  return pending;
+}
+export const loadBossArt = preloadBossArt;
 
 const frameOf = (a: Anim, t: number) => {
   const f = Math.max(0, Math.floor(t * a.fps));

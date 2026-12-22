@@ -1,0 +1,181 @@
+.screen {
+  position: fixed;
+  inset: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 56px 12px 24px;
+  background: radial-gradient(900px 480px at 50% 10%, var(--panel) 0%, var(--ink) 70%);
+  color: var(--white);
+  font-family: var(--font);
+}
+
+.panel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: 100%;
+  max-width: 560px;
+  margin: auto 0;
+  padding: 18px;
+  background: var(--panel);
+  border: 4px solid var(--white);
+  box-shadow: 6px 6px 0 var(--line);
+  overflow-wrap: anywhere;
+  line-height: 1.4;
+}
+
+.who {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.face {
+  display: grid;
+  border: 3px solid var(--line);
+  background: #73eff7;
+}
+
+.ask {
+  font-size: 22px;
+}
+
+.meter {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  color: var(--mist);
+  font-size: 13px;
+}
+
+.meter progress {
+  width: 100%;
+  height: 12px;
+}
+
+.form {
+  display: flex;
+  gap: 8px;
+}
+
+.input {
+  flex: 1;
+  min-width: 0;
+  min-height: 44px;
+  padding: 8px 10px;
+  background: var(--ink);
+  border: 3px solid var(--line);
+  font-size: 16px; /* below 16px, phones zoom on focus */
+}
+
+.starters {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.starter {
+  min-height: 44px;
+  padding: 8px 12px;
+  text-align: left;
+  background: var(--panel-2);
+  border: 3px solid var(--line);
+}
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.btn {
+  min-height: 44px;
+  padding: 8px 18px;
+  background: var(--gold);
+  color: var(--ink);
+  border: 3px solid var(--line);
+  box-shadow: 4px 4px 0 var(--line);
+  font-weight: 900;
+}
+
+.quote {
+  padding: 6px 10px;
+  border-left: 5px solid var(--lime);
+  background: var(--ink);
+  white-space: pre-wrap;
+}
+
+.quote mark {
+  background: var(--gold);
+  color: var(--ink);
+}
+
+.fact {
+  color: var(--red);
+  font-weight: 900;
+}
+
+.verdict {
+  border-top: 3px dashed var(--mist);
+  padding-top: 8px;
+}
+
+/* Above the leak (z 50) and the fight, in the top corners so no input sits under them. */
+.dock,
+.example {
+  position: fixed;
+  top: max(4px, env(safe-area-inset-top));
+  z-index: 80;
+  font: 900 12px var(--font, ui-monospace, monospace);
+}
+
+.dock {
+  right: 4px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.banner,
+.example {
+  padding: 4px 8px;
+  border: 2px solid var(--line);
+  pointer-events: none;
+}
+
+.banner {
+  background: var(--red);
+  color: var(--ink);
+}
+
+.example {
+  left: 4px;
+  background: var(--gold);
+  color: var(--ink);
+}
+
+.toggle {
+  min-height: 44px;
+  padding: 4px 8px;
+  background: var(--panel-2);
+  color: var(--white);
+  border: 2px solid var(--white);
+  font-weight: 900;
+}
+
+/* keep the dock off the fight HUD (top right) and the leak title */
+.dock { top: auto; bottom: max(4px, env(safe-area-inset-bottom)); }
+@media (max-width: 800px), (max-height: 500px) {
+  .dock { top: max(4px, env(safe-area-inset-top)); bottom: auto; }
+}
+/* short landscape: stack it, clear of the fight HUD */
+@media (max-height: 500px) {
+  .dock { flex-direction: column; align-items: flex-end; }
+}
+/* an empty bar must look empty */
+.meter progress { appearance: none; -webkit-appearance: none; border: 2px solid var(--line); background: var(--ink); }
+.meter progress::-webkit-progress-bar { background: var(--ink); }
+.meter progress::-webkit-progress-value { background: var(--lime); }
+.meter progress::-moz-progress-bar { background: var(--lime); }
