@@ -7,7 +7,7 @@ import {
   type MeetingLie,
 } from "../../../lib/finale.ts";
 import { complete } from "../../../lib/llm.ts";
-import { allowReply } from "../../../lib/ratelimit.ts";
+import { allowReply, clientIp, readJsonBody } from "../../../lib/ratelimit.ts";
 import type { ExcuseType, PersonId } from "../../../lib/types.ts";
 
 export const runtime = "nodejs";
@@ -20,14 +20,6 @@ const VALID_EXCUSES = new Set<string>(["wifi", "health", "family", "transport", 
 
 function badRequest(): Response {
   return Response.json({ error: "bad request" }, { status: 400 });
-}
-
-function clientIp(request: Request): string {
-  return (
-    request.headers.get("x-real-ip") ??
-    request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ??
-    "unknown"
-  );
 }
 
 function parseLies(raw: unknown): MeetingLie[] | null {
@@ -56,12 +48,14 @@ function parseLies(raw: unknown): MeetingLie[] | null {
 }
 
 export async function POST(request: Request): Promise<Response> {
-  let body: unknown;
-  try {
-    body = await request.json();
-  } catch {
-    return badRequest();
+  const rawBody = await readJsonBody(request);
+  if (!rawBody.ok) {
+    return Response.json(
+      { error: rawBody.status === 413 ? "payload too large" : "bad request" },
+      { status: rawBody.status },
+    );
   }
+  const body = rawBody.data;
 
   if (typeof body !== "object" || body === null) return badRequest();
   const { message, lies } = body as { message?: unknown; lies?: unknown };
@@ -86,7 +80,9 @@ export async function POST(request: Request): Promise<Response> {
   }
 
   try {
-    const out = await complete(meetingSystemPrompt(validatedLies), meetingUserPrompt(message, validatedLies));
+    // Keep player-supplied lie text inside <data>...</data> in the user prompt only.
+    const maskedLies = validatedLies.map((l) => ({ ...l, text: "(see <data>)" }));
+    const out = await complete(meetingSystemPrompt(maskedLies), meetingUserPrompt(message, validatedLies));
     if (out) {
       const parsed = parseMeetingResponse(out.text, message, validatedLies);
       if (parsed) {

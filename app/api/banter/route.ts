@@ -1,12 +1,11 @@
 // POST {receipts} -> {lines, offline}. Banter is decoration: facts and verdicts stay in code.
 import { cleanBanter, templateBanter } from "../../../lib/leak.ts";
 import { complete } from "../../../lib/llm.ts";
-import { createRateLimiter } from "../../../lib/ratelimit.ts";
+import { allowBanter, clientIp, readJsonBody } from "../../../lib/ratelimit.ts";
 import type { Receipt, Verdict } from "../../../lib/types.ts";
 
 export const runtime = "nodejs";
 
-const allow = createRateLimiter(20, 60_000);
 const VERDICTS: Verdict[] = ["BUSTED", "WIFI_AGAIN", "CLOSE_CALL", "CONTRADICTED"];
 
 const SYSTEM = `You write the last lines of a leaked college group chat called "people waiting on him". Three people have just compared what one student told them.
@@ -85,12 +84,19 @@ function parseReceipts(body: unknown): Receipt[] | null {
 }
 
 export async function POST(req: Request): Promise<Response> {
-  const receipts = parseReceipts(await req.json().catch(() => null));
+  const rawBody = await readJsonBody(req);
+  if (!rawBody.ok) {
+    return Response.json(
+      { error: rawBody.status === 413 ? "payload too large" : "bad request" },
+      { status: rawBody.status },
+    );
+  }
+  const receipts = parseReceipts(rawBody.data);
   if (!receipts) return Response.json({ error: "bad request" }, { status: 400 });
 
   const fallback = () => Response.json({ lines: templateBanter(receipts), offline: true });
-  const ip = req.headers.get("x-forwarded-for")?.split(",")[0].trim() || "local";
-  if (receipts.length === 0 || !allow(ip)) return fallback();
+  const ip = clientIp(req);
+  if (receipts.length === 0 || !allowBanter(ip)) return fallback();
 
   try {
     const data = receipts.map(({ personId, quote, claim, fact, verdict }) => ({ told: personId, quote, claim, fact, verdict }));

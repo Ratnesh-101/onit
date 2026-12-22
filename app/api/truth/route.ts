@@ -1,5 +1,5 @@
 import { complete } from "../../../lib/llm.ts";
-import { allowReply } from "../../../lib/ratelimit.ts";
+import { allowReply, clientIp, readJsonBody } from "../../../lib/ratelimit.ts";
 import type { LieCase } from "../../../lib/boss/contract.ts";
 import { MAX_ANSWER, judgeOffline, judgeSystemPrompt, judgeUserPrompt, parseVerdict } from "../../../lib/boss/judge.ts";
 
@@ -11,14 +11,6 @@ const MAX_FIELD = 300;
 
 function badRequest(): Response {
   return Response.json({ error: "bad request" }, { status: 400 });
-}
-
-function clientIp(request: Request): string {
-  return (
-    request.headers.get("x-real-ip") ??
-    request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ??
-    "unknown"
-  );
 }
 
 const isText = (v: unknown, max = MAX_FIELD): v is string => typeof v === "string" && v.length <= max;
@@ -43,12 +35,14 @@ function parseLie(raw: unknown): { lie: LieCase | null } | null {
 
 // Judges one answer in a truth break. Always returns {ok, quote, reason, offline}.
 export async function POST(request: Request): Promise<Response> {
-  let body: unknown;
-  try {
-    body = await request.json();
-  } catch {
-    return badRequest();
+  const rawBody = await readJsonBody(request);
+  if (!rawBody.ok) {
+    return Response.json(
+      { error: rawBody.status === 413 ? "payload too large" : "bad request" },
+      { status: rawBody.status },
+    );
   }
+  const body = rawBody.data;
   if (typeof body !== "object" || body === null) return badRequest();
   const { answer, lie: rawLie } = body as { answer?: unknown; lie?: unknown };
   if (typeof answer !== "string" || answer.length > MAX_ANSWER) return badRequest();

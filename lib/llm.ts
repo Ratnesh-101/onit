@@ -175,9 +175,53 @@ async function ask(p: Provider, key: string, system: string, user: string, signa
   }
 }
 
+const DEFAULT_DAILY_CAP = 500;
+
+export type DailyUsage = {
+  day: string;
+  count: number;
+  cap: number;
+};
+
+function utcToday(): string {
+  return new Date().toISOString().slice(0, 10);
+}
+
+function dailyCap(): number {
+  const raw = process.env.LLM_DAILY_CAP?.trim();
+  if (!raw || !/^\d+$/.test(raw)) return DEFAULT_DAILY_CAP;
+  const n = Number(raw);
+  return n > 0 && Number.isSafeInteger(n) ? n : DEFAULT_DAILY_CAP;
+}
+
+let daily: { day: string; count: number } = { day: utcToday(), count: 0 };
+
+function rollDayIfNeeded(): void {
+  const today = utcToday();
+  if (daily.day !== today) daily = { day: today, count: 0 };
+}
+
+function tryConsumeQuota(): boolean {
+  rollDayIfNeeded();
+  if (daily.count >= dailyCap()) return false;
+  daily.count += 1;
+  return true;
+}
+
+export function getDailyUsage(): DailyUsage {
+  rollDayIfNeeded();
+  return { ...daily, cap: dailyCap() };
+}
+
+export function resetDailyUsage(day: string = utcToday(), count = 0): void {
+  daily = { day, count };
+}
+
 export async function complete(system: string, user: string): Promise<Completion | null> {
   const deadline = Date.now() + CHAIN_MS;
   const keyed = PROVIDERS.filter((p) => process.env[p.keyVar]);
+  if (keyed.length === 0) return null;
+  if (!tryConsumeQuota()) return null;
   for (const [i, p] of keyed.entries()) {
     const key = process.env[p.keyVar]!;
     const budget = Math.min(PROVIDER_MS, deadline - Date.now());

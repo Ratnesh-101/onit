@@ -3,7 +3,7 @@ import { detectClaims, mergeClaims } from "../../../lib/detect.ts";
 import { complete } from "../../../lib/llm.ts";
 import { offlineReply } from "../../../lib/offline.ts";
 import { parseReply } from "../../../lib/parse.ts";
-import { allowReply } from "../../../lib/ratelimit.ts";
+import { allowReply, clientIp, readJsonBody } from "../../../lib/ratelimit.ts";
 import type { PersonId, ReplyRequest, ReplyResult } from "../../../lib/types.ts";
 
 export const runtime = "nodejs";
@@ -99,11 +99,17 @@ function answer(result: ReplyResult, provider: string, model: string | null = nu
 }
 
 export async function POST(request: Request): Promise<Response> {
-  const body = readRequest(await request.json().catch(() => null));
+  const rawBody = await readJsonBody(request);
+  if (!rawBody.ok) {
+    return Response.json(
+      { error: rawBody.status === 413 ? "payload too large" : "bad request" },
+      { status: rawBody.status },
+    );
+  }
+  const body = readRequest(rawBody.data);
   if (!body) return Response.json({ error: "bad request" }, { status: 400 });
 
-  const ip =
-    request.headers.get("x-real-ip") ?? request.headers.get("x-forwarded-for")?.split(",")[0].trim() ?? "unknown";
+  const ip = clientIp(request);
   if (allowReply(ip) && body.text.trim()) {
     try {
       const out = await complete(systemPrompt(body.personId), userPrompt(body));
