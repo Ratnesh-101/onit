@@ -6,7 +6,7 @@ import { NPCS } from "../lib/over/npc.ts";
 import type { NpcId } from "../lib/over/types.ts";
 import { newGame } from "../lib/rules.ts";
 
-const NPC_IDS: readonly NpcId[] = ["rohan", "meera", "chotu"];
+const NPC_IDS = ["rohan", "meera", "chotu"] as const; // the three witnesses; Bunty is not one
 
 test("dialogue: greet prefixes with NPC name, whatsGoingOn omits prefix and is kind at 0 lies", () => {
   const base = newGame("normal", 1);

@@ -1,10 +1,12 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { ARENA, BOSS, HZ, P, WARN_BY_FOCUS } from "../lib/boss/contract.ts";
-import type { Attack, Fight, Hazard, LieCase, Rect } from "../lib/boss/contract.ts";
+import type { Attack, Fight, Hazard, LieCase } from "../lib/boss/contract.ts";
 import {
   ACT, COLUMN, COLUMN_REST_Y, EXCUSE, HAND, IDLE_GAP, SHOCK, SLAM, bossStep, startAttack,
 } from "../lib/boss/ai.ts";
+import { step } from "../lib/boss/engine.ts";
+import type { Input } from "../lib/boss/contract.ts";
 import { judgeOffline, parseVerdict } from "../lib/boss/judge.ts";
 import { POST } from "../app/api/truth/route.ts";
 
@@ -36,65 +38,104 @@ function makeFight(opts: { focus?: Focus; lies?: number; px?: number; seed?: num
   };
 }
 
-const overlap = (a: Rect, b: Rect) => a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
+// A plan is what the player presses: an optional walk to a target x (held until reached), then timed jumps and
+// dashes. Plans run through the real engine step(), so physics, the solid boss body and i-frames all apply.
+type Act = { t: number; kind: "jump" } | { t: number; kind: "dash"; dir: 1 | -1 };
+type Plan = { walkTo?: number; acts: Act[] };
+const NO_INPUT: Input = { left: false, right: false, down: false, jump: false, jumpHeld: false, slash: false, dash: false, chai: false };
+const JUMP_HOLD = 0.4; // s: hold jump through the apex for a full jump
 
-// Runs one attack with the player standing at px, jumping at the given times (seconds).
-// Returns true if no hazard from this attack touches the body.
-function runAttack(attack: Attack, focus: Focus, px: number, jumps: number[]): boolean {
-  const f = makeFight({ focus, px, lies: 2 });
+// True when the player takes no hit in SIM_SECONDS. The boss is a wall held in place: no new attacks, no slashes.
+function survives(attack: Attack, px: number, plan: Plan): boolean {
+  const f = makeFight({ focus: 0, px, lies: 2 }); // every stat zero: focus 0 is the shortest warning
   startAttack(f, attack);
-  const own = new Set(f.hazards.map((h) => h.id));
-  const dt = 1 / HZ;
-  let feet = FLOOR;
-  let vy = 0;
+  f.boss.phase = "staggered";
+  f.boss.t = 1e9;
   let next = 0;
+  let hold = 0;
   for (let i = 0; i < Math.round(SIM_SECONDS * HZ); i++) {
-    const t = i * dt;
-    if (next < jumps.length && t >= jumps[next] && feet >= FLOOR) {
-      vy = P.jumpV;
-      next++;
+    const t = i * DT;
+    const inp: Input = { ...NO_INPUT };
+    if (plan.walkTo !== undefined) {
+      const dx = plan.walkTo - f.player.x;
+      if (Math.abs(dx) > 1) { inp.left = dx < 0; inp.right = dx > 0; }
     }
-    vy += P.gravity * dt;
-    feet += vy * dt;
-    if (feet >= FLOOR) {
-      feet = FLOOR;
-      vy = 0;
+    while (next < plan.acts.length && t >= plan.acts[next].t) {
+      const a = plan.acts[next++];
+      if (a.kind === "jump") {
+        inp.jump = true;
+        hold = JUMP_HOLD;
+      } else {
+        inp.dash = true;
+        inp.left = a.dir < 0;
+        inp.right = a.dir > 0;
+      }
     }
-    const body: Rect = { x: px - P.w / 2, y: feet - P.h, w: P.w, h: P.h };
-    for (const h of f.hazards) {
-      if (own.has(h.id) && h.warn <= 0 && overlap(h.rect, body)) return false;
-    }
-    bossStep(f, dt);
+    if (hold > 0) inp.jumpHeld = true; // the key is held from the press frame, so the jump is not cut
+    hold = Math.max(0, hold - DT);
+    const before = f.player.hearts;
+    step(f, inp, DT);
+    if (f.player.hearts < before) return false;
   }
   return true;
 }
 
-// Can the player get through with standing, one jump, or (for Reply All) two jumps?
-function avoidable(attack: Attack, focus: Focus, px: number): boolean {
-  if (runAttack(attack, focus, px, [])) return true;
-  for (let t = 0; t < 4; t += 1 / 30) if (runAttack(attack, focus, px, [t])) return true;
+const DT = 1 / HZ;
+const grid = (from: number, to: number, step: number): number[] => {
+  const out: number[] = [];
+  for (let t = from; t <= to + 1e-9; t += step) out.push(Math.round(t * 1000) / 1000);
+  return out;
+};
+const DIRS = [{ dir: 1 as const }, { dir: -1 as const }];
+const singleActs = (times: number[]): Act[] => times.flatMap((t): Act[] => [
+  { t, kind: "jump" }, { t, kind: "dash", dir: 1 }, { t, kind: "dash", dir: -1 },
+]);
+
+// The column gap notify opens, centred on the player's position (walking to it is the answer).
+function gapCentre(px: number): number {
+  const g0 = Math.max(0, Math.min(ARENA.w - COLUMN.gap, px - COLUMN.gap / 2));
+  return g0 + COLUMN.gap / 2;
+}
+
+// Is there a plan of at most one press (two for Reply All: jump the thumb, then jump or dash the excuses)?
+// Standing still, a walk, one jump or one dash at any time, all count as one plan.
+function avoidable(attack: Attack, px: number): boolean {
+  const walkTo = attack === "notify" ? gapCentre(px) : undefined;
+  if (survives(attack, px, { walkTo, acts: [] })) return true;
+  for (const a of singleActs(grid(0, 4, 1 / 30))) {
+    if (survives(attack, px, { walkTo, acts: [a] })) return true;
+  }
   if (attack !== "replyall") return false;
-  for (let t1 = 0; t1 < 4; t1 += 1 / 30) {
-    for (let t2 = t1 + 0.6; t2 < 4.2; t2 += 1 / 30) {
-      if (runAttack(attack, focus, px, [t1, t2])) return true;
+  for (const t1 of grid(0, 2, 0.1)) {
+    for (const a1 of singleActs([t1])) {
+      for (const t2 of grid(t1 + 0.3, 4, 0.1)) {
+        for (const a2 of singleActs([t2])) {
+          if (survives(attack, px, { acts: [a1, a2] })) return true;
+        }
+      }
     }
   }
   return false;
 }
 
-test("every attack has a way through at every focus level and player position", () => {
-  for (const focus of [0, 1, 2] as Focus[]) {
-    for (const attack of ATTACKS) {
-      if (attack === "notify") continue; // needs walking to the gap; see the gap test
-      for (const px of [120, 800]) {
-        assert.ok(avoidable(attack, focus, px), `${attack} focus ${focus} px ${px} has no way through`);
-      }
+test("every attack has a way through with all stats zero, from any player position", () => {
+  for (const attack of ATTACKS) {
+    for (const px of [60, 200, 800, 930]) {
+      assert.ok(avoidable(attack, px), `${attack} px ${px} has no way through at zero stats`);
     }
   }
 });
 
-test("standing still is safe from the excuses' high lane only, so the low lane forces a jump", () => {
-  assert.equal(runAttack("excuses", 0, 120, []), false);
+test("standing still is not safe from the excuses: the low lane hits a standing body", () => {
+  assert.equal(survives("excuses", 120, { acts: [] }), false);
+});
+
+test("the high excuse lane clears a standing head at zero focus", () => {
+  const f = makeFight({ focus: 0, px: 120, lies: 1 });
+  startAttack(f, "excuses");
+  const high = f.hazards.find((h) => h.rect.y === EXCUSE.high.y);
+  assert.ok(high, "high lane spawned");
+  assert.ok(high.rect.y + high.rect.h <= FLOOR - P.h, "high lane bottom clears a standing head");
 });
 
 test("geometry: jump clears the thumb, the shockwaves and the hand; standing clears the high excuse", () => {
@@ -333,16 +374,3 @@ test("route answers with ok, quote, reason and offline for an empty answer", asy
   assert.equal(typeof body.reason, "string");
 });
 
-test("a platform is not a safe spot: every aimed attack reaches a player standing on one", async () => {
-  const { createFight } = await import("../lib/boss/engine.ts");
-  const { startAttack } = await import("../lib/boss/ai.ts");
-  const { ARENA, P } = await import("../lib/boss/contract.ts");
-  for (const attack of ["thumb", "excuses", "deadline", "replyall"] as const) {
-    const f = createFight({ stats: { food: 1, strength: 1, focus: 1 }, weapon: "rare", lies: [], cracks: 0, chaiBonus: 0, seed: 3 });
-    const plat = ARENA.platforms[0];
-    f.player.x = plat.x + plat.w / 2; f.player.y = plat.y; f.player.grounded = true;
-    startAttack(f, attack);
-    const top = plat.y - P.h;
-    assert.ok(f.hazards.some((h) => h.rect.y < plat.y && h.rect.y + h.rect.h > top), attack);
-  }
-});

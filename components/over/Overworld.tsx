@@ -2,13 +2,14 @@
 
 import { useEffect, useRef } from "react";
 import type { ReactElement } from "react";
-import type { MapId, Mover, NpcId, Station, TileMap } from "../../lib/over/types.ts";
+import type { MapId, Mover, NpcId, Station, Tile, TileMap } from "../../lib/over/types.ts";
 import { STEP_MS } from "../../lib/over/types.ts";
 import { interpolated } from "../../lib/over/move.ts";
 import { shouldShowFollowerQuote } from "../../lib/over/train.ts";
 import type { Follower } from "../../lib/over/train.ts";
 import type { Task } from "../../lib/types.ts";
 import { pct as taskPct } from "../../lib/progress.ts";
+import { nextClassStart, statOf } from "../../lib/rules.ts";
 import { drawAtmosphere } from "./atmosphere.ts";
 import {
   drawFollower,
@@ -52,7 +53,16 @@ export type OverworldProps = {
   lieCount?: number;
   npcShout?: { npcId: NpcId; line: string } | null;
   helpableNpcs?: readonly NpcId[];
+  // Day-only signs (gym door, classroom door). Drawn only while the player is on that map.
+  signs?: readonly { map: MapId; tile: Tile; text: string }[];
+  // False outside a class window: the front-row seat then shows when the next class starts.
+  seatOpen?: boolean;
 };
+
+function clockText(minute: number): string {
+  const m = Math.floor(minute);
+  return `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+}
 
 const BG = "#0b0b10";
 const ARROW_MARGIN = 34;
@@ -142,6 +152,12 @@ function drawFrame(
     (st) => st.at.x === faced.x && st.at.y === faced.y,
   );
 
+  for (const sign of props.signs ?? []) {
+    if (sign.map !== mover.map) continue;
+    const sp = toScreen(sign.tile.x * TILE_SIZE + TILE_SIZE / 2, sign.tile.y * TILE_SIZE);
+    drawSpeechLabel(ctx, sp.x, sp.y - 14, sign.text);
+  }
+
   // Station name labels within 2 tiles (except the currently faced station which shows the E prompt)
   for (const st of map.stations) {
     if (st === facedStation) continue;
@@ -205,7 +221,11 @@ function drawFrame(
   if (facedStation) {
     const task = findStationTask(tasks, facedStation);
     // Day-stat stations have no task, so they show no percentage.
-    const text = task ? `E: ${facedStation.label} ${taskPct(task)}%` : `E: ${facedStation.label}`;
+    let text = task ? `E: ${facedStation.label} ${taskPct(task)}%` : `E: ${facedStation.label}`;
+    if (statOf(facedStation.taskId) === "focus" && props.seatOpen === false) {
+      const next = nextClassStart(minute);
+      text = next === null ? `${facedStation.label}: classes are over` : `${facedStation.label}: class ${clockText(next)}`;
+    }
     const s = toScreen(
       facedStation.at.x * TILE_SIZE + TILE_SIZE / 2,
       facedStation.at.y * TILE_SIZE,

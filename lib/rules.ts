@@ -1,4 +1,7 @@
-import { END_MINUTE, MINUTES_PER_SECOND, PEOPLE, PLACES, START_MINUTE, START_TRUST, STAT_TASK_PREFIX, doneAsk, makeScript, makeTasks } from "./content.ts";
+import {
+  CLASS_EARLY_MINUTES, CLASS_MINUTES, CLASS_SIGN_MINUTES, CLASS_STARTS, END_MINUTE, MINUTES_PER_SECOND, PEOPLE, PLACES, START_MINUTE, START_TRUST,
+  STAT_TASK_PREFIX, doneAsk, makeScript, makeTasks,
+} from "./content.ts";
 import { PIP_COST } from "./boss/contract.ts";
 import type { Pips, Stats } from "./boss/contract.ts";
 import { formatTime, pct } from "./progress.ts";
@@ -16,6 +19,26 @@ const clean = (x: number) => Math.round(x * 1e9) / 1e9;
 
 const NO_PIPS = (): Stats => ({ food: 0, strength: 0, focus: 0 });
 const NO_STAT_WORK = (): Record<keyof Stats, number> => ({ food: 0, strength: 0, focus: 0 });
+
+// Foresight (focus) is earned by attending class. A class can be started from CLASS_EARLY_MINUTES
+// before to CLASS_EARLY_MINUTES after its start. Once started (progress > 0) attending may run on
+// until the 45 minutes are done, so the window then ends at start + early + CLASS_MINUTES.
+export function focusOpen(minute: number, progress: number): boolean {
+  return CLASS_STARTS.some((s) => (progress > EPS
+    ? minute >= s - CLASS_EARLY_MINUTES && minute <= s + CLASS_EARLY_MINUTES + CLASS_MINUTES
+    : minute >= s - CLASS_EARLY_MINUTES && minute <= s + CLASS_EARLY_MINUTES));
+}
+
+// The next class that can still be sat down for, as a game minute (null after the last one).
+export function nextClassStart(minute: number): number | null {
+  const next = CLASS_STARTS.find((s) => minute < s + CLASS_EARLY_MINUTES);
+  return next ?? null;
+}
+
+// True in the 15 minutes before a class: the classroom door shows the sign.
+export function classSoon(minute: number): boolean {
+  return CLASS_STARTS.some((s) => minute >= s - CLASS_SIGN_MINUTES && minute < s);
+}
 
 // "stat:food" -> "food". Anything else is not a day-stat station.
 export function statOf(taskId: TaskId | null | undefined): keyof Stats | null {
@@ -188,6 +211,12 @@ export function tick(
   // A long step stops at the next event so that nothing is skipped over.
   const stops = [END_MINUTE];
   if (cur.nextText < cur.script.length) stops.push(cur.script[cur.nextText].at);
+  // Sitting in class: stop at each window edge so the attending check is exact.
+  if (input.working && statOf(input.taskId) === "focus") {
+    for (const s of CLASS_STARTS) {
+      stops.push(s - CLASS_EARLY_MINUTES, s + CLASS_EARLY_MINUTES, s + CLASS_EARLY_MINUTES + CLASS_MINUTES);
+    }
+  }
   if (cur.banner && (cur.bannerLeft ?? 0) > EPS) stops.push(cur.minute + cur.bannerLeft! * MINUTES_PER_SECOND);
   for (const at of FIXED_LEAKS) if (!cur.leaksDone.includes(at)) stops.push(at);
   for (const t of cur.tasks) if (t.status === "open") stops.push(due(t));
@@ -206,7 +235,10 @@ export function tick(
   let pips = cur.pips ?? NO_PIPS();
   let statWork = cur.statWork ?? NO_STAT_WORK();
   const stat = input.working ? statOf(input.taskId) : null;
-  if (stat && pips[stat] < MAX_PIPS && step > 0) {
+  // Attending counts only inside a class window. Steps stop at every window edge, so the start of
+  // the step decides for the whole step.
+  const attending = stat !== "focus" || focusOpen(cur.minute, statWork.focus);
+  if (stat && pips[stat] < MAX_PIPS && step > 0 && attending) {
     const acc = clean(statWork[stat] + step);
     if (acc >= PIP_COST[stat] - EPS) {
       pips = { ...pips, [stat]: (pips[stat] + 1) as Pips };
@@ -214,6 +246,10 @@ export function tick(
     } else {
       statWork = { ...statWork, [stat]: acc };
     }
+  }
+  // Partial attending is lost once the class window has closed.
+  if (statWork.focus > 0 && !focusOpen(minute, statWork.focus)) {
+    statWork = { ...statWork, focus: 0 };
   }
 
   const worked = input.working

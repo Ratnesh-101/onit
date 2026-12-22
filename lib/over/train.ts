@@ -154,7 +154,7 @@ export function visibleFollowers(
 }
 
 function placeOf(map: MapId): Where {
-  return map === "campus" ? "outside" : map;
+  return map === "campus" || map === "gym" ? "outside" : map;
 }
 
 export function checkNpcReadLie(

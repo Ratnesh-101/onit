@@ -19,6 +19,14 @@ export function bossRect(b: Boss): Rect {
   return { x: b.x - BOSS.w / 2, y: b.y - BOSS.h, w: BOSS.w, h: BOSS.h };
 }
 
+// The boss body is solid: a player who is not dashing is pushed out to the side they are on, never hurt by it.
+// Dash-through stays a dash (invincible); mythical dash cuts still land while the dash overlaps the body.
+const BODY_CLEAR = (BOSS.w + P.w) / 2;
+export function pushOutOfBoss(x: number, bossX: number): number {
+  if (Math.abs(x - bossX) >= BODY_CLEAR) return x;
+  return x < bossX ? bossX - BODY_CLEAR : bossX + BODY_CLEAR;
+}
+
 function playerRect(p: Player): Rect {
   return { x: p.x - P.w / 2, y: p.y - P.h, w: P.w, h: P.h };
 }
@@ -191,6 +199,7 @@ export function step(f: Fight, input: Input, dt: number = 1 / HZ): void {
   else if (channeling) p.vx = 0;
   else p.vx = dir * P.run;
   p.x = clamp(p.x + p.vx * dt, P.w / 2, ARENA.w - P.w / 2);
+  if (p.dash <= 0) p.x = pushOutOfBoss(p.x, b.x);
 
   // ground: keep standing only while still supported (walking off an edge drops you)
   p.grounded = p.grounded && onSupport(p);
@@ -319,10 +328,7 @@ export function step(f: Fight, input: Input, dt: number = 1 / HZ): void {
     if (!dashingAtStart && p.dash <= 0 && overlaps(pr, h.rect) && hurtPlayer(f)) break;
   }
 
-  // boss body contact (not while staggered or kneeling)
-  if (f.mode === "fight" && b.phase !== "staggered" && b.phase !== "kneel" && overlaps(pr, bossRect(b))) {
-    if (!dashingAtStart && p.dash <= 0) hurtPlayer(f);
-  }
+  // boss body: solid, never hurts (see pushOutOfBoss). Every hurt comes from a hazard that can be seen coming.
 
   sweep(f.hazards, (h) => h.life > 0);
   sweep(f.waves, (w) => w.life > 0);

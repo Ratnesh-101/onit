@@ -5,11 +5,12 @@ export type NpcProfile = {
   id: NpcId;
   name: string;
   role: string;
-  place: PlaceId;
+  place: PlaceId | "gym";
   voice: string;
 };
 
-export const NPCS: Record<NpcId, NpcProfile> = {
+// The three witnesses. Bunty (gym) is separate: he is not a witness to the lies.
+export const NPCS: Record<"rohan" | "meera" | "chotu", NpcProfile> = {
   rohan: {
     id: "rohan",
     name: "Rohan",
@@ -36,10 +37,23 @@ export const NPCS: Record<NpcId, NpcProfile> = {
   },
 };
 
-const NPC_IDS: NpcId[] = ["rohan", "meera", "chotu"];
+export const BUNTY: NpcProfile = {
+  id: "bunty",
+  name: "Bunty",
+  role: "Gym regular",
+  place: "gym",
+  voice: "Mid-rep, always. Shouts the count, never finishes the set, and means every word he says.",
+};
+
+const NPC_IDS: (keyof typeof NPCS)[] = ["rohan", "meera", "chotu"];
+
+// Any overworld NPC, including Bunty.
+export function npcProfile(id: NpcId): NpcProfile {
+  return id === "bunty" ? BUNTY : NPCS[id];
+}
 
 export function getNpc(id: NpcId): NpcProfile {
-  return NPCS[id];
+  return npcProfile(id);
 }
 
 export function npcAtPlace(place: PlaceId): NpcProfile {
