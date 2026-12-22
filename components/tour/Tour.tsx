@@ -108,6 +108,11 @@ function Run({ autopilot, onAgain }: { autopilot: boolean; onAgain(): void }) {
   const [askText, setAskText] = useState(TOUR_PROMPT.ask);
   const [unclearFallback, setUnclearFallback] = useState(false);
   const sent = useRef(false);
+  const box = useRef<HTMLInputElement>(null);
+  // after "I don't understand" the player is typing again: give the box the keys
+  useEffect(() => {
+    if (retried && !busy) box.current?.focus();
+  }, [retried, busy]);
   const guard = useKeyGuard(phase);
   const screen = useRef<HTMLElement>(null);
 
@@ -116,7 +121,7 @@ function Run({ autopilot, onAgain }: { autopilot: boolean; onAgain(): void }) {
     const at = document.activeElement;
     const own = at instanceof HTMLButtonElement && screen.current?.contains(at) ? at : null;
     (own ?? screen.current?.querySelector<HTMLButtonElement>("[data-primary]"))?.click();
-  }, { enabled: FLAGS.confirmEverywhere && phase !== "leak" && phase !== "fight", screenKey: phase });
+  }, { enabled: FLAGS.confirmEverywhere && phase !== "leak" && phase !== "fight", screenKey: phase, alias: phase !== "ask" });
 
   async function send(value: string) {
     const clean = value.trim().slice(0, 200);
@@ -161,6 +166,8 @@ function Run({ autopilot, onAgain }: { autopilot: boolean; onAgain(): void }) {
     const onKey = (e: globalThis.KeyboardEvent) => {
       if (e.repeat || e.ctrlKey || e.metaKey || e.altKey || e.target instanceof HTMLInputElement) return;
       const starter = TOUR_PROMPT.starters[Number(e.key) - 1];
+      // Just start typing: the first letter goes into the box, so a later space cannot send a ready-made reply.
+      if (!starter && e.key.length === 1 && e.key !== " ") box.current?.focus();
       if (starter) {
         e.preventDefault();
         void send(starter);
@@ -237,6 +244,7 @@ function Run({ autopilot, onAgain }: { autopilot: boolean; onAgain(): void }) {
             }}
           >
             <input
+              ref={box}
               className={styles.input}
               value={text}
               maxLength={200}
