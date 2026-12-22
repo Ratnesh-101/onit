@@ -102,6 +102,28 @@ export const MAPS: Record<MapId, TileMap> = {
     ],
     npcs: [{ id: "meera", at: tile(7, 5), facing: "left" }],
   },
+  // Gym interior (yes-man flag only). Screen on the back wall at x4-5 y0, bench at (2,3) and (3,3).
+  // Exit mat (4,6). Bunty (6,3) is mid-rep next to the bench.
+  gym: {
+    id: "gym",
+    w: 10,
+    h: 8,
+    solid: toSolid(10, 8, [
+      "##########",
+      "#.W....W.#",
+      "#........#",
+      "#.BB.....#",
+      "#........#",
+      "#........#",
+      "#........#",
+      "##########",
+    ]),
+    doors: [
+      { at: tile(4, 6), to: "campus", spawn: tile(3, 7), facing: "down" },
+    ],
+    stations: [],
+    npcs: [{ id: "bunty", at: tile(6, 3), facing: "left" }],
+  },
   cafe: {
     id: "cafe",
     w: 10,
@@ -136,19 +158,33 @@ export const START: { map: "hostel"; tile: Tile; facing: Dir } = {
   facing: "down",
 };
 
-// Day-stat stations. Kept out of MAPS.stations on purpose: those are tied to real tasks (see the
-// map tests). They are added to a view with withStatStations(). Each tile is solid in the grid above.
+// Day-stat stations and the day-only parts of the campus (gym building and its door, class signs).
+// Kept out of MAPS on purpose: MAPS stays the flag-off day, and the map tests check MAPS.stations
+// against real tasks. Use withDayStats() for the view the yes-man flag shows.
+export const GYM_FOOTPRINT = { x0: 2, x1: 4, y0: 9, y1: 10 } as const; // gym building on campus
+export const GYM_DOOR_TILE = tile(3, 8); // campus door into the gym
+export const CLASSROOM_DOOR_TILE = tile(15, 5); // campus door into the classroom
 export const STAT_STATIONS: Record<keyof Stats, { map: MapId; station: Station }> = {
   food: { map: "cafe", station: { taskId: `${STAT_TASK_PREFIX}food`, at: tile(1, 6), label: "Cafe counter" } },
-  strength: { map: "campus", station: { taskId: `${STAT_TASK_PREFIX}strength`, at: tile(3, 9), label: "Gym" } },
-  focus: { map: "classroom", station: { taskId: `${STAT_TASK_PREFIX}focus`, at: tile(6, 5), label: "Study with Meera" } },
+  strength: { map: "gym", station: { taskId: `${STAT_TASK_PREFIX}strength`, at: tile(2, 3), label: "Bench" } },
+  focus: { map: "classroom", station: { taskId: `${STAT_TASK_PREFIX}focus`, at: tile(6, 5), label: "Front-row seat" } },
 };
 
-export function withStatStations(maps: Record<MapId, TileMap>): Record<MapId, TileMap> {
+// Campus door to the gym: the gym's own exit (gym door at 4,6) returns to campus (3,7).
+const GYM_CAMPUS_DOOR = { at: GYM_DOOR_TILE, to: "gym" as const, spawn: tile(4, 5), facing: "up" as const };
+
+export function withDayStats(maps: Record<MapId, TileMap>): Record<MapId, TileMap> {
   const out: Record<MapId, TileMap> = { ...maps };
   for (const key of Object.keys(STAT_STATIONS) as (keyof Stats)[]) {
     const { map, station } = STAT_STATIONS[key];
-    out[map] = { ...maps[map], stations: [...maps[map].stations, station] };
+    out[map] = { ...out[map], stations: [...out[map].stations, station] };
   }
+  const campus = maps.campus;
+  const { x0, x1, y0, y1 } = GYM_FOOTPRINT;
+  out.campus = {
+    ...campus,
+    solid: campus.solid.map((row, y) => row.map((v, x) => (v || (x >= x0 && x <= x1 && y >= y0 && y <= y1)))),
+    doors: [...campus.doors, GYM_CAMPUS_DOOR],
+  };
   return out;
 }

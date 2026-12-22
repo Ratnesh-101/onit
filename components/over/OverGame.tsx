@@ -1,13 +1,13 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { canNpcHelp, statOf, withStatTasks } from "../../lib/rules.ts";
+import { canNpcHelp, classSoon, focusOpen, statOf, withStatTasks } from "../../lib/rules.ts";
 import { PEOPLE } from "../../lib/content.ts";
 import { greet, whatsGoingOn } from "../../lib/over/dialogue.ts";
 import { appendLog, createLog } from "../../lib/over/log.ts";
 import type { Log } from "../../lib/over/log.ts";
-import { MAPS, withStatStations } from "../../lib/over/maps.ts";
-import { NPCS } from "../../lib/over/npc.ts";
+import { CLASSROOM_DOOR_TILE, GYM_DOOR_TILE, MAPS, withDayStats } from "../../lib/over/maps.ts";
+import { npcProfile } from "../../lib/over/npc.ts";
 import { createSession, facedNpc, frame } from "../../lib/over/session.ts";
 import type { Session } from "../../lib/over/session.ts";
 import {
@@ -17,7 +17,7 @@ import {
   visibleFollowers,
 } from "../../lib/over/train.ts";
 import type { TrainState } from "../../lib/over/train.ts";
-import type { Dir, NpcId } from "../../lib/over/types.ts";
+import type { Dir, MapId, NpcId, Tile } from "../../lib/over/types.ts";
 import { play } from "../../lib/sound.ts";
 import type { GameState, Where } from "../../lib/types.ts";
 import Overworld from "./Overworld.tsx";
@@ -40,11 +40,19 @@ type DialogueState = null | {
 
 const START = { map: "hostel" as const, tile: { x: 4, y: 4 }, facing: "down" as const };
 
-// The maps with the day-stat stations (cafe counter, gym, study desk) added as stations.
-const VIEW_MAPS = withStatStations(MAPS);
+// The day view: the gym building, the day-stat stations (cafe counter, bench, front-row seat).
+const VIEW_MAPS = withDayStats(MAPS);
 
 // Rohan at 9 AM, once, after the "talk to people" tip has gone.
-const ROHAN_FOOD_LINE = "eat something, bro. tonight's going to be bad.";
+const ROHAN_FOOD_LINE = "eat. lift. go to class. tonight's going to be bad.";
+
+// Door signs on campus. The classroom sign only shows in the 15 minutes before a class.
+const GYM_SIGN = { map: "campus" as MapId, tile: GYM_DOOR_TILE, text: "GYM" };
+function daySigns(minute: number): { map: MapId; tile: Tile; text: string }[] {
+  const out = [GYM_SIGN];
+  if (classSoon(minute)) out.push({ map: "campus", tile: CLASSROOM_DOOR_TILE, text: "CLASS IN 15 MIN" });
+  return out;
+}
 const TIP_MS = 4500;
 
 const DIR_KEYS: Record<string, Dir> = {
@@ -99,7 +107,8 @@ export default function OverGame({ game, paused, onFrame, runId, yesman }: Props
     setDialogue((prev) => {
       if (!prev || prev.askedInfo) return prev;
       const curGame = latestRef.current.game;
-      if (canNpcHelp(curGame, prev.npcId)) {
+      // Bunty never gets this choice; the typed check keeps the help lookup to the three helpers.
+      if (prev.npcId !== "bunty" && canNpcHelp(curGame, prev.npcId)) {
         pendingHelpRef.current = prev.npcId;
       }
       return {
@@ -243,14 +252,15 @@ export default function OverGame({ game, paused, onFrame, runId, yesman }: Props
       ePressedRef.current = false;
 
       if (ePressed && !p && !dlg) {
-        const npc = facedNpc(sessionRef.current, MAPS);
+        const npc = facedNpc(sessionRef.current, yesman ? VIEW_MAPS : MAPS);
         if (npc) {
           ePressed = false;
+          // Bunty has one line and no questions: the dialogue opens on Leave.
           setDialogue({
             npcId: npc.id,
             line: greet(npc.id),
-            askedInfo: false,
-            selected: 0,
+            askedInfo: npc.id === "bunty",
+            selected: npc.id === "bunty" ? 1 : 0,
           });
         }
       }
@@ -353,6 +363,8 @@ export default function OverGame({ game, paused, onFrame, runId, yesman }: Props
         lieCount={game.lies.length}
         npcShout={npcShout ? { npcId: npcShout.npcId, line: npcShout.line } : null}
         helpableNpcs={helpableNpcs}
+        signs={yesman ? daySigns(game.minute) : []}
+        seatOpen={focusOpen(game.minute, game.statWork?.focus ?? 0)}
       />
 
       {game.banner && (
@@ -368,8 +380,8 @@ export default function OverGame({ game, paused, onFrame, runId, yesman }: Props
       )}
 
       {dialogue && (
-        <div className={styles.dialogue} role="dialog" aria-label={NPCS[dialogue.npcId].name} data-testid="npc-dialogue">
-          <div className={styles.dialogueSpeaker}>{NPCS[dialogue.npcId].name}</div>
+        <div className={styles.dialogue} role="dialog" aria-label={npcProfile(dialogue.npcId).name} data-testid="npc-dialogue">
+          <div className={styles.dialogueSpeaker}>{npcProfile(dialogue.npcId).name}</div>
           <p className={styles.dialogueLine}>{dialogue.line}</p>
           <div className={styles.dialogueChoices}>
             {!dialogue.askedInfo && (

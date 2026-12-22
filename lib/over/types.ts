@@ -3,8 +3,8 @@ import type { PlaceId, TaskId } from "../types.ts";
 
 export type Dir = "up" | "down" | "left" | "right";
 export type Tile = { x: number; y: number };
-export type MapId = "campus" | PlaceId;
-export type NpcId = "rohan" | "meera" | "chotu"; // rohan: hostel, meera: classroom, chotu: cafe
+export type MapId = "campus" | "gym" | PlaceId; // gym: campus building, only reachable with the yes-man flag
+export type NpcId = "rohan" | "meera" | "chotu" | "bunty"; // rohan: hostel, meera: classroom, chotu: cafe, bunty: gym
 
 export type Door = { at: Tile; to: MapId; spawn: Tile; facing: Dir }; // stepping on `at` moves to `to` at `spawn`
 export type Station = { taskId: TaskId; at: Tile; label: string }; // solid object the player faces

@@ -1,4 +1,5 @@
 import type { GameState, TaskId, Where } from "../types.ts";
+import { focusOpen, statOf } from "../rules.ts";
 import { createMover, facingTile, step } from "./move.ts";
 import type { Dir, MapId, Mover, Npc, Station, Tile, TileMap } from "./types.ts";
 import { STEP_MS } from "./types.ts";
@@ -16,8 +17,14 @@ const DOOR_FADE_MS = 250;
 const BUFFER_E_MS = 250;
 const URGENT_MINUTES = 30;
 
+// The gym is a building on campus, so it counts as outside for the lie check.
 function placeOf(map: MapId): Where {
-  return map === "campus" ? "outside" : map;
+  return map === "campus" || map === "gym" ? "outside" : map;
+}
+
+// The front-row seat only takes you during a class window; the other stat stations always do.
+function canSit(taskId: TaskId, game: GameState): boolean {
+  return statOf(taskId) !== "focus" || focusOpen(game.minute, game.statWork?.focus ?? 0);
 }
 
 function isTaskOpen(game: GameState, taskId: TaskId): boolean {
@@ -120,7 +127,7 @@ export function frame(
     if (work === null) {
       const target = facingTile(mover);
       const station = maps[mover.map].stations.find((st) => st.at.x === target.x && st.at.y === target.y) ?? null;
-      if (station !== null && isTaskOpen(game, station.taskId)) {
+      if (station !== null && isTaskOpen(game, station.taskId) && canSit(station.taskId, game)) {
         work = station.taskId;
       }
     }

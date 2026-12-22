@@ -2,7 +2,7 @@
 
 import { WEAPONS } from "../lib/boss/contract.ts";
 import { rarityFor, statsFrom } from "../lib/boss/rarity.ts";
-import { PEOPLE, PLACES, STAT_NAMES } from "../lib/content.ts";
+import { PEOPLE, PLACES, STAT_EFFECTS, STAT_NAMES } from "../lib/content.ts";
 import { pct } from "../lib/progress.ts";
 import type { GameState, PersonId, Task } from "../lib/types.ts";
 import Avatar from "./Avatar.tsx";
@@ -68,7 +68,7 @@ export default function Hud({ game, offline, yesman }: { game: GameState; offlin
           const level = statsFrom(game)[k];
           return (
             <div key={k} className={styles.person} data-testid={`stat-${k}`}>
-              <span>{STAT_NAMES[k]}</span>
+              <span><b>{STAT_NAMES[k]}</b> <small>{STAT_EFFECTS[k]}</small></span>
               <span aria-label={`${level} of 2`} style={{ display: "inline-flex", gap: 4, marginLeft: "auto" }}>
                 {[0, 1].map((i) => (
                   <i key={i} style={{ width: 16, height: 8, borderRadius: 2, background: i < level ? "#e8d9a8" : "#3a3540" }} />
@@ -81,11 +81,11 @@ export default function Hud({ game, offline, yesman }: { game: GameState; offlin
           const weapon = rarityFor(game.tasks, game.lies).weapon;
           return (
             <div className={styles.line} data-testid="weapon" style={{ marginTop: 6 }}>
+              <span><b>WORK</b> <small>weapon</small></span>
               <span style={{ display: "inline-flex", gap: 6, alignItems: "center", color: WEAPONS[weapon].color }}>
                 <Blade color={WEAPONS[weapon].color} />
                 <b>{WEAPONS[weapon].name}</b>
               </span>
-              <small>{weapon}</small>
             </div>
           );
         })()}

@@ -8,10 +8,23 @@ export const START_TRUST = 60;
 // Day stats are worked at stations with ids like "stat:food". They are not tasks: no deadline, no trust.
 export const STAT_TASK_PREFIX = "stat:";
 export const STAT_NAMES: Record<"food" | "strength" | "focus", string> = {
-  food: "Food",
-  strength: "Strength",
-  focus: "Focus",
+  food: "FOOD",
+  strength: "STRENGTH",
+  focus: "FORESIGHT",
 };
+// What each stat does in the fight, shown next to its name on the day HUD.
+export const STAT_EFFECTS: Record<"food" | "strength" | "focus", string> = {
+  food: "hearts",
+  strength: "damage",
+  focus: "see attacks",
+};
+
+// Classes (the classroom timetable). Game minutes since 00:00. You can sit down up to
+// CLASS_EARLY_MINUTES before or after the start; once seated, one class is CLASS_MINUTES of attending.
+export const CLASS_STARTS = [600, 780, 960] as const; // 10:00, 13:00, 16:00
+export const CLASS_EARLY_MINUTES = 20;
+export const CLASS_MINUTES = 45;
+export const CLASS_SIGN_MINUTES = 15;
 
 export const PEOPLE: Record<PersonId, { name: string; style: string; color: string }> = {
   iyer: { name: "Prof Iyer", style: "dry, formal, short sentences, never uses slang", color: "#5b6ee1" },

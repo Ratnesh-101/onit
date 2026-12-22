@@ -4,10 +4,11 @@ import { useEffect, useRef, useState } from "react";
 import type { PointerEvent as ReactPointerEvent } from "react";
 import styles from "./BossFight.module.css";
 import { createFight, resolveTruth, step } from "../../lib/boss/engine.ts";
-import { bossMusic, sfx } from "../../lib/boss/audio.ts";
+import { sfx } from "../../lib/boss/audio.ts";
 import { judgeOffline } from "../../lib/boss/judge.ts";
 import { draw, noteEvents, resetFightFx, setFinale } from "../../lib/boss/render.ts";
 import { loadBossArt } from "../../lib/boss/art.ts";
+import { startLoop, stopLoop } from "../../lib/boss/intro/loop.ts";
 import { BOSS, HZ, WEAPONS } from "../../lib/boss/contract.ts";
 import type { Fight, FightSetup, Input, LieCase } from "../../lib/boss/contract.ts";
 
@@ -121,7 +122,7 @@ export default function BossFight({ setup, onDone }: Props) {
         setOverlay("truth");
       } else if (f.mode === "won") {
         setFinale("kneel");
-        bossMusic("off");
+        stopLoop();
         winStageRef.current = "kneel";
         setWinStage("kneel");
         setOverlay("win");
@@ -137,7 +138,7 @@ export default function BossFight({ setup, onDone }: Props) {
         retryAt.current = now + RETRY_MS;
         setRetryLeft(2);
         setOverlay("dead");
-        bossMusic("off");
+        stopLoop();
       } else {
         setOverlay("none");
       }
@@ -219,12 +220,6 @@ export default function BossFight({ setup, onDone }: Props) {
         f.events.length = 0;
       }
 
-      const phase = bossPhase(f.boss.hp, f.boss.maxHp);
-      if (phase !== lastPhase.current && f.mode === "fight") {
-        lastPhase.current = phase;
-        bossMusic(phase);
-      }
-
       if (f.mode !== lastMode.current) {
         lastMode.current = f.mode;
         onMode(f, now);
@@ -251,11 +246,13 @@ export default function BossFight({ setup, onDone }: Props) {
         fightRef.current = createFight({ ...setupRef.current, chaiBonus: b });
         bonus.current = b;
         lastMode.current = null;
+        startLoop();
         setDeathNote("");
       }
     };
 
     resetFightFx();
+    startLoop(); // the film's loop is the fight music; a no-op until the browser allows audio
     artReady.current = false;
     void loadBossArt().then(() => { artReady.current = true; });
     const canvas = canvasRef.current;
@@ -288,6 +285,7 @@ export default function BossFight({ setup, onDone }: Props) {
       window.removeEventListener("blur", blur);
       timers.current.forEach((id) => window.clearTimeout(id));
       timers.current = [];
+      stopLoop();
     };
   }, []);
 

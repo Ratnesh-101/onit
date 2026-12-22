@@ -3,13 +3,13 @@ import type { GameState, PersonId, PlaceId, Where } from "../types.ts";
 import { PEOPLE } from "../content.ts";
 import { canNpcHelp } from "../rules.ts";
 import { workedAt, type Log } from "./log.ts";
-import { NPCS } from "./npc.ts";
+import { npcProfile } from "./npc.ts";
 
 export const CHOICES = ["What's going on?", "Cover for me", "Leave"] as const;
 export type DialogueChoice = (typeof CHOICES)[number];
 
 function say(npc: NpcId, line: string): string {
-  const who = NPCS[npc]?.name ?? npc;
+  const who = npcProfile(npc).name;
   return `${who}: ${line}`;
 }
 
@@ -63,6 +63,9 @@ function nextDeadlineText(state: GameState): string | null {
 }
 
 export function greet(npc: NpcId): string {
+  if (npc === "bunty") {
+    return say(npc, `One more rep. Unlike you, I mean it when I say it.`);
+  }
   if (npc === "rohan") {
     return say(npc, `Yo bro! You look half asleep. Rough night?`);
   }
@@ -76,9 +79,14 @@ const HELP_LINE: Record<NpcId, string> = {
   rohan: "I fixed your formatting. You're welcome.",
   meera: "Take my notes. Don't tell anyone.",
   chotu: "Chai. Now go.",
+  bunty: "One more rep.",
 };
 
 export function whatsGoingOn(npc: NpcId, state: GameState): string {
+  // Bunty has nothing to say about the day: the dialogue skips this choice for him.
+  if (npc === "bunty") {
+    return say(npc, `One more rep.`);
+  }
   const angry = angriestName(state);
   const due = nextDeadlineText(state);
   const lies = state.lies.length;

@@ -20,6 +20,7 @@ export const NPC_NAMES: Record<NpcId, string> = {
   rohan: "Rohan",
   meera: "Meera",
   chotu: "Chotu",
+  bunty: "Bunty",
 };
 
 /** Minimal 2D canvas context subset so pure tests can pass a lightweight mock. */
@@ -280,6 +281,7 @@ export function drawTile(
     hostel: { floorA: "#7b5e47", floorB: "#6e533e", wall: "#3c3547", trim: "#554b63" },
     classroom: { floorA: "#8f8878", floorB: "#827b6c", wall: "#3d4c5c", trim: "#566a7f" },
     cafe: { floorA: "#9c6b49", floorB: "#8c5d3e", wall: "#4f3235", trim: "#70464a" },
+    gym: { floorA: "#3f4a43", floorB: "#364039", wall: "#2c3442", trim: "#4a5668" },
   };
   const pal = palettes[mapId];
 
@@ -300,6 +302,25 @@ export function drawTile(
     ctx.fillRect(px + 1, py + 1, 14, 5);
     ctx.fillStyle = "#231e29";
     ctx.fillRect(px, py + 14, 16, 2);
+    if (mapId === "gym" && y === 0 && (x === 4 || x === 5)) {
+      // Back-wall screen across two tiles: dark glass with two green rep-counter bars.
+      ctx.fillStyle = "#0d1410";
+      ctx.fillRect(px, py + 2, 16, 11);
+      ctx.fillStyle = "#34d399";
+      ctx.fillRect(px, py + 4, 16, 2);
+      ctx.fillRect(px, py + 8, 16, 2);
+    } else if (mapId === "gym" && y === 3 && (x === 2 || x === 3)) {
+      // Bench: wooden top with metal legs, drawn over the floor.
+      ctx.fillStyle = (x + y) % 2 === 0 ? pal.floorA : pal.floorB;
+      ctx.fillRect(px, py, 16, 16);
+      ctx.fillStyle = "#6b4a2f";
+      ctx.fillRect(px, py + 5, 16, 6);
+      ctx.fillStyle = "#8f6a44";
+      ctx.fillRect(px, py + 5, 16, 2);
+      ctx.fillStyle = "#9aa4b1";
+      ctx.fillRect(px + 2, py + 11, 2, 4);
+      ctx.fillRect(px + 12, py + 11, 2, 4);
+    }
     return;
   }
 
@@ -352,6 +373,7 @@ const NPC_PALETTES: Record<NpcId, { shirt: string; hair: string; skin: string }>
   rohan: { shirt: "#d9534f", hair: "#2b211b", skin: "#f0c29c" },
   meera: { shirt: "#3b82f6", hair: "#1f1c2e", skin: "#e6b38a" },
   chotu: { shirt: "#eab308", hair: "#3d2817", skin: "#d9a074" },
+  bunty: { shirt: "#7c3aed", hair: "#111827", skin: "#b07a52" },
 };
 
 /** Draw a 16x16 pixel-art NPC facing `npc.facing`. */

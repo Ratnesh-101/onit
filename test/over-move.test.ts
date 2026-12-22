@@ -34,6 +34,7 @@ function makeMaps(): Record<MapId, TileMap> {
       npcs: [],
       doors: [],
     },
+    gym: { id: "gym", w: 3, h: 3, solid: emptyGrid(3, 3), stations: [], npcs: [], doors: [] },
     classroom: {
       id: "classroom",
       w: 3,
