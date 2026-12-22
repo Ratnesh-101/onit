@@ -95,6 +95,8 @@ export default function Game() {
   // THE YES-MAN flag. Default is the contract constant; ?yesman=1 / ?yesman=0 overrides it (client only).
   const [yesman, setYesman] = useState(YESMAN);
   const [bossStage, setBossStage] = useState<null | "intro" | "fight">(null);
+  // A lost day can still face the boss from the end card; the day's result stays as it was.
+  const [facing, setFacing] = useState(false);
   // Interactive props: presses per prop, and the real-clock second the scorch mark fades (0 = none).
   const [propState, setPropState] = useState<PropState>(newPropState);
   const [scorchUntil, setScorchUntil] = useState(0);
@@ -148,6 +150,7 @@ export default function Game() {
     setFlashed(null);
     setMeetingDone(false);
     setBossStage(null);
+    setFacing(false);
     setShowCard(false);
     setOffline(false);
     setNotice("");
@@ -182,6 +185,7 @@ export default function Game() {
     setOverlay(null);
     setMeetingDone(false);
     setBossStage(null);
+    setFacing(false);
     setPendingIntroMode(null);
     setArjunBanner(false);
     setStoryNotice("");
@@ -409,7 +413,7 @@ export default function Game() {
   const ending = useMemo(() => (showEndingChat && game ? buildEnding(game, said.current) : []), [showEndingChat, runId]);
 
   // THE YES-MAN: the won day becomes the boss fight (intro, then fight) instead of the Meeting.
-  const showBoss = yesman && showMeeting && !!game;
+  const showBoss = yesman && (showMeeting || facing) && !!game;
   const bossSetup = useMemo((): FightSetup | null => {
     if (!showBoss || !game) return null;
     const { weapon, cracks } = rarityFor(game.tasks, game.lies);
@@ -433,7 +437,35 @@ export default function Game() {
     return <Title onStart={requestStart} />;
   }
 
+  const bossLayer = showBoss && bossSetup && (
+    <div className={styles.layer} data-testid="boss-layer">
+      {(bossStage ?? "intro") === "intro" ? (
+        <BossIntro
+          setup={bossSetup}
+          tasks={game.tasks.map((t) => ({ title: t.title, done: t.status === "done" }))}
+          food={bossSetup.stats.food}
+          strength={bossSetup.stats.strength}
+          lies={game.lies.length}
+          onDone={() => setBossStage("fight")}
+        />
+      ) : (
+        <BossFight
+          key={runId}
+          setup={bossSetup}
+          onDone={() => {
+            if (facing) {
+              setFacing(false);
+              setBossStage(null);
+            } else setMeetingDone(true);
+          }}
+        />
+      )}
+    </div>
+  );
+
   if (ended && showCard) {
+    // Only the boss is drawn here, so the finished day underneath is never restarted or touched.
+    if (facing) return <main className={styles.game}>{bossLayer}</main>;
     return (
       <div data-testid="end-card">
         <EndCard
@@ -444,11 +476,16 @@ export default function Game() {
           ending={endingLine(game)}
           onRestart={() => start(game.mode)}
           onTitle={toTitle}
+          onFaceHim={yesman && game.over !== "won" ? () => {
+            setBossStage(null);
+            setFacing(true);
+          } : undefined}
           onWatchIntro={() => {
             const watchMode = game.mode;
             stopMusic();
             setOverlay(null);
             setMeetingDone(false);
+            setFacing(false);
             setShowCard(false);
             setArjunBanner(false);
             setStoryNotice("");
@@ -532,22 +569,7 @@ export default function Game() {
           )}
         </div>
       )}
-      {showBoss && bossSetup && (
-        <div className={styles.layer} data-testid="boss-layer">
-          {(bossStage ?? "intro") === "intro" ? (
-            <BossIntro
-              setup={bossSetup}
-              tasks={game.tasks.map((t) => ({ title: t.title, done: t.status === "done" }))}
-              food={bossSetup.stats.food}
-              strength={bossSetup.stats.strength}
-              lies={game.lies.length}
-              onDone={() => setBossStage("fight")}
-            />
-          ) : (
-            <BossFight key={runId} setup={bossSetup} onDone={() => setMeetingDone(true)} />
-          )}
-        </div>
-      )}
+      {bossLayer}
       {showMeeting && !yesman && game && (
         <div className={styles.layer} data-testid="meeting-layer">
           <Meeting

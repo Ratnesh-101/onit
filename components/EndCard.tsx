@@ -13,6 +13,7 @@ type Props = {
   onRestart: () => void;
   onTitle: () => void;
   onWatchIntro: () => void;
+  onFaceHim?: () => void; // lost day only
 };
 
 const LIAR_ENDING = "11:58 PM.";
@@ -25,6 +26,7 @@ export default function EndCard({
   onRestart,
   onTitle,
   onWatchIntro,
+  onFaceHim,
 }: Props) {
   const [copied, setCopied] = useState<"" | "yes" | "no">("");
   const [best, setBest] = useState(0);
@@ -61,6 +63,9 @@ export default function EndCard({
           <dd>{card.score}</dd>
         </dl>
         <div className={styles.buttons}>
+          {onFaceHim && (
+            <button type="button" className={styles.face} onClick={onFaceHim}>FACE HIM ANYWAY</button>
+          )}
           <button type="button" onClick={copy}>{copied === "yes" ? "Copied" : "Copy result"}</button>
           <button type="button" onClick={onRestart}>Again</button>
           <button type="button" onClick={onWatchIntro}>Watch intro</button>

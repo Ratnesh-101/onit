@@ -43,6 +43,10 @@
 
 .pitch {
   margin: 0;
+  max-width: min(36ch, 100%);
+  text-align: center;
+  text-wrap: balance;
+  overflow-wrap: break-word;
   font-size: clamp(16px, 2.4vw, 22px);
   letter-spacing: 1px;
   text-shadow: 2px 2px 0 var(--line);
@@ -96,6 +100,11 @@
 .daily {
   background: var(--panel-2);
   color: var(--white);
+}
+
+.tour {
+  background: var(--lime);
+  color: var(--ink);
 }
 
 @keyframes sparkTwinkle {

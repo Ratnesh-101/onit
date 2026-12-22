@@ -51,7 +51,7 @@ export type LieCase = {
   fact: string; // logged fact, e.g. "1:50 PM: you were at the Cafe"
 };
 
-export type FightSetup = { stats: Stats; weapon: Rarity; lies: LieCase[]; cracks: number; chaiBonus: number /* extra hearts after deaths, max 2 */; seed: number };
+export type FightSetup = { stats: Stats; weapon: Rarity; lies: LieCase[]; cracks: number; chaiBonus: number /* extra hearts after deaths, max 2 */; seed: number; bossHp?: number /* overrides the boss max HP */ };
 
 export type Rect = { x: number; y: number; w: number; h: number };
 

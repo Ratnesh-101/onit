@@ -6,6 +6,8 @@ import styles from "./BossFight.module.css";
 import { createFight, resolveTruth, step } from "../../lib/boss/engine.ts";
 import { sfx } from "../../lib/boss/audio.ts";
 import { judgeOffline } from "../../lib/boss/judge.ts";
+import { autoInput } from "../../lib/boss/auto.ts";
+import { statusLine } from "../../lib/boss/status.ts";
 import { draw, noteEvents, resetFightFx, setFinale } from "../../lib/boss/render.ts";
 import { loadBossArt } from "../../lib/boss/art.ts";
 import { startLoop, stopLoop } from "../../lib/boss/intro/loop.ts";
@@ -13,12 +15,16 @@ import { BOSS, HZ, WEAPONS } from "../../lib/boss/contract.ts";
 import type { Fight, FightSetup, Input, LieCase } from "../../lib/boss/contract.ts";
 
 type Result = { won: boolean; hearts: number; seconds: number };
-type Props = { setup: FightSetup; onDone: (result: Result) => void };
-type Verdict = { ok: boolean; quote: string; reason: string };
+type TruthDone = { answer: string; ok: boolean; reason: string; offline: boolean };
+type TourProps = { autopilot: boolean; onTruthDone: (r: TruthDone) => void };
+type Props = { setup: FightSetup; onDone: (result: Result) => void; tour?: TourProps };
+type Verdict = { ok: boolean; quote: string; reason: string; offline: boolean };
 type Overlay = "none" | "truth" | "dead" | "win" | "card";
 type WinStage = "kneel" | "ready" | "slashed" | "silence" | "drop";
 
 const TRUTH_SECONDS = BOSS.truthSeconds;
+const TOUR_TRUTH_SECONDS = 45;
+const STATUS_MS = 1000;
 const JUDGE_TIMEOUT_MS = 6000;
 const RETRY_MS = 2000;
 const STEP = 1 / HZ;
@@ -62,16 +68,16 @@ async function askJudge(answer: string, lie: LieCase | null): Promise<Verdict> {
     });
     if (!res.ok) throw new Error(`status ${res.status}`);
     const data = (await res.json()) as Partial<Verdict>;
-    return { ok: data.ok !== false, quote: data.quote ?? lie?.quote ?? "", reason: data.reason ?? "" };
+    return { ok: data.ok !== false, quote: data.quote ?? lie?.quote ?? "", reason: data.reason ?? "", offline: data.offline !== false };
   } catch {
     const off = judgeOffline(answer, lie);
-    return { ok: off.ok !== false, quote: lie?.quote ?? "", reason: off.reason ?? "" };
+    return { ok: off.ok !== false, quote: lie?.quote ?? "", reason: off.reason ?? "", offline: true };
   } finally {
     clearTimeout(timer);
   }
 }
 
-export default function BossFight({ setup, onDone }: Props) {
+export default function BossFight({ setup, onDone, tour }: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const fightRef = useRef<Fight | null>(null);
   if (fightRef.current === null) fightRef.current = createFight(setup);
@@ -79,6 +85,12 @@ export default function BossFight({ setup, onDone }: Props) {
   const setupRef = useRef(setup);
   const onDoneRef = useRef(onDone);
   onDoneRef.current = onDone;
+  const tourRef = useRef(tour);
+  tourRef.current = tour;
+  const submittedRef = useRef(""); // what the person actually sent in this truth break
+  const tourDone = useRef(false);
+  const statusShown = useRef("");
+  const statusAt = useRef(-STATUS_MS);
 
   const keys = useRef({ left: false, right: false, down: false, jumpHeld: false });
   const touch = useRef({ left: false, right: false, down: false, jumpHeld: false });
@@ -117,6 +129,7 @@ export default function BossFight({ setup, onDone }: Props) {
   const [winStage, setWinStage] = useState<WinStage>("kneel");
   const [copied, setCopied] = useState(false);
   const [card, setCard] = useState<{ hearts: number; seconds: number } | null>(null);
+  const [status, setStatus] = useState("");
 
   useEffect(() => {
     const later = (ms: number, fn: () => void) => {
@@ -128,10 +141,12 @@ export default function BossFight({ setup, onDone }: Props) {
         keys.current = { left: false, right: false, down: false, jumpHeld: false };
         edges.current = { jump: false, slash: false, dash: false, chai: false };
         truthOpenedAt.current = performance.now();
-        truthMs.current = TRUTH_SECONDS * 1000;
-        truthLeftShown.current = TRUTH_SECONDS;
+        const seconds = tourRef.current ? TOUR_TRUTH_SECONDS : TRUTH_SECONDS;
+        truthMs.current = seconds * 1000;
+        truthLeftShown.current = seconds;
         setTruthIdx(f.truthIndex);
-        setTruthLeft(TRUTH_SECONDS);
+        setTruthLeft(seconds);
+        submittedRef.current = "";
         answerRef.current = "";
         setAnswer("");
         verdictRef.current = null;
@@ -221,7 +236,7 @@ export default function BossFight({ setup, onDone }: Props) {
       const k = keys.current;
       const t = touch.current;
       const ed = edges.current;
-      const input: Input = {
+      const manual: Input = {
         left: k.left || t.left,
         right: k.right || t.right,
         down: k.down || t.down,
@@ -232,7 +247,7 @@ export default function BossFight({ setup, onDone }: Props) {
         chai: ed.chai,
       };
       ed.jump = ed.slash = ed.dash = ed.chai = false;
-      step(f, input, STEP);
+      step(f, tourRef.current?.autopilot && f.mode === "fight" ? autoInput(f) : manual, STEP);
 
       placeDuckHint(duckHintEl.current, f.player.x, f.player.y);
 
@@ -275,9 +290,19 @@ export default function BossFight({ setup, onDone }: Props) {
         }
         // time is up with no answer: an excuse
         if (truthMs.current <= 0 && !verdictRef.current && !busyRef.current) {
-          const v = { ok: false, quote: "", reason: "Time's up. That's an excuse." };
+          const v = { ok: false, quote: "", reason: "Time's up. That's an excuse.", offline: true };
           verdictRef.current = v;
           setVerdict(v);
+        }
+      }
+
+      // the readable boss: changed text only, at most once a second
+      if (now - statusAt.current >= STATUS_MS) {
+        const line = statusLine(f);
+        if (line !== statusShown.current) {
+          statusShown.current = line;
+          statusAt.current = now;
+          setStatus(line);
         }
       }
 
@@ -345,12 +370,14 @@ export default function BossFight({ setup, onDone }: Props) {
     if (f.truthIndex < 0) {
       // no lies left: he asks for one more favour, a "no"
       if (!/^no\b/i.test(text)) return;
-      verdictRef.current = { ok: true, quote: "", reason: "" };
+      submittedRef.current = text;
+      verdictRef.current = { ok: true, quote: "", reason: "", offline: true };
       setVerdict(verdictRef.current);
       return;
     }
     busyRef.current = true;
     setBusy(true);
+    submittedRef.current = text;
     const lie = setupRef.current.lies[f.truthIndex] ?? null;
     void askJudge(text, lie).then((v) => {
       busyRef.current = false;
@@ -367,6 +394,14 @@ export default function BossFight({ setup, onDone }: Props) {
     const f = fightRef.current;
     const v = verdictRef.current;
     if (!f || !v) return;
+    const t = tourRef.current;
+    if (t) {
+      // the tour ends here: the fight stays paused and the parent takes over
+      if (tourDone.current) return;
+      tourDone.current = true;
+      t.onTruthDone({ answer: submittedRef.current, ok: v.ok, reason: v.reason, offline: v.offline });
+      return;
+    }
     resolveTruth(f, v.ok);
     verdictRef.current = null;
     setVerdict(null);
@@ -483,13 +518,28 @@ export default function BossFight({ setup, onDone }: Props) {
               {verdict ? (
                 <>
                   <p className={styles.text}>
-                    {verdict.ok
-                      ? "True. 8 damage. The quote shatters."
-                      : `Excuse. He heals 4. ${verdict.reason}`}
+                    {tour
+                      ? verdict.ok ? "True." : "Excuse."
+                      : verdict.ok
+                        ? "True. 8 damage. The quote shatters."
+                        : `Excuse. He heals 4. ${verdict.reason}`}
                   </p>
+                  {tour && (
+                    <p className={styles.text}>
+                      {verdict.offline ? "offline" : "AI"}: {verdict.reason || "no reason given"}
+                    </p>
+                  )}
                   {verdict.ok && verdict.quote && <p className={styles.dim}>&ldquo;{verdict.quote}&rdquo;</p>}
                   <div className={styles.btnRow}>
-                    <button className={styles.btn} onClick={continueTruth}>
+                    <button
+                      className={styles.btn}
+                      autoFocus={!!tour}
+                      onKeyDown={(e) => {
+                        // an Enter still held from submitting must not skip the verdict
+                        if (tour && e.key === "Enter" && e.repeat) e.preventDefault();
+                      }}
+                      onClick={continueTruth}
+                    >
                       continue
                     </button>
                   </div>
@@ -587,6 +637,10 @@ export default function BossFight({ setup, onDone }: Props) {
           </div>
         )}
       </div>
+
+      <p className={styles.status} role="status">
+        {status}
+      </p>
 
       <div className={styles.touch}>
         <button className={styles.key} {...btnProps(() => holdBtn("left", true), () => holdBtn("left", false))}>

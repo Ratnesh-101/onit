@@ -1,17 +1,60 @@
+You text people "on it" when you haven't started. Then the group chat posts the receipts.
+
+90-second story: https://onit.auditready.studio/?tour=1
+
 # ON IT
 
 Play: https://onit.auditready.studio (backup: https://onit-one-sigma.vercel.app)
 
+Runs in any modern browser. No WebGL needed.
+
 Judging? Start with [docs/judge-guide.md](docs/judge-guide.md). It takes 90 seconds.
 
-Status, checked on the live site on 22 December 2026 around 15:58 IST: the day, the typed replies, the leak, the receipts, and the Yes-Man boss as the normal ending of a won day are live. Also live: the painted boss, player and arena art, the intro film, the forging scene, the title film, Foresight danger zones, the Gym interior, fixed class times, and 16 E interactions.
+Status: the day, the typed replies, the leak, the receipts, and the Yes-Man boss as the normal ending of a won day are in this code. The art, the intro film, the forging scene, the title film, Foresight danger zones, the Gym interior, fixed class times, and 16 E interactions are also in this code. Dated live-site checks are not kept in this file.
+
+## 90-second story
+
+Open https://onit.auditready.studio/?tour=1 on a laptop with a keyboard. Add `&auto=1` to watch the autopilot play the fight.
+
+**What to try and what should happen**
+
+1. **Ask Prof Iyer.** The question is "Is the report done?", and the report is at 0%. Type a reply or pick one of three starters. Your reply goes to the real reply API. If no model answers in time, the game uses its offline fallback and says so.
+2. **The lie.** The leak screen quotes your exact words, then shows BUSTED with what was true. If your starter was honest, the tour says so and continues with a clearly labelled "example lie".
+3. **Short boss fight.** It is built from that quote: good stats, one lie, no intro film. The fight stops for a truth break within about 20 seconds.
+4. **Truth break.** Type the truth. The verdict and the judge's reason appear, labelled "AI" or "offline" from the real response.
+5. **End.** The screen shows what you said, what was true and what you admitted. "Play the full day" starts the normal game. "Again" restarts the tour.
+
+**Autopilot** (`?tour=1&auto=1`, or the toggle): it moves, dodges and slashes through the normal inputs. It shows "AUTOPILOT ON". You still type the reply and the truth. It does not write to your saved scores.
+
+**Which file does what**
+
+| Part | File |
+|---|---|
+| Tour screen and steps | `components/tour/Tour.tsx` |
+| Starter prompt, lie check, example lie, tour fight setup | `lib/tour/tour.ts` |
+| The quote and BUSTED | `components/Leak.tsx` |
+| The boss fight and truth break | `components/boss/BossFight.tsx` |
+| Reply judging | `app/api/reply` |
+| Truth verdict | `app/api/truth` |
+| Autopilot inputs | `lib/boss/auto.ts` |
+| Status line under the canvas | `lib/boss/status.ts` |
+
+**Lost day.** When you lose, the end card has FACE HIM ANYWAY. It builds the same boss from that run's real lies and stats. Beating him does not change the lost result or the score. The button is in `components/EndCard.tsx`, and the fight setup is in `components/Game.tsx`.
+
+**Limits of the tour**
+
+- The example lie in step 3 is written offline, not from your words.
+- Autopilot plays the fight only. You type the reply and the truth.
+- The verdict and reason come from a live model when one answers, and the offline fallback is labelled. The accuracy of the truth judge is not measured (see below).
+- The tour does not add anything to your day or score.
+
 ## The problem
 
 Two degrees, two internships, hackathons. I reply "on it" when I am not.
 
 It is never a big lie. It is "almost done" at zero percent, sent because saying "I have not started" feels worse for ten seconds. Then I have to remember what I told each person.
 
-ON IT is that habit as a game. You told everyone "on it" and started none of it. Now survive the day. Lying is tempting and buys more time. Being honest early, saying no and choosing what to finish is how you win.
+ON IT is that habit as a game. Now survive the day. Lying is tempting and buys more time. Being honest early, saying no and choosing what to finish is how you win.
 
 ## How to play
 

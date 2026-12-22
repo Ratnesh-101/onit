@@ -21,6 +21,8 @@
   position: relative;
   width: 100vw;
   height: 100vh;
+  min-height: 0; /* gives up room to the status line and touch pad */
+  container-type: size;
 }
 
 .canvas {
@@ -143,6 +145,19 @@
   font-weight: bold;
 }
 
+.status {
+  flex: none;
+  width: 100%;
+  min-height: calc(1.4em + 8px);
+  margin: 0;
+  padding: 4px 8px;
+  box-sizing: border-box;
+  font-size: 13px;
+  line-height: 1.4;
+  text-align: center;
+  color: #e9e4d8;
+}
+
 .touch {
   display: grid;
   grid-template-columns: repeat(7, minmax(0, 1fr));
@@ -174,6 +189,11 @@
 }
 
 @media (max-width: 520px) {
+  /* room for two lines, so the canvas does not jump when the text wraps */
+  .status {
+    min-height: calc(2.8em + 8px);
+  }
+
   .touch {
     grid-template-columns: repeat(4, minmax(0, 1fr));
   }
@@ -198,7 +218,7 @@
   left: 50%;
   top: 50%;
   transform: translate(-50%, -50%);
-  width: min(100vw, calc(100vh * 16 / 9));
+  width: min(100cqw, calc(100cqh * 16 / 9));
   aspect-ratio: 16 / 9;
   pointer-events: none;
 }
