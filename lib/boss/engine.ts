@@ -351,7 +351,6 @@ export function resolveTruth(f: Fight, ok: boolean): void {
   if (f.mode !== "truth") return;
   const b = f.boss;
   const lie = f.truthIndex >= 0 ? f.setup.lies[f.truthIndex] : undefined;
-  b.truthDone += 1;
   if (ok) {
     b.hp = Math.max(0, b.hp - BOSS.truthDamage);
     f.events.push({ type: "shatter", quote: lie ? lie.quote : "" });

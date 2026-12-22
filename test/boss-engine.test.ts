@@ -293,6 +293,29 @@ test("truth break: true damages 8 and shatters, false heals 4", () => {
   assert.equal(f.mode, "fight");
 });
 
+test("both truth breaks (60% and 25%) fire in one fight, each counted once", () => {
+  const f = createFight(setup({ lies: [
+    { id: "a", personId: "iyer", quote: "q1", question: "q", fact: "f" },
+    { id: "b", personId: "iyer", quote: "q2", question: "q", fact: "f" },
+  ] }));
+  clearBoss(f);
+  f.boss.hp = f.boss.maxHp * 0.6;
+  step(f, none, DT);
+  assert.equal(f.mode, "truth", "60% break fires");
+  assert.equal(f.boss.truthDone, 1);
+  resolveTruth(f, true);
+  assert.equal(f.mode, "fight");
+  assert.equal(f.boss.truthDone, 1, "resolving counts nothing extra");
+
+  f.boss.hp = f.boss.maxHp * 0.25;
+  step(f, none, DT);
+  assert.equal(f.mode, "truth", "25% break fires");
+  assert.equal(f.boss.truthDone, 2);
+  resolveTruth(f, false);
+  assert.equal(f.boss.truthDone, 2);
+  assert.equal(f.mode, "fight");
+});
+
 test("truth break that empties the boss ends the fight with won", () => {
   const f = createFight(setup());
   f.boss.hp = 5;

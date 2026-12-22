@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { cleanDialogue, mapPlace, mapTask, parseReply, twoSentences } from "../lib/parse.ts";
-import { offlineReply } from "../lib/offline.ts";
+import { offlineReply, templateReply } from "../lib/offline.ts";
 import { createRateLimiter } from "../lib/ratelimit.ts";
 import { complete, pickModel } from "../lib/llm.ts";
 import { makeScript, makeTasks } from "../lib/content.ts";
@@ -82,6 +82,19 @@ test("offline claims quote the player exactly", () => {
   }
   for (const t of ["I haven't finished it", "almost done", "I will get it done", "not at the cafe"])
     assert.deepEqual(offlineReply(req(t)).claims, [], t);
+});
+
+test("honesty praise only appears when the tag is honest", () => {
+  const praise = /honest|candou?r|transparen|rarer|respect/i;
+  for (const who of ["iyer", "kavya", "arjun"] as PersonId[])
+    for (let i = 0; i < 40; i++) {
+      const t = `lie ${i}`;
+      for (const tag of ["excuse", "decline", "vague"] as const)
+        assert.doesNotMatch(templateReply(who, "honest", t, tag), praise, `${who} ${tag}`);
+      assert.doesNotMatch(offlineReply(req("hostel wifi is down, sorry", who)).reply, praise);
+      assert.doesNotMatch(offlineReply(req("I will not do it", who)).reply, praise);
+      assert.doesNotMatch(offlineReply(req("on it", who)).reply, praise);
+    }
 });
 
 test("gibberish asks again", () => {

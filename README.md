@@ -147,7 +147,7 @@ Read the second number with care. It is the same 40 replies, and I used them to 
 
 **Not measured:** how accurate the truth break and meeting judges are, and how good the Groq and Gemini fallbacks are. No player study has been done.
 
-**Automated tests:** 468 tests pass on 22 December 2026. They include bots: always lying loses, doing nothing loses, and being honest, saying no and working wins.
+**Automated tests:** 473 tests pass on 22 December 2026. They include bots: always lying loses, doing nothing loses, and being honest, saying no and working wins.
 
 ## Run it locally
 

@@ -108,15 +108,23 @@ function phrase(text: string, c: Clause): string {
     .replace(/(?:\s+(?:sir|yaar|bhai|sorry|working))+$/i, "");
 }
 
-function line(person: PersonId, kind: Kind, text: string): string {
-  const options = (LINES[person] ?? LINES.kavya)[kind];
+// Neutral stand-ins for the honest lines, used whenever the returned tag is not "honest".
+const NEUTRAL: Record<PersonId, string[]> = {
+  iyer: ["Noted. State the status in one sentence.", "Recorded. Next, the deadline."],
+  kavya: ["Thanks, I wrote that down!", "Got it! What is the next step?"],
+  arjun: ["Logged. What is the ETA?", "Noted. Next update, please."],
+};
+
+function line(person: PersonId, kind: Kind, text: string, tag: Tag = kind as Tag): string {
+  let options = (LINES[person] ?? LINES.kavya)[kind];
+  if (kind === "honest" && tag !== "honest") options = NEUTRAL[person] ?? NEUTRAL.kavya;
   let h = 0;
   for (let i = 0; i < text.length; i++) h = (h + text.charCodeAt(i)) % 997;
   return options[h % options.length];
 }
 
-export function templateReply(person: PersonId, kind: Kind, text: string): string {
-  return line(person, kind, text);
+export function templateReply(person: PersonId, kind: Kind, text: string, tag?: Tag): string {
+  return line(person, kind, text, tag ?? (kind as Tag));
 }
 
 export function offlineReply(req: ReplyRequest): ReplyResult {
@@ -129,7 +137,7 @@ export function offlineReply(req: ReplyRequest): ReplyResult {
         tag: "excuse",
         excuse_type: "other",
         claims: [{ type: "task_done", value: req.taskId, quote: trimmed }],
-        reply: line(req.personId, "done", text),
+        reply: line(req.personId, "done", text, "excuse"),
         followup: false,
         offline: true,
       };
@@ -139,7 +147,7 @@ export function offlineReply(req: ReplyRequest): ReplyResult {
         tag: "honest",
         excuse_type: null,
         claims: [],
-        reply: line(req.personId, "honest", text),
+        reply: line(req.personId, "honest", text, "honest"),
         followup: false,
         offline: true,
       };
@@ -193,7 +201,7 @@ export function offlineReply(req: ReplyRequest): ReplyResult {
     tag,
     excuse_type: tag === "excuse" ? (excuse ?? "other") : null,
     claims: followup ? [] : claims,
-    reply: line(req.personId, followup ? "followup" : saidDone ? "done" : tag, text),
+    reply: line(req.personId, followup ? "followup" : saidDone ? "done" : tag, text, tag),
     followup,
     offline: true,
   };

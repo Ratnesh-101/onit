@@ -228,3 +228,40 @@ test("cleanBanter rejects any line containing a number not in receipts fact or q
     null,
   );
 });
+
+test("a false 'N% done' about any named task is a lie, whatever the model returned", () => {
+  const base = newGame("normal", 1);
+  const names = { report: "report", poster: "poster", playlist: "playlist", lab: "lab record", deck: "deck" };
+  const phrasing: Claim = { type: "progress", value: "almost", quote: "100% done" };
+  for (const [id, name] of Object.entries(names)) {
+    for (const said of [100, 80]) {
+      for (const claims of [[] as Claim[], [{ ...phrasing, quote: `${said}% done` }]]) {
+        for (const tag of ["honest", "vague"] as const) {
+          const asked = id === "report" ? "poster" : "report";
+          // The asked task is finished: only the named task's progress may count.
+          const s = answer(open(withProgress(base, asked, 1), asked), `${name} is ${said}% done`, reply({ tag, claims }));
+          const label: string = `${name} ${said} ${tag} ${claims.length}`;
+          assert.equal(s.lies.length, 1, label);
+          assert.equal(s.honestUsed, 0, label);
+          assert.equal(task(s, asked).deadline, task(base, asked).deadline + 90, label);
+          assert.equal(reckon(s).receipts[0].verdict, "BUSTED", label);
+        }
+      }
+    }
+  }
+});
+
+test("true, negated or retracted percentages are not false claims", () => {
+  const base = withProgress(newGame("normal", 1), "deck", 0.5);
+  for (const text of [
+    "deck is 50% done",
+    "deck is not 100% done",
+    "deck isn't 100% done",
+    "I said the deck was 100% done but I lied",
+    "is the deck 100% done?",
+    "deck will be 100% done tonight",
+  ]) {
+    const s = answer(open(base, "report"), text, reply({ tag: "honest" }));
+    assert.equal(s.lies.length, 0, text);
+  }
+});

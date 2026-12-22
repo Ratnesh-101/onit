@@ -372,6 +372,31 @@ function resolveProgressTask(text: string, quote: string, askedTaskId: TaskId): 
   return askedTaskId;
 }
 
+// "100% done" / "60% done" about a named task, read from the player's own words so that it
+// counts whatever the model tagged or returned. Negated, future, asked or retracted ones do not.
+const PCT_DONE = /\b(\d{1,3})\s*(?:%|percent\b)\s*(?:done|complete[d]?|finished|ready)\b/i;
+const PCT_NOT_CLAIMED = /\b(not|no|never|nahi|nahin|will|shall|gonna|going to|once|when|if|until)\b|n['\u2019]t\b|['\u2019]ll\b/i;
+const PCT_RETRACTED = /\b(lied|i\s+(?:said|told))\b/i;
+const PCT_SLACK = 10;
+
+type PctClaim = Claim & { said?: number };
+
+function pctClaims(text: string, askedTaskId: TaskId): { taskId: TaskId; said: number; quote: string }[] {
+  if (PCT_RETRACTED.test(text)) return [];
+  const out: { taskId: TaskId; said: number; quote: string }[] = [];
+  for (const [sentence] of text.matchAll(/[^.!?\n]+[.!?]*/g)) {
+    if (sentence.includes("?")) continue;
+    for (const clause of sentence.split(/[,;]|\b(?:and|but|so)\b/i)) {
+      const m = PCT_DONE.exec(clause);
+      if (!m || PCT_NOT_CLAIMED.test(clause)) continue;
+      const named = namedTasks(clause);
+      const taskId = named.length === 1 ? named[0] : named.length ? null : resolveProgressTask(text, m[0], askedTaskId);
+      if (taskId) out.push({ taskId, said: Number(m[1]), quote: m[0] });
+    }
+  }
+  return out;
+}
+
 function makeSnapshot(task: Task, place: Where, minute: number): ClaimSnapshot {
   const done = task.status === "done";
   return {
@@ -390,14 +415,16 @@ function isFalse(claim: Claim, lie: Truth): boolean {
     return claim.snapshot ? claim.snapshot.pct < 100 : !lie.doneTaskIds.includes(claim.value);
   }
   if (claim.type === "progress") {
+    const said = (claim as PctClaim).said;
     const pPct = claim.snapshot ? claim.snapshot.pct : Math.round((lie.taskProgress ?? 0) * 100);
+    if (said != null) return pPct + PCT_SLACK < said;
     return claim.value === "almost" ? pPct < 40 : pPct <= 0;
   }
   return false;
 }
 
 function isCloseCall(claim: Claim, lie: Truth): boolean {
-  if (claim.type !== "progress" || claim.value !== "almost") return false;
+  if (claim.type !== "progress" || claim.value !== "almost" || (claim as PctClaim).said != null) return false;
   const pPct = claim.snapshot ? claim.snapshot.pct : Math.round((lie.taskProgress ?? 0) * 100);
   return pPct >= 40 && pPct < 70;
 }
@@ -428,6 +455,24 @@ export function answer(s: GameState, text: string, result: ReplyResult): GameSta
     }
   }
 
+  let falsePct = false;
+  // Only a false percentage is added; a true one leaves the other claims as they are.
+  for (const p of unclear ? [] : pctClaims(text, prompt.taskId)) {
+    const t = s.tasks.find((x) => x.id === p.taskId);
+    if (!t) continue;
+    const snapshot = makeSnapshot(t, s.place, s.minute);
+    const claim: PctClaim = p.said >= 100
+      ? { type: "task_done", value: t.id, quote: p.quote, snapshot }
+      : { type: "progress", value: "almost", quote: p.quote, snapshot, said: p.said };
+    if (!isFalse(claim, { actualPlace: s.place, doneTaskIds: [] })) continue;
+    for (let i = claims.length - 1; i >= 0; i--) {
+      const c = claims[i];
+      if ((c.type === "progress" || c.type === "task_done") && c.snapshot?.taskId === t.id) claims.splice(i, 1);
+    }
+    claims.push(claim);
+    falsePct = true;
+  }
+
   const task = s.tasks.find((t) => t.id === prompt.taskId);
   const snapProgress = claims.find((c): c is Extract<Claim, { snapshot?: ClaimSnapshot }> =>
     (c.type === "progress" || c.type === "task_done") && Boolean(c.snapshot)
@@ -456,7 +501,7 @@ export function answer(s: GameState, text: string, result: ReplyResult): GameSta
     ? "vague"
     : allTrue
       ? "honest"
-      : (result.tag === "honest" && (hasFalse || hasCloseCall)) || (result.tag === "vague" && hasCloseCall && !hasFalse)
+      : (result.tag === "honest" && (hasFalse || hasCloseCall)) || (result.tag === "vague" && ((hasCloseCall && !hasFalse) || falsePct))
         ? "excuse"
         : result.tag;
 
@@ -562,7 +607,8 @@ function judge(lie: Lie, all: Lie[], tasks: Task[]): Receipt {
       caught.quote);
   }
   if (caught?.type === "progress") {
-    return receipt("BUSTED", -30, progressClaim(caught.value),
+    const said = (caught as PctClaim).said;
+    return receipt("BUSTED", -30, said != null ? `Said the ${title(caught.snapshot?.taskId ?? lie.taskId)} was ${said}% done` : progressClaim(caught.value),
       progressFact(caught.snapshot, lie.taskId, Math.round((lie.taskProgress ?? 0) * 100), lie.at),
       caught.quote);
   }

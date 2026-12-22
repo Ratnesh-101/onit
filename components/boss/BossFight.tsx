@@ -92,6 +92,7 @@ export default function BossFight({ setup, onDone }: Props) {
   const artReady = useRef(false); // art.ts reads its manifest only after loadBossArt resolves
   const truthMs = useRef(0); // truth-break time left, counted in fixed steps (hidden tabs do not run it)
   const truthLeftShown = useRef(TRUTH_SECONDS);
+  const truthOpenedAt = useRef(0);
   const verdictRef = useRef<Verdict | null>(null);
   const busyRef = useRef(false);
   const answerRef = useRef("");
@@ -124,6 +125,9 @@ export default function BossFight({ setup, onDone }: Props) {
 
     const onMode = (f: Fight, now: number) => {
       if (f.mode === "truth") {
+        keys.current = { left: false, right: false, down: false, jumpHeld: false };
+        edges.current = { jump: false, slash: false, dash: false, chai: false };
+        truthOpenedAt.current = performance.now();
         truthMs.current = TRUTH_SECONDS * 1000;
         truthLeftShown.current = TRUTH_SECONDS;
         setTruthIdx(f.truthIndex);
@@ -161,7 +165,8 @@ export default function BossFight({ setup, onDone }: Props) {
 
     const onKey = (e: KeyboardEvent, down: boolean) => {
       const target = e.target as HTMLElement | null;
-      if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA")) return;
+      // keyup still goes through, so a key released while typing is not left held
+      if (down && target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA")) return;
       const k = keys.current;
       const ed = edges.current;
       let handled = true;
@@ -502,6 +507,11 @@ export default function BossFight({ setup, onDone }: Props) {
                     value={answer}
                     disabled={busy}
                     placeholder={lie ? "type the truth" : "no"}
+                    onKeyDown={(e) => {
+                      // swallow stray fight keys (a last J from slashing) as the box opens
+                      const typing = e.key.length === 1 || e.key === "Backspace" || e.key === "Delete";
+                      if (typing && performance.now() - truthOpenedAt.current < 300) e.preventDefault();
+                    }}
                     onChange={(e) => {
                       answerRef.current = e.target.value;
                       setAnswer(e.target.value);
