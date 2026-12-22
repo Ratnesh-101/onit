@@ -2,6 +2,7 @@
 // All numbers come from contract.ts. Fixed step; step() is a no-op unless mode === "fight".
 // Boss position convention: boss.x = centre x, boss.y = feet y (same as the player).
 
+import { FLAGS } from "../flags.ts";
 import { ARENA, BOSS, CHAI_BY_FOOD, DAMAGE_BY_STRENGTH, HEARTS_BY_FOOD, HZ, P, WEAPONS } from "./contract.ts";
 import type { Boss, Fight, FightSetup, Hazard, Input, Player, Rect } from "./contract.ts";
 import { bossStep } from "./ai.ts";
@@ -64,7 +65,8 @@ function sweep<T>(arr: T[], keep: (v: T) => boolean): void {
 }
 
 export function finalDamage(setup: FightSetup): number {
-  return DAMAGE_BY_STRENGTH[setup.stats.strength] * WEAPONS[setup.weapon].mult;
+  const raw = DAMAGE_BY_STRENGTH[setup.stats.strength] * WEAPONS[setup.weapon].mult;
+  return FLAGS.fairWeakBuild ? Math.max(P.minHitDamage, raw) : raw;
 }
 
 export function createFight(setup: FightSetup): Fight {

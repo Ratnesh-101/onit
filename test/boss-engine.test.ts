@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { FLAGS } from "../lib/flags.ts";
 import { ARENA, BOSS, P } from "../lib/boss/contract.ts";
 import type { Fight, FightSetup, Hazard, Input } from "../lib/boss/contract.ts";
 import { createFight, finalDamage, resolveTruth, step } from "../lib/boss/engine.ts";
@@ -41,9 +42,19 @@ test("createFight: hearts, chai and boss HP come from the setup", () => {
   assert.equal(g.mode, "fight");
 });
 
-test("finalDamage is strength times weapon multiplier", () => {
-  assert.equal(finalDamage(setup({ stats: { food: 0, strength: 2, focus: 0 }, weapon: "mythical" })), 3);
-  assert.equal(finalDamage(setup({ stats: { food: 0, strength: 0, focus: 0 }, weapon: "broken" })), 0.8);
+test("finalDamage is strength times weapon multiplier with a fair floor when enabled", () => {
+  const prev = FLAGS.fairWeakBuild;
+  try {
+    FLAGS.fairWeakBuild = true;
+    assert.equal(finalDamage(setup({ stats: { food: 0, strength: 2, focus: 0 }, weapon: "mythical" })), 3);
+    assert.equal(finalDamage(setup({ stats: { food: 0, strength: 0, focus: 0 }, weapon: "broken" })), 1.8);
+
+    FLAGS.fairWeakBuild = false;
+    assert.equal(finalDamage(setup({ stats: { food: 0, strength: 2, focus: 0 }, weapon: "mythical" })), 3);
+    assert.equal(finalDamage(setup({ stats: { food: 0, strength: 0, focus: 0 }, weapon: "broken" })), 0.8);
+  } finally {
+    FLAGS.fairWeakBuild = prev;
+  }
 });
 
 test("running covers 260 px per second", () => {
@@ -211,7 +222,7 @@ test("a slash damages the boss once per slashId", () => {
   // a new slash hits again once cooldown is done
   run(f, none, 0.35);
   step(f, hold({ slash: true }), DT);
-  assert.equal(f.boss.hp, hp0 - 2 * dmg, "new slash hits");
+  assert.equal(f.boss.hp, hp0 - dmg - dmg, "new slash hits");
 });
 
 test("a landed hit triggers hit-stop", () => {

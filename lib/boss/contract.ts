@@ -34,7 +34,7 @@ export const P = {
   dashDist: 160, dashTime: 0.18, dashCooldown: 0.6, // invincible while dashing
   slashReach: 70, slashEvery: 0.32, slashActive: 0.1,
   hitStop: 0.06, iframes: 1.0, chaiTime: 0.8,
-  waveDamage: 3, reflectDamage: 2, dashCutDamage: 2,
+  waveDamage: 3, reflectDamage: 2, dashCutDamage: 2, minHitDamage: 1.8,
 };
 export const BOSS = {
   w: 110, h: 300,
