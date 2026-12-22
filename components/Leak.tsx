@@ -55,11 +55,13 @@ export default function Leak({ lines, receipts, title = GROUP_NAME, onDone }: Pr
   const [dots, setDots] = useState(false);
   const [panel, setPanel] = useState(false);
   const [ready, setReady] = useState(false);
+  const [bustedFreeze, setBustedFreeze] = useState(false);
   const feed = useRef<HTMLDivElement>(null);
   const finished = useRef(false);
   const next = lines[seen.length] as ChatLine | undefined;
   const prev = seen.at(-1);
   const total = receipts.reduce((sum, r) => sum + r.trustChange, 0);
+  const hasBusted = receipts.some((r) => r.verdict === "BUSTED");
 
   const advance = useCallback(() => {
     setDots(false);
@@ -93,9 +95,16 @@ export default function Leak({ lines, receipts, title = GROUP_NAME, onDone }: Pr
   // Continue unlocks a moment after the end, so mashing a key never skips the receipts.
   useEffect(() => {
     if (!panel) return;
+    if (hasBusted) {
+      setBustedFreeze(true);
+    }
+    const freezeTimer = hasBusted ? setTimeout(() => setBustedFreeze(false), 450) : null;
     const timer = setTimeout(() => setReady(true), ARM_MS);
-    return () => clearTimeout(timer);
-  }, [panel]);
+    return () => {
+      if (freezeTimer) clearTimeout(freezeTimer);
+      clearTimeout(timer);
+    };
+  }, [hasBusted, panel]);
 
   const done = useCallback(() => {
     if (finished.current) return;
@@ -121,7 +130,13 @@ export default function Leak({ lines, receipts, title = GROUP_NAME, onDone }: Pr
   }, [seen, dots]);
 
   return (
-    <div className={styles.overlay} onClick={panel ? undefined : skip} role="dialog" aria-modal="true" aria-label={title}>
+    <div
+      className={`${styles.overlay} ${bustedFreeze ? styles.bustedZoom : ""}`}
+      onClick={panel ? undefined : skip}
+      role="dialog"
+      aria-modal="true"
+      aria-label={title}
+    >
       <section className={styles.phone}>
         <header className={styles.header}>
           <div className={styles.stack}>
@@ -200,6 +215,12 @@ export default function Leak({ lines, receipts, title = GROUP_NAME, onDone }: Pr
           </ol>
           <p className={styles.total}>{total === 0 ? "NOTHING PROVED. THIS TIME." : `TOTAL ${total} TRUST`}</p>
         </aside>
+      )}
+
+      {bustedFreeze && (
+        <div className={styles.bustedStamp} aria-hidden="true">
+          BUSTED
+        </div>
       )}
     </div>
   );

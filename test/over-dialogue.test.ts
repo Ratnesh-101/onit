@@ -9,6 +9,7 @@ import {
   canVouch,
   coverLine,
   greet,
+  readLieAloud,
   vouchLine,
   whatsGoingOn,
 } from "../lib/over/dialogue.ts";
@@ -126,9 +127,10 @@ test("dialogue: whatsGoingOn built only from live GameState", () => {
     lies: [],
   };
   const outA = whatsGoingOn("meera", stateA);
+  assert.ok(!outA.startsWith("Meera:"), `should not prefix speaker name: ${outA}`);
   assert.ok(outA.includes("Prof Iyer"), `expected Prof Iyer in: ${outA}`);
   assert.ok(outA.includes("12:00"), `expected earliest deadline 12:00 in: ${outA}`);
-  assert.ok(outA.includes("0 lies"), `expected 0 lies in: ${outA}`);
+  assert.ok(!outA.includes("0 lies"), `0 lies should be kind, not '0 lies': ${outA}`);
   checkStyle(outA);
 
   const stateB: GameState = {
@@ -165,7 +167,13 @@ test("dialogue: whatsGoingOn built only from live GameState", () => {
     lies: [],
   };
   const outC = whatsGoingOn("chotu", stateNoneOpen);
+  assert.ok(!outC.startsWith("Chotu:"), `should not prefix speaker name: ${outC}`);
   assert.ok(outC.includes("Arjun"), `expected Arjun in: ${outC}`);
   assert.ok(outC.toLowerCase().includes("no open tasks"), `expected no open tasks in: ${outC}`);
   checkStyle(outC);
+
+  const aloud = readLieAloud("chotu", "I'm in class", "cafe");
+  assert.ok(aloud.includes("It says 'I'm in class'."), aloud);
+  assert.ok(aloud.includes("cafe"), aloud);
+  checkStyle(aloud);
 });

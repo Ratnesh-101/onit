@@ -1,5 +1,5 @@
 import type { NpcId } from "./types.ts";
-import type { GameState, PersonId, PlaceId } from "../types.ts";
+import type { GameState, PersonId, PlaceId, Where } from "../types.ts";
 import { PEOPLE } from "../content.ts";
 import { workedAt, type Log } from "./log.ts";
 import { NPCS } from "./npc.ts";
@@ -84,8 +84,12 @@ export function whatsGoingOn(npc: NpcId, state: GameState): string {
     } else {
       parts.push(`Next thing is due at ${due}, so move.`);
     }
-    parts.push(`You are at ${lies} ${lieWord} already.`);
-    parts.push(`Not cool, man.`);
+    if (lies === 0) {
+      parts.push(`You are keeping it honest so far, good stuff.`);
+    } else {
+      parts.push(`You are at ${lies} ${lieWord} already.`);
+      parts.push(`Not cool, man.`);
+    }
   } else if (npc === "meera") {
     parts.push(`You should know that ${angry} is very angry.`);
     if (due === null) {
@@ -93,8 +97,12 @@ export function whatsGoingOn(npc: NpcId, state: GameState): string {
     } else {
       parts.push(`The next deadline is at ${due}.`);
     }
-    parts.push(`Also, you have told ${lies} ${lieWord}.`);
-    parts.push(`Please be careful.`);
+    if (lies === 0) {
+      parts.push(`You have been completely honest so far. Keep it up.`);
+    } else {
+      parts.push(`Also, you have told ${lies} ${lieWord}.`);
+      parts.push(`Please be careful.`);
+    }
   } else {
     parts.push(`Arre, ${angry} is angry with you, beta.`);
     if (due === null) {
@@ -102,9 +110,29 @@ export function whatsGoingOn(npc: NpcId, state: GameState): string {
     } else {
       parts.push(`Next work is due at ${due}.`);
     }
-    parts.push(`And ${lies} ${lieWord}, hmm? Careful now.`);
+    if (lies === 0) {
+      parts.push(`No tall tales today, beta. Good job.`);
+    } else {
+      parts.push(`And ${lies} ${lieWord}, hmm? Careful now.`);
+    }
   }
-  return say(npc, parts.join(" "));
+  return parts.join(" ");
+}
+
+function cutLieQuote(text: string): string {
+  return text.length <= 28 ? text : `${text.slice(0, 28)}...`;
+}
+
+export function readLieAloud(npc: NpcId, lieText: string, place: Where): string {
+  const quote = cutLieQuote(lieText);
+  const placeName = place === "outside" ? "campus" : place;
+  if (npc === "rohan") {
+    return `It says '${quote}'. Bro, you are in my ${placeName}.`;
+  }
+  if (npc === "meera") {
+    return `It says '${quote}'. You are in my ${placeName}.`;
+  }
+  return `It says '${quote}'. Beta, you are in my ${placeName}.`;
 }
 
 export function canCover(used: boolean): boolean {

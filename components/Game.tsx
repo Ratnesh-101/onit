@@ -3,14 +3,19 @@
 import { Component, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { PEOPLE } from "../lib/content.ts";
+import { applyOwned } from "../lib/finale.ts";
 import { buildCard, buildEnding, buildLeak, GROUP_NAME } from "../lib/leak.ts";
 import type { ChatLine } from "../lib/leak.ts";
+import { setLayers, startMusic, stopMusic } from "../lib/music.ts";
 import { answer, expire, newGame, reckon, tick } from "../lib/rules.ts";
 import { isMuted, play, setMuted } from "../lib/sound.ts";
 import type { GameState, Mode, PersonId, Receipt, ReplyResult, Where } from "../lib/types.ts";
+import BustedFlash from "./BustedFlash.tsx";
 import EndCard from "./EndCard.tsx";
 import Hud from "./Hud.tsx";
+import IntroCard from "./IntroCard.tsx";
 import Leak from "./Leak.tsx";
+import Meeting from "./Meeting.tsx";
 import OverGame from "./over/OverGame.tsx";
 import Phone from "./Phone.tsx";
 import type { Chats, Msg } from "./Phone.tsx";
@@ -71,8 +76,11 @@ export default function Game() {
   const [runId, setRunId] = useState(0);
   const [chats, setChats] = useState<Chats>(emptyChats);
   const [overlay, setOverlay] = useState<Overlay>(null);
+  const [meetingDone, setMeetingDone] = useState(false);
   const [showCard, setShowCard] = useState(false);
   const [offline, setOffline] = useState(false);
+  const [met, setMet] = useState<PersonId[]>([]);
+  const [flashed, setFlashed] = useState<Receipt[] | null>(null);
   const [notice, setNotice] = useState("");
   const [quiet, setQuiet] = useState(false);
   const [plain, setPlain] = useState(false);
@@ -114,16 +122,23 @@ export default function Game() {
     setQuiet(isMuted());
     setChats(emptyChats());
     setOverlay(null);
+    setMet([]);
+    setFlashed(null);
+    setMeetingDone(false);
     setShowCard(false);
     setOffline(false);
     setNotice("");
+    setLayers(0);
+    startMusic();
     setGame({ ...newGame(mode, seedFor(mode)), place: "hostel" });
   }, []);
 
   const toTitle = useCallback(() => {
     run.current += 1;
     openPhone.current = "";
+    stopMusic();
     setOverlay(null);
+    setMeetingDone(false);
     setGame(null);
   }, []);
 
@@ -260,12 +275,26 @@ export default function Game() {
   };
 
   const ended = !!game?.over && !overlay;
+  const showMeeting = ended && game?.over === "won" && !meetingDone;
+  const showEndingChat = ended && !showMeeting && !showCard;
+
+  useEffect(() => {
+    setLayers(game ? game.lies.length : 0);
+  }, [game?.lies.length]);
+
+  useEffect(() => {
+    return () => stopMusic();
+  }, []);
+
   // Played once the last leak is closed, so the sound never gives the result away early.
   useEffect(() => {
-    if (ended) play(game?.over === "won" ? "win" : "lose");
+    if (ended) {
+      stopMusic();
+      play(game?.over === "won" ? "win" : "lose");
+    }
   }, [ended, runId]);
 
-  const ending = useMemo(() => (ended && game ? buildEnding(game, said.current) : []), [ended, runId]);
+  const ending = useMemo(() => (showEndingChat && game ? buildEnding(game, said.current) : []), [showEndingChat, runId]);
 
   if (!game) return <Title onStart={start} />;
 
@@ -307,7 +336,12 @@ export default function Game() {
         <Hud game={game} offline={offline} />
       </div>
 
-      {phoneOpen && game.activeText && (
+      {phoneOpen && game.activeText && !met.includes(game.activeText.personId) && (
+        <IntroCard key={`${runId}-${game.activeText.personId}`} who={game.activeText.personId}
+          onDone={() => setMet((m) => [...m, game.activeText!.personId])} />
+      )}
+
+      {phoneOpen && game.activeText && met.includes(game.activeText.personId) && (
         <div className={styles.layer} data-testid="phone">
           <Phone key={phoneKey} prompt={game.activeText} followupUsed={game.followupUsed}
             minute={game.minute} chats={chats} onMessage={onMessage} onAnswer={onAnswer} onExpire={onExpire} />
@@ -316,14 +350,29 @@ export default function Game() {
 
       {overlay && (
         <div className={styles.layer} data-testid="leak">
-          {overlay.lines ? (
+          {overlay.lines && flashed !== overlay.receipts && overlay.receipts.some((r) => r.verdict === "BUSTED") ? (
+            <BustedFlash quote={overlay.receipts.find((r) => r.verdict === "BUSTED")!.quote}
+              onDone={() => setFlashed(overlay.receipts)} />
+          ) : overlay.lines ? (
             <Leak lines={overlay.lines} receipts={overlay.receipts} title={GROUP_NAME} onDone={() => setOverlay(null)} />
           ) : (
             <div className={styles.buzz} role="status">Your phone is buzzing. A new group.</div>
           )}
         </div>
       )}
-      {ended && (
+      {showMeeting && game && (
+        <div className={styles.layer} data-testid="meeting-layer">
+          <Meeting
+            key={runId}
+            lies={game.lies}
+            onResolve={(ownedIds) => {
+              setGame((g) => (g ? applyOwned(g, ownedIds) : g));
+              setMeetingDone(true);
+            }}
+          />
+        </div>
+      )}
+      {showEndingChat && (
         <div className={styles.layer} data-testid="leak">
           {/* In No Lies the first lie ends the run on the spot, so its receipt is shown here. */}
           <Leak key={runId} lines={ending} receipts={game.mode === "nolies" ? game.receipts : NO_RECEIPTS}

@@ -1,0 +1,162 @@
+.card {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 18px;
+  padding: 24px;
+  background: color-mix(in srgb, var(--line) 88%, transparent);
+  color: var(--white);
+  font-family: var(--font);
+  cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+}
+
+.card::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: repeating-linear-gradient(
+    to bottom,
+    transparent 0 2px,
+    color-mix(in srgb, var(--line) 35%, transparent) 2px 4px
+  );
+}
+
+.frame {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: min(420px, 100%);
+  padding: 26px 28px 22px;
+  background: var(--panel);
+  border: 4px solid var(--line);
+  box-shadow:
+    0 0 0 4px var(--white),
+    12px 12px 0 0 color-mix(in srgb, var(--line) 60%, transparent);
+  animation: pop 0.18s steps(3, end) both;
+}
+
+.card:active .frame {
+  filter: brightness(0.92);
+}
+
+.avatarWrap {
+  display: grid;
+  place-items: center;
+  padding: 8px;
+  background: var(--panel-2);
+  border: 4px solid var(--line);
+  image-rendering: pixelated;
+}
+
+.name {
+  margin: 16px 0 8px;
+  font-size: 26px;
+  font-weight: 700;
+  letter-spacing: 3px;
+  text-transform: uppercase;
+  text-align: center;
+  color: var(--gold);
+  text-shadow: 3px 3px 0 var(--line);
+}
+
+.title {
+  margin: 0 0 16px;
+  padding: 4px 12px;
+  border: 2px solid var(--line);
+  background: var(--panel-2);
+  font-size: 11px;
+  letter-spacing: 2px;
+  text-transform: uppercase;
+  color: var(--lime);
+}
+
+.quote {
+  margin: 0;
+  padding: 10px 14px;
+  max-width: 44ch;
+  border: 2px solid var(--line);
+  background: var(--panel-2);
+  font-size: 13px;
+  line-height: 1.7;
+  text-align: center;
+  color: var(--mist);
+}
+
+.quote::before {
+  content: "\00AB  ";
+  color: var(--gold);
+}
+
+.quote::after {
+  content: "  \00BB";
+  color: var(--gold);
+}
+
+.timer {
+  width: 100%;
+  height: 6px;
+  margin-top: 20px;
+  background: var(--gold);
+  transform-origin: left center;
+  animation: drain 1.2s steps(12, end) forwards;
+}
+
+.hint {
+  margin: 0;
+  font-size: 11px;
+  letter-spacing: 2px;
+  text-transform: uppercase;
+  color: var(--mist);
+  animation: blink 1.2s infinite;
+}
+
+@keyframes pop {
+  from {
+    transform: scale(0.55);
+  }
+  to {
+    transform: scale(1);
+  }
+}
+
+@keyframes drain {
+  from {
+    transform: scaleX(1);
+  }
+  to {
+    transform: scaleX(0);
+  }
+}
+
+@keyframes blink {
+  0%,
+  60% {
+    opacity: 1;
+  }
+  61%,
+  100% {
+    opacity: 0.35;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .frame {
+    animation: none;
+  }
+  .timer {
+    display: none;
+  }
+  .hint {
+    animation: none;
+    opacity: 0.7;
+  }
+}

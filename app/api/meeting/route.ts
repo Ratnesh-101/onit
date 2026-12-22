@@ -1,0 +1,101 @@
+import { PEOPLE } from "../../../lib/content.ts";
+import {
+  meetingSystemPrompt,
+  meetingUserPrompt,
+  offlineMeeting,
+  parseMeetingResponse,
+  type MeetingLie,
+} from "../../../lib/finale.ts";
+import { complete } from "../../../lib/llm.ts";
+import { allowReply } from "../../../lib/ratelimit.ts";
+import type { ExcuseType, PersonId } from "../../../lib/types.ts";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
+const MAX_MESSAGE_LENGTH = 240;
+const MAX_LIES = 20;
+const MAX_LIE_TEXT_LENGTH = 240;
+const VALID_EXCUSES = new Set<string>(["wifi", "health", "family", "transport", "other_work", "tech", "other"]);
+
+function badRequest(): Response {
+  return Response.json({ error: "bad request" }, { status: 400 });
+}
+
+function clientIp(request: Request): string {
+  return (
+    request.headers.get("x-real-ip") ??
+    request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ??
+    "unknown"
+  );
+}
+
+function parseLies(raw: unknown): MeetingLie[] | null {
+  if (!Array.isArray(raw) || raw.length > MAX_LIES) return null;
+
+  const lies: MeetingLie[] = [];
+  for (const item of raw) {
+    if (typeof item !== "object" || item === null) return null;
+    const entry = item as Record<string, unknown>;
+    if (typeof entry.id !== "string" || !entry.id) return null;
+    if (typeof entry.personId !== "string" || !Object.hasOwn(PEOPLE, entry.personId)) return null;
+    if (typeof entry.text !== "string") return null;
+    if (entry.excuseType !== null && entry.excuseType !== undefined) {
+      if (typeof entry.excuseType !== "string" || !VALID_EXCUSES.has(entry.excuseType)) return null;
+    }
+
+    lies.push({
+      id: entry.id,
+      personId: entry.personId as PersonId,
+      text: entry.text.trim().slice(0, MAX_LIE_TEXT_LENGTH),
+      excuseType: (entry.excuseType ?? null) as ExcuseType | null,
+    });
+  }
+
+  return lies;
+}
+
+export async function POST(request: Request): Promise<Response> {
+  let body: unknown;
+  try {
+    body = await request.json();
+  } catch {
+    return badRequest();
+  }
+
+  if (typeof body !== "object" || body === null) return badRequest();
+  const { message, lies } = body as { message?: unknown; lies?: unknown };
+
+  if (typeof message !== "string" || message.length > MAX_MESSAGE_LENGTH) {
+    return badRequest();
+  }
+
+  const validatedLies = parseLies(lies);
+  if (validatedLies === null) return badRequest();
+
+  if (validatedLies.length === 0) {
+    return Response.json({ owned: [], reply: "You're early.", offline: false });
+  }
+
+  if (!message.trim()) {
+    return Response.json({ owned: [], reply: "Silence says enough.", offline: false });
+  }
+
+  if (!allowReply(clientIp(request))) {
+    return Response.json(offlineMeeting(message, validatedLies));
+  }
+
+  try {
+    const out = await complete(meetingSystemPrompt(validatedLies), meetingUserPrompt(message, validatedLies));
+    if (out) {
+      const parsed = parseMeetingResponse(out.text, message, validatedLies);
+      if (parsed) {
+        return Response.json({ ...parsed, offline: false });
+      }
+    }
+  } catch {
+    // Fall through to offline matcher.
+  }
+
+  return Response.json(offlineMeeting(message, validatedLies));
+}

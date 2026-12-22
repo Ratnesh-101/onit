@@ -52,7 +52,9 @@ export function step(
   maps: Record<MapId, TileMap>,
   dtMs: number,
   held: Dir[],
+  stepMs: number = STEP_MS,
 ): { mover: Mover; entered: MapId | null } {
+  const dur = stepMs > 0 ? stepMs : STEP_MS;
   const dt = Math.max(0, dtMs);
   let m: Mover = {
     ...mover,
@@ -97,7 +99,7 @@ export function step(
   // direction stays held) any number of tiles within this frame.
   if (m.stepping) {
     m = { ...m, t: m.t + stepDt };
-    while (m.t >= STEP_MS) {
+    while (m.t >= dur) {
       const arrived: Tile = { x: m.tile.x, y: m.tile.y };
       const door = doorAt(maps[m.map], arrived);
       if (door !== null) {
@@ -118,7 +120,7 @@ export function step(
         m = { ...m, from: arrived, t: 0, stepping: false };
         break;
       }
-      const remaining = m.t - STEP_MS;
+      const remaining = m.t - dur;
       const target = neighbor(arrived, dir);
       if (isBlocked(maps[m.map], target)) {
         m = { ...m, facing: dir, from: arrived, t: 0, stepping: false };
@@ -135,11 +137,12 @@ export function facingTile(mover: Mover): Tile {
   return neighbor(mover.tile, mover.facing);
 }
 
-export function interpolated(mover: Mover): { x: number; y: number } {
+export function interpolated(mover: Mover, stepMs: number = STEP_MS): { x: number; y: number } {
   if (!mover.stepping) {
     return { x: mover.tile.x, y: mover.tile.y };
   }
-  const ratio = mover.t / STEP_MS;
+  const dur = stepMs > 0 ? stepMs : STEP_MS;
+  const ratio = mover.t / dur;
   return {
     x: mover.from.x + (mover.tile.x - mover.from.x) * ratio,
     y: mover.from.y + (mover.tile.y - mover.from.y) * ratio,

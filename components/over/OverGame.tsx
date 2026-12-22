@@ -9,7 +9,15 @@ import { MAPS } from "../../lib/over/maps.ts";
 import { NPCS } from "../../lib/over/npc.ts";
 import { createSession, facedNpc, frame } from "../../lib/over/session.ts";
 import type { Session } from "../../lib/over/session.ts";
+import {
+  checkNpcReadLie,
+  createTrainState,
+  updateTrainState,
+  visibleFollowers,
+} from "../../lib/over/train.ts";
+import type { TrainState } from "../../lib/over/train.ts";
 import type { Dir, NpcId } from "../../lib/over/types.ts";
+import { play } from "../../lib/sound.ts";
 import type { GameState, Where } from "../../lib/types.ts";
 import Overworld from "./Overworld.tsx";
 import styles from "./OverGame.module.css";
@@ -60,10 +68,12 @@ function isInputTarget(target: EventTarget | null): boolean {
 export default function OverGame({ game, paused, onFrame, runId }: Props) {
   const [session, setSession] = useState<Session>(() => createSession(MAPS, START));
   const [dialogue, setDialogue] = useState<DialogueState>(null);
+  const [npcShout, setNpcShout] = useState<{ npcId: NpcId; line: string; untilMs: number } | null>(null);
 
   const sessionRef = useRef<Session>(session);
-  const latestRef = useRef({ game, paused, onFrame, dialogue });
-  latestRef.current = { game, paused, onFrame, dialogue };
+  const trainRef = useRef<TrainState>(createTrainState(START.map, START.tile));
+  const latestRef = useRef({ game, paused, onFrame, dialogue, npcShout });
+  latestRef.current = { game, paused, onFrame, dialogue, npcShout };
 
   const heldRef = useRef<Dir[]>([]);
   const spaceRef = useRef(false);
@@ -88,12 +98,14 @@ export default function OverGame({ game, paused, onFrame, runId }: Props) {
     setDialogue(null);
   }, []);
 
-  // Reset session, dialogue, and log on new run.
+  // Reset session, dialogue, train, and log on new run.
   useEffect(() => {
     const fresh = createSession(MAPS, START);
     sessionRef.current = fresh;
+    trainRef.current = createTrainState(START.map, START.tile);
     setSession(fresh);
     setDialogue(null);
+    setNpcShout(null);
     heldRef.current = [];
     spaceRef.current = false;
     ePressedRef.current = false;
@@ -229,6 +241,20 @@ export default function OverGame({ game, paused, onFrame, runId }: Props) {
         setSession(res.session);
       }
 
+      const trainUpd = updateTrainState(trainRef.current, res.session.mover, g.lies, now);
+      trainRef.current = trainUpd.state;
+      if (trainUpd.spawned > 0) {
+        play("pop");
+      }
+
+      const npcCheck = checkNpcReadLie(trainRef.current, res.session.mover, MAPS, g.lies);
+      if (npcCheck.shout !== null) {
+        trainRef.current = npcCheck.state;
+        setNpcShout({ ...npcCheck.shout, untilMs: now + 4500 });
+      } else if (latestRef.current.npcShout !== null && now >= latestRef.current.npcShout.untilMs) {
+        setNpcShout(null);
+      }
+
       const minute = Math.floor(g.minute);
       const prevPlace = prevPlaceRef.current;
       if (res.place !== prevPlace) {
@@ -263,6 +289,12 @@ export default function OverGame({ game, paused, onFrame, runId }: Props) {
     return () => window.cancelAnimationFrame(raf);
   }, [runId]);
 
+  const { followers, extra: extraFollowers } = visibleFollowers(
+    trainRef.current,
+    game.lies,
+    game.receipts,
+  );
+
   return (
     <div className={styles.wrap} data-testid="over" data-map={session.mover.map} data-x={session.mover.tile.x} data-y={session.mover.tile.y} data-facing={session.mover.facing} data-work={session.work ?? ""} data-step={session.mover.stepping ? 1 : 0}>
       <Overworld
@@ -273,6 +305,10 @@ export default function OverGame({ game, paused, onFrame, runId }: Props) {
         workingTaskId={session.work}
         fast={session.fast}
         fade={session.fade}
+        followers={followers}
+        extraFollowers={extraFollowers}
+        lieCount={game.lies.length}
+        npcShout={npcShout ? { npcId: npcShout.npcId, line: npcShout.line } : null}
       />
 
       {game.banner && (

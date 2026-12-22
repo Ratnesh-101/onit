@@ -2,9 +2,14 @@
 
 import { useEffect, useRef } from "react";
 import type { ReactElement } from "react";
-import type { MapId, Mover, Station, TileMap } from "../../lib/over/types.ts";
+import type { MapId, Mover, NpcId, Station, TileMap } from "../../lib/over/types.ts";
 import { STEP_MS } from "../../lib/over/types.ts";
+import { interpolated } from "../../lib/over/move.ts";
+import { trainStepMs } from "../../lib/over/train.ts";
+import type { Follower } from "../../lib/over/train.ts";
 import type { Task } from "../../lib/types.ts";
+import { drawAtmosphere } from "./atmosphere.ts";
+import { drawFollower, drawFollowerLabel } from "./train.ts";
 import {
   NPC_NAMES,
   TILE_SIZE,
@@ -22,7 +27,6 @@ import {
   drawStation,
   drawTile,
   facingTile,
-  interpMoverTile,
   isNearTile,
   nearestOpenDeadlineDoor,
   taskProgressPct,
@@ -37,6 +41,10 @@ export type OverworldProps = {
   workingTaskId: string | null;
   fast: boolean;
   fade: number;
+  followers?: Follower[];
+  extraFollowers?: number;
+  lieCount?: number;
+  npcShout?: { npcId: NpcId; line: string } | null;
 };
 
 const BG = "#0b0b10";
@@ -51,7 +59,19 @@ function drawFrame(
   now: number,
   props: OverworldProps,
 ): void {
-  const { maps, mover, tasks, minute, workingTaskId, fast, fade } = props;
+  const {
+    maps,
+    mover,
+    tasks,
+    minute,
+    workingTaskId,
+    fast,
+    fade,
+    followers = [],
+    extraFollowers = 0,
+    lieCount = 0,
+    npcShout = null,
+  } = props;
 
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.imageSmoothingEnabled = false;
@@ -61,7 +81,7 @@ function drawFrame(
   const map = maps[mover.map];
   if (!map) return;
 
-  const pos = interpMoverTile(mover);
+  const pos = interpolated(mover, trainStepMs(lieCount));
   const cam = computeCamera(map.w, map.h, pos.x, pos.y, VIEW_W, VIEW_H);
 
   const toScreen = (wx: number, wy: number): { x: number; y: number } => ({
@@ -95,7 +115,11 @@ function drawFrame(
     drawNpc(ctx, npc, npc.at.x * TILE_SIZE, npc.at.y * TILE_SIZE);
   }
 
-  const walkFrame = mover.stepping ? 1 + (Math.floor((mover.t / STEP_MS) * 2) % 2) : 0;
+  for (const f of followers) {
+    drawFollower(ctx, f, f.tile.x * TILE_SIZE, f.tile.y * TILE_SIZE, now);
+  }
+
+  const walkFrame = mover.stepping ? 1 + (Math.floor((mover.t / trainStepMs(lieCount)) * 2) % 2) : 0;
   drawPlayer(
     ctx,
     Math.round(pos.x * TILE_SIZE),
@@ -126,7 +150,18 @@ function drawFrame(
     if (isNearTile(mover.tile, npc.at, 2)) {
       const n = toScreen(npc.at.x * TILE_SIZE + TILE_SIZE / 2, npc.at.y * TILE_SIZE);
       drawSpeechLabel(ctx, n.x, n.y - 12, NPC_NAMES[npc.id]);
+      if (npcShout && npcShout.npcId === npc.id) {
+        drawSpeechLabel(ctx, n.x, n.y - 32, npcShout.line);
+      }
     }
+  }
+
+  // Follower quote labels and +N overflow badge
+  for (let i = 0; i < followers.length; i += 1) {
+    const f = followers[i];
+    const p = toScreen(f.tile.x * TILE_SIZE + TILE_SIZE / 2, f.tile.y * TILE_SIZE);
+    const extra = i === followers.length - 1 ? extraFollowers : 0;
+    drawFollowerLabel(ctx, p.x, p.y - 10, f.quote, f.busted, extra);
   }
 
   // Facing station prompt: "E: <label> 40%"
@@ -177,6 +212,9 @@ function drawFrame(
       drawCampusArrow(ctx, ax, ay, angle, nearest.task.place);
     }
   }
+
+  // Time-of-day atmosphere tint
+  drawAtmosphere(ctx, { minute, mapId: mover.map, width: VIEW_W, height: VIEW_H });
 
   // Black fade overlay (0..1)
   const shade = clamp(fade, 0, 1);

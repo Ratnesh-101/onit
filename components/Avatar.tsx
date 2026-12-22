@@ -116,7 +116,21 @@ export default function Avatar({
       width={size}
       height={size}
       shapeRendering="crispEdges"
+      data-avatar="idle"
+      style={{
+        display: "block",
+        animation: "onit-avatar-bounce 2.2s ease-in-out infinite",
+      }}
     >
+      <style>{`
+        @keyframes onit-avatar-bounce {
+          0%, 100% { transform: translateY(0); }
+          50% { transform: translateY(-2px); }
+        }
+        @media (prefers-reduced-motion: reduce) {
+          [data-avatar="idle"] { animation: none !important; }
+        }
+      `}</style>
       <title>{face.label}</title>
       {cells.map((c) => (
         <rect key={`${c.x}-${c.y}`} x={c.x} y={c.y} width={1} height={1} fill={c.fill} />

@@ -8,15 +8,15 @@ import { newGame } from "../lib/rules.ts";
 
 const NPC_IDS: readonly NpcId[] = ["rohan", "meera", "chotu"];
 
-test("dialogue: greet and whatsGoingOn prefix with NPC name and reflect state", () => {
+test("dialogue: greet prefixes with NPC name, whatsGoingOn omits prefix and is kind at 0 lies", () => {
   const base = newGame("normal", 1);
   for (const id of NPC_IDS) {
     const g = greet(id);
     assert.ok(g.startsWith(`${NPCS[id].name}: `), `greet(${id}) should start with NPC name`);
 
     const info = whatsGoingOn(id, base);
-    assert.ok(info.startsWith(`${NPCS[id].name}: `), `whatsGoingOn(${id}) should start with NPC name`);
-    assert.ok(info.includes("0 lies"), `expected 0 lies in: ${info}`);
+    assert.ok(!info.startsWith(`${NPCS[id].name}: `), `whatsGoingOn(${id}) should not start with NPC name`);
+    assert.ok(!info.includes("0 lies"), `whatsGoingOn(${id}) should be kind at 0 lies: ${info}`);
   }
 });
 

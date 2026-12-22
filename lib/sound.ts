@@ -1,7 +1,7 @@
 // Tiny WebAudio 8-bit synth. No asset files. Safe to import on the server:
 // nothing touches window or AudioContext at module load, and play() never throws.
 
-export type SoundName = "message" | "send" | "typing" | "busted" | "tick" | "done" | "win" | "lose";
+export type SoundName = "message" | "send" | "typing" | "busted" | "tick" | "done" | "win" | "lose" | "pop";
 
 type Wave = "square" | "triangle" | "sawtooth";
 
@@ -49,6 +49,7 @@ const SOUNDS: Record<SoundName, Note[]> = {
     { at: 0.36, freq: 311, dur: 0.18, wave: "sawtooth" },
     { at: 0.54, freq: 262, dur: 0.4, wave: "sawtooth" },
   ],
+  pop: [{ at: 0, freq: 340, glideTo: 680, dur: 0.08, wave: "triangle" }],
 };
 
 let muted = false;

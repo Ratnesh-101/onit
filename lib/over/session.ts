@@ -1,6 +1,7 @@
 import type { GameState, TaskId, Where } from "../types.ts";
 import { createMover, facingTile, step } from "./move.ts";
 import type { Dir, MapId, Mover, Npc, Station, Tile, TileMap } from "./types.ts";
+import { STEP_MS } from "./types.ts";
 
 export type Session = {
   mover: Mover;
@@ -90,7 +91,8 @@ export function frame(
 
   let mover = s.mover;
   if (work === null) {
-    const moved = step(s.mover, maps, dtClamped, input.held);
+    const stepMs = STEP_MS + Math.min(36, game.lies.length * 12);
+    const moved = step(s.mover, maps, dtClamped, input.held, stepMs);
     mover = moved.mover;
     if (moved.entered !== null) {
       return {

@@ -346,13 +346,63 @@
   }
 }
 
+.bustedZoom {
+  animation: bustZoom 0.45s steps(3, end) both;
+  transform-origin: 50% 50%;
+}
+
+.bustedStamp {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+  font-size: clamp(64px, 16vmin, 160px);
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  color: #ff2d55;
+  -webkit-text-stroke: 4px #f4f4f4;
+  text-shadow: 8px 8px 0 #000;
+  animation: bustStampSlam 0.45s steps(4, end) both;
+}
+
+@keyframes bustZoom {
+  0% {
+    transform: scale(1);
+  }
+  40% {
+    transform: scale(1.09);
+  }
+  100% {
+    transform: scale(1.09);
+  }
+}
+
+@keyframes bustStampSlam {
+  0% {
+    opacity: 0;
+    transform: rotate(-12deg) scale(3.5);
+  }
+  35% {
+    opacity: 1;
+    transform: rotate(-12deg) scale(1);
+  }
+  100% {
+    opacity: 1;
+    transform: rotate(-12deg) scale(1);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .row,
   .receipts,
   .receipts li,
   .stamp,
   .quote mark,
-  .dots i {
+  .dots i,
+  .bustedZoom,
+  .bustedStamp {
     animation: none;
   }
 }
