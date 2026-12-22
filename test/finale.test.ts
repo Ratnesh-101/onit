@@ -165,4 +165,25 @@ test("POST /api/meeting validates input, handles empty lies, and runs offline wi
   const offlineBody = (await offlineRes.json()) as { owned: { lie_id: string; quote: string }[]; offline: boolean };
   assert.equal(offlineBody.offline, true);
   assert.deepEqual(offlineBody.owned, [{ lie_id: "lie-1", quote: "I made that up" }]);
+
+  const twoLieRes = await POST(
+    new Request("http://localhost/api/meeting", {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-real-ip": "10.0.0.10" },
+      body: JSON.stringify({
+        message: "I lied. I was not in class. The wifi never died, I made that up.",
+        lies: [
+          { id: "place-lie", personId: "kavya", text: "I am in the classroom right now", excuseType: null },
+          { id: "wifi-lie", personId: "iyer", text: "My wifi died in the hostel", excuseType: "wifi" },
+        ],
+      }),
+    }),
+  );
+  assert.equal(twoLieRes.status, 200);
+  const twoLieBody = (await twoLieRes.json()) as { owned: { lie_id: string; quote: string }[]; offline: boolean };
+  assert.equal(twoLieBody.offline, true);
+  assert.deepEqual(
+    twoLieBody.owned.map((o) => o.lie_id),
+    ["place-lie", "wifi-lie"],
+  );
 });
