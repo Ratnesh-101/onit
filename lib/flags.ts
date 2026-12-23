@@ -9,4 +9,5 @@ export const FLAGS = {
   loudReactions: true, // face pop-up after a reply, loud missed deadlines, 30-minute pulse
   claimBoard: true, // "what you told them" panel; a claim made true before the leak is not punished
   caughtInPerson: true, // after a false place claim they may walk over and check
+  lateLastText: true, // the last text lands about 19:20, not 18:15, so the evening is not empty
 };

@@ -6,7 +6,7 @@ import type { Claim, GameState, ReplyResult, Task, Where } from "../lib/types.ts
 const SEEDS = 200;
 const DT = 0.25;
 const WALK_SECONDS = 3;
-const NEW_FLAGS = ["firstMinute", "loudReactions", "claimBoard", "caughtInPerson"] as const;
+const NEW_FLAGS = ["firstMinute", "loudReactions", "claimBoard", "caughtInPerson", "lateLastText"] as const;
 
 const result = (tag: ReplyResult["tag"], claims: Claim[] = [], excuse: ReplyResult["excuse_type"] = null): ReplyResult => ({
   tag, excuse_type: excuse, claims, reply: "Noted.", followup: false, offline: true,
