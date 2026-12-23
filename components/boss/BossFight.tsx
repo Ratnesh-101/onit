@@ -1065,7 +1065,7 @@ export default function BossFight({ setup, onDone, tour, onQuit, tasks }: Props)
       {paused && (
         <PauseMenu
           screen="boss"
-          rows={buildRows(setup.stats, setup.weapon, tasks)}
+          rows={buildRows(setup.stats, setup.weapon, tasks, bonus.current)}
           controls={CONTROLS}
           onResume={() => setPause(false)}
           onReplayTutorial={replayTutorial}

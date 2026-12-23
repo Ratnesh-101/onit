@@ -10,13 +10,13 @@ export type DayRow = { label: string; value: string; gives: string };
 // What each focus level shows in the fight (lib/boss/art.ts drawForesight).
 const FORESIGHT_SHOWS = ["", ", danger zones shown", ", danger zones and attack icon shown"];
 
-export function buildRows(stats: Stats, weapon: Rarity, tasks?: { done: number; total: number }): DayRow[] {
+export function buildRows(stats: Stats, weapon: Rarity, tasks?: { done: number; total: number }, chaiBonus = 0): DayRow[] {
   const { food, strength, focus } = stats;
   const blade = WEAPONS[weapon];
   const damage = finalDamage({ stats, weapon, lies: [], cracks: 0, chaiBonus: 0, seed: 0 });
   const wields = blade.power === "none" ? `${blade.name}, no special power` : `${blade.name}: ${blade.power}`;
   return [
-    { label: "FOOD", value: `${food}/2`, gives: `${HEARTS_BY_FOOD[food]} hearts, ${CHAI_BY_FOOD[food]} chai` },
+    { label: "FOOD", value: `${food}/2`, gives: `${HEARTS_BY_FOOD[food] + Math.min(2, Math.max(0, chaiBonus))} hearts, ${CHAI_BY_FOOD[food]} chai` },
     { label: "STRENGTH", value: `${strength}/2`, gives: `${Number(damage.toFixed(2))} damage per hit` },
     { label: "FORESIGHT", value: `${focus}/2`, gives: `${WARN_BY_FOCUS[focus]}s attack warning${FORESIGHT_SHOWS[focus]}` },
     tasks

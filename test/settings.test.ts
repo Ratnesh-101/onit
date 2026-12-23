@@ -125,3 +125,11 @@ test("rows give the fight's own numbers", () => {
   assert.equal(last[2].gives, "0.9s attack warning, danger zones and attack icon shown");
   assert.deepEqual(last[3], { label: "WEAPON", value: "COMMON", gives: "Draft, no special power" });
 });
+
+test("the chai a retry adds shows in the hearts, capped like the fight", () => {
+  const stats = { food: 1, strength: 0, focus: 0 } as const;
+  const food = (bonus: number) => buildRows(stats, "common", undefined, bonus)[0].gives;
+  assert.match(food(0), /^4 hearts/);
+  assert.match(food(1), /^5 hearts/);
+  assert.match(food(9), /^6 hearts/);
+});
