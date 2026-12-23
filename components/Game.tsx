@@ -237,6 +237,16 @@ export default function Game() {
     [start],
   );
 
+  // ?day=1 (the story's "Play the full day") goes straight into a normal day, once: the URL is
+  // cleaned first, so a reload opens the title.
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    if (url.searchParams.get("day") !== "1") return;
+    url.searchParams.delete("day");
+    window.history.replaceState(window.history.state, "", url.pathname + url.search + url.hash);
+    requestStart("normal");
+  }, [requestStart]);
+
   const toTitle = useCallback(() => {
     run.current += 1;
     openPhone.current = "";

@@ -20,7 +20,7 @@ export function buildRows(stats: Stats, weapon: Rarity, tasks?: { done: number; 
     { label: "STRENGTH", value: `${strength}/2`, gives: `${Number(damage.toFixed(2))} damage per hit` },
     { label: "FORESIGHT", value: `${focus}/2`, gives: `${WARN_BY_FOCUS[focus]}s attack warning${FORESIGHT_SHOWS[focus]}` },
     tasks
-      ? { label: "TASKS DONE", value: `${tasks.done}/${tasks.total}`, gives: wields }
+      ? { label: "TASKS DONE", value: `${tasks.done}/${tasks.total}`, gives: `Weapon: ${wields}` }
       : { label: "WEAPON", value: weapon.toUpperCase(), gives: wields },
   ];
 }

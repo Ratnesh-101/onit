@@ -17,6 +17,7 @@ import { clock } from "./Hud.tsx";
 import { getReply } from "./Phone.tsx";
 import type { Chats, Msg } from "./Phone.tsx";
 import styles from "./Battle.module.css";
+import hints from "./PauseMenu.module.css";
 
 const ENTER_MS = 800;
 const FUSE_MS = 12000;
@@ -242,7 +243,7 @@ export default function Battle({ game, prompt, followupUsed, minute, chats, onMe
             <div className={styles.result} role="status">
               <b>{move.line1}</b>
               <p>{move.line2}</p>
-              <button type="button" onClick={close}>Skip (E)</button>
+              <button type="button" onClick={close}>Skip<span className={hints.keyHint}> (E)</span></button>
             </div>
           ) : (
             <>

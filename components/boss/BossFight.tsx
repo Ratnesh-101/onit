@@ -37,6 +37,10 @@ type WinStage = "kneel" | "ready" | "slashed" | "silence" | "drop";
 
 const TRUTH_SECONDS = BOSS.truthSeconds;
 const TOUR_TRUTH_SECONDS = 30;
+// Autopilot's own answer in the story: its one lie is always about the report, which is at 0%.
+const AUTO_ANSWER = "I haven't started the report, sir. It is at 0%.";
+const AUTO_TYPE_MS = 2000;
+const AUTO_PRESS_MS = 3000;
 const STATUS_MS = 1000;
 const JUDGE_TIMEOUT_MS = 9500; // longer than the server's 8.5 s provider chain
 const RETRY_MS = 2000;
@@ -172,6 +176,7 @@ export default function BossFight({ setup, onDone, tour, onQuit, tasks }: Props)
   const verdictRef = useRef<Verdict | null>(null);
   const busyRef = useRef(false);
   const answerRef = useRef("");
+  const playerTyped = useRef(false); // the player touched this truth box: autopilot leaves it alone
   const timers = useRef<number[]>([]);
   const winStageRef = useRef<WinStage>("kneel");
   const cardRef = useRef<{ hearts: number; seconds: number } | null>(null);
@@ -339,6 +344,7 @@ export default function BossFight({ setup, onDone, tour, onQuit, tasks }: Props)
         setTruthLeft(seconds);
         submittedRef.current = "";
         answerRef.current = "";
+        playerTyped.current = false;
         setAnswer("");
         verdictRef.current = null;
         setVerdict(null);
@@ -759,6 +765,34 @@ export default function BossFight({ setup, onDone, tour, onQuit, tasks }: Props)
     void navigator.clipboard?.writeText(text).then(() => setCopied(true), () => setCopied(false));
   }
 
+  // ---- tour autopilot ----
+  // One pending step at a time; turning autopilot off, or the screen changing, cancels it.
+  const auto = !!tour?.autopilot;
+  // type the truth, then say it
+  useEffect(() => {
+    if (!auto || overlay !== "truth" || verdict || busy || playerTyped.current) return;
+    const mine = truthIdx >= 0 ? AUTO_ANSWER : "no";
+    const timer = window.setTimeout(() => {
+      if (playerTyped.current) return;
+      if (answerRef.current === mine) return submitTruth();
+      answerRef.current = mine;
+      setAnswer(mine);
+    }, AUTO_TYPE_MS);
+    return () => window.clearTimeout(timer);
+  }, [auto, overlay, verdict, busy, answer, truthIdx]);
+  // "see the story" and "honestly, I can't"
+  useEffect(() => {
+    if (!auto || !mainReady) return;
+    const timer = window.setTimeout(() => pressMainRef.current(), AUTO_PRESS_MS);
+    return () => window.clearTimeout(timer);
+  }, [auto, mainReady, overlay]);
+  // an upright phone holds the fight behind the "turn your phone" prompt
+  useEffect(() => {
+    if (!auto || !portrait || rotateDismissed) return;
+    const timer = window.setTimeout(() => setRotateDismissed(true), AUTO_PRESS_MS);
+    return () => window.clearTimeout(timer);
+  }, [auto, portrait, rotateDismissed]);
+
   // ---- Space / Enter on the overlay buttons ----
   const confirmTarget = !FLAGS.confirmEverywhere
     ? null
@@ -943,6 +977,7 @@ export default function BossFight({ setup, onDone, tour, onQuit, tasks }: Props)
                       if (typing && performance.now() - truthOpenedAt.current < 300) e.preventDefault();
                     }}
                     onChange={(e) => {
+                      playerTyped.current = true;
                       answerRef.current = e.target.value;
                       setAnswer(e.target.value);
                     }}

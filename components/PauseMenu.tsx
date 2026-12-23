@@ -83,7 +83,7 @@ export default function PauseMenu({ screen, rows, controls, onResume, onRestartD
             <h2 id="pause-title" className={styles.title}>Paused</h2>
           </div>
           <button ref={resume} type="button" className={`${styles.btn} ${styles.primary}`} onClick={plain(onResume)} data-testid="resume">
-            Resume <kbd className={styles.cap}>Esc</kbd>
+            Resume <kbd className={`${styles.cap} ${styles.keyHint}`}>Esc</kbd>
           </button>
         </header>
 
@@ -109,8 +109,8 @@ export default function PauseMenu({ screen, rows, controls, onResume, onRestartD
             <h3 className={styles.heading}>Sound</h3>
             <Volume key={resets} />
           </section>
-          <section className={styles.box}>
-            <h3 className={styles.heading}>Controls</h3>
+          <section className={`${styles.box} ${styles.keyHint}`}>
+            <h3 className={styles.heading}>Controls while playing</h3>
             <ul className={styles.controls}>
               {controls.map((c) => (
                 <li key={c.label}>

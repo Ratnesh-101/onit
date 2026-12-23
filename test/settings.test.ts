@@ -119,7 +119,7 @@ test("rows give the fight's own numbers", () => {
     ["FOOD", "2/2", "5 hearts, 2 chai"],
     ["STRENGTH", "1/2", "1.95 damage per hit"],
     ["FORESIGHT", "0/2", "0.45s attack warning"],
-    ["TASKS DONE", "3/5", "Ctrl+S: slashed excuses fly back"],
+    ["TASKS DONE", "3/5", "Weapon: Ctrl+S: slashed excuses fly back"],
   ]);
   const last = buildRows({ food: 0, strength: 0, focus: 2 }, "common");
   assert.equal(last[2].gives, "0.9s attack warning, danger zones and attack icon shown");
