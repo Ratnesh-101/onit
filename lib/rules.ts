@@ -623,7 +623,7 @@ function settle(s: GameState, text: string, result: ReplyResult): GameState {
   );
   if (hasTrueAlmost && !hasReason && !hasFalse && !hasCloseCall) {
     // No cost and no extra hour, but it counts as a straight answer: finishing keeps their word.
-    const said = claims.find((c) => c.type === "progress")?.snapshot?.taskId ?? prompt.taskId;
+    const said = claims.flatMap((c) => (c.type === "progress" && c.value === "almost" ? [c] : []))[0]?.snapshot?.taskId ?? prompt.taskId;
     const honestTasks = s.honestTasks ?? [];
     return {
       ...s,
