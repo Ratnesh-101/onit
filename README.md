@@ -34,6 +34,7 @@ Status: the day, the typed replies, the leak, the receipts, and the Yes-Man boss
 
 - Boss fight tutorial (live): one small key prompt at a time, a short slow-motion lesson the first time each attack appears, the full controls under the "?" button and on pause.
 - Sound (not live yet): one mixer for all audio, one day song that changes colour by room, crossfades, a boss song that survives a death, and Music and Effects sliders.
+- Pause screen (not live yet): Esc or the Settings button pauses the day or the boss fight, with Master, Music and Effects volume, mute all, the controls for that screen and your build.
 
 ## 90-second story
 

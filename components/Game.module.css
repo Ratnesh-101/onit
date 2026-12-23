@@ -16,3 +16,7 @@
 .arjunBanner { padding: 8px 14px; background: var(--panel); border: 3px solid var(--gold); box-shadow: 4px 4px 0 var(--line); color: var(--white); font-size: 14px; pointer-events: none; }
 .arjunBanner b { color: var(--gold); margin-right: 6px; }
 .storyBeat { position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%); z-index: 25; max-width: min(520px, calc(100vw - 32px)); padding: 8px 14px; background: rgba(14, 16, 28, 0.92); border: 2px solid var(--mist); box-shadow: 4px 4px 0 var(--line); color: var(--white); font-size: 13px; text-align: center; pointer-events: none; }
+/* phones: the header buttons are touch targets */
+@media (pointer: coarse), (max-width: 900px), (max-height: 500px) {
+  .bar button { min-width: 44px; min-height: 44px; }
+}

@@ -59,6 +59,7 @@ const CONTROLS = [
   { keys: ["J", "X"], label: "Slash" },
   { keys: ["K", "Shift"], label: "Dash" },
   { keys: ["E"], label: "Chai" },
+  { keys: ["M"], label: "Mute all sound" },
   { keys: ["Esc", "P"], label: "Pause" },
 ];
 
