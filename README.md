@@ -30,6 +30,10 @@ Status: the day, the typed replies, the leak, the receipts, and the Yes-Man boss
   - Phone: a "turn your phone sideways" prompt (the fight waits), larger touch buttons and text in landscape.
   - Restarting a running day needs R twice. Typing on the story's question screen goes into the text box.
 
+**24 December 2026**
+
+- Boss fight tutorial (live): one small key prompt at a time, a short slow-motion lesson the first time each attack appears, the full controls under the "?" button and on pause.
+
 ## 90-second story
 
 Open https://onit.auditready.studio/?tour=1 on a laptop with a keyboard. Add `&auto=1` to watch the autopilot play the fight.
