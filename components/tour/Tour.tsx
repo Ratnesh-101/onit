@@ -338,7 +338,7 @@ export default function Tour({ auto }: { auto: boolean }) {
   return (
     <>
       <Run key={run} autopilot={autopilot} onAgain={() => setRun((n) => n + 1)} />
-      <div className={styles.dock}>
+      <div className={styles.dock} data-avoid>
         {autopilot && (
           <p className={styles.banner}>
             AUTOPILOT ON

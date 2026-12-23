@@ -70,6 +70,7 @@ export type Hazard = {
   warn: number; // seconds left of warning; harmless while > 0
   life: number; text?: string; reflected?: boolean; slashable?: boolean;
   hitBy?: number; // last slashId that touched it
+  soft?: boolean; // tutorial: this one cannot hurt
 };
 
 export type Wave = { rect: Rect; vx: number; life: number; hit: boolean };
@@ -92,7 +93,11 @@ export type Fight = {
   setup: FightSetup; mode: FightMode; time: number; freeze: number; rng: number; nextId: number;
   player: Player; boss: Boss; hazards: Hazard[]; waves: Wave[]; events: FightEvent[];
   truthIndex: number; // which lie case the current truth break asks about; -1 = "no lies left, say no"
+  coach?: { hold: boolean; next: LessonAttack | null }; // tutorial (coach.ts): wait, or set up this lesson
 };
+
+// slash a text, duck the hand, step away from the slam, jump the wave
+export type LessonAttack = "text" | "duck" | "away" | "jump";
 
 export type Input = { left: boolean; right: boolean; down: boolean; jump: boolean; jumpHeld: boolean; slash: boolean; dash: boolean; chai: boolean }; // jump/slash/dash/chai are edge-triggered
 
