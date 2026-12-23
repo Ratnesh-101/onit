@@ -433,9 +433,9 @@ const REACTION: Record<Kind | "same" | "close", Voices> = {
     ],
   },
   progress: {
-    kavya: ["that is not progress. that is a RUMOUR of progress", "he typed progress. he did not MAKE progress"],
+    kavya: ["that number is doing a LOT of work", "he rounded up. and up. and UP"],
     arjun: ["big claim, thin commit history", "the progress bar would like a word"],
-    iyer: ["Progress generally requires progressing.", "An optimistic estimate. I use the word generously."],
+    iyer: ["The figure is generous. The record is less so.", "An optimistic estimate. I use the word generously."],
   },
   story: {
     kavya: ["he gave us DIFFERENT stories. we TALK to each other!!", "two excuses!! one guy!! pick a struggle!!", "did he think we would never MEET"],
@@ -553,7 +553,7 @@ export function buildLeak(receipts: Receipt[], lies: Lie[], banter?: string[], n
     // The other false claims in that message. His words are already on screen.
     receipts.filter((x) => isExtra(x) && x.lieId === r.lieId).forEach((x, j) => {
       const more = parse(x);
-      say(witness, REVEAL[more.kind === "story" ? "other" : more.kind], i + j + 1, more.words, 0);
+      say(witness, REVEAL[more.kind === "story" ? "other" : more.kind], i + j + 1, more.words, 1); // may drop from a crowded chat: the receipt still shows it
     });
   });
 
