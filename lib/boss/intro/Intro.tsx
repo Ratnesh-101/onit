@@ -8,7 +8,7 @@ import type { FightSetup, Pips } from "../contract.ts";
 import { preloadBossArt } from "../art.ts";
 import { forgeNote } from "../audio.ts";
 import { stopVoice } from "../voice.ts";
-import { getVolume, setMood, stop } from "../../score.ts";
+import { getVolume, onMuteChange, setMood, stop } from "../../score.ts";
 import { isMuted } from "../../sound.ts";
 import { reactionFor } from "./timeline.ts";
 import { FLY, LATE, forgePlan, reactionVoice, truthSub } from "./film.ts";
@@ -84,7 +84,7 @@ export default function Intro(props: Props) {
     const play = (video: HTMLVideoElement, src: string, mine: Step) => {
       video.src = src;
       video.muted = isMuted();
-      video.volume = Math.max(getVolume("music"), getVolume("effects")); // speech and music in one track; ignored on iPhone
+      video.volume = getVolume("master") * Math.max(getVolume("music"), getVolume("effects")); // speech and music in one track; ignored on iPhone
       video.style.visibility = "visible";
       video.play().catch(() => {
         if (dead || step !== mine) return;
@@ -212,8 +212,14 @@ export default function Intro(props: Props) {
     enter(short ? "title" : "film");
     raf = requestAnimationFrame(frame);
 
+    // M can be handled after this component's own listener: follow the state itself
+    const offMute = onMuteChange(() => {
+      for (const video of [film, title]) video.muted = isMuted();
+    });
+
     return () => {
       const finished = step === "done";
+      offMute();
       dead = true;
       cancelAnimationFrame(raf);
       window.removeEventListener("keydown", onKey);

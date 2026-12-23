@@ -409,6 +409,13 @@ export default function OverGame({ game, paused, onFrame, runId, yesman, propSta
       last = now;
 
       const { game: g, paused: p, onFrame: cb, dialogue: dlg } = latestRef.current;
+      // messages wait out a pause instead of expiring behind it
+      if (p) {
+        const { npcShout: shout, stationMsg: note } = latestRef.current;
+        if (shout) shout.untilMs += dtMs;
+        if (note) note.untilMs += dtMs;
+        if (rohanTipUntilRef.current) rohanTipUntilRef.current += dtMs;
+      }
 
       if (!p && !dlg && !rohanTipShownRef.current) {
         rohanTipShownRef.current = true;

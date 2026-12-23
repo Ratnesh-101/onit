@@ -355,16 +355,16 @@ export default function Game() {
   }, [game]);
 
   useEffect(() => {
-    if (!notice) return;
+    if (!notice || menu) return; // a message is not lost behind the pause screen
     const timer = setTimeout(() => setNotice(""), FLAGS.honestyPays ? 3000 : 3500);
     return () => clearTimeout(timer);
-  }, [notice]);
+  }, [notice, menu]);
 
   useEffect(() => {
-    if (!arjunBanner) return;
+    if (!arjunBanner || menu) return; // a message is not lost behind the pause screen
     const timer = setTimeout(() => setArjunBanner(false), 6000);
     return () => clearTimeout(timer);
-  }, [arjunBanner]);
+  }, [arjunBanner, menu]);
 
   useEffect(() => {
     if (!game || game.over) return;
@@ -373,10 +373,10 @@ export default function Game() {
   }, [game]);
 
   useEffect(() => {
-    if (!storyNotice) return;
+    if (!storyNotice || menu) return; // a message is not lost behind the pause screen
     const timer = setTimeout(() => setStoryNotice(""), 4500);
     return () => clearTimeout(timer);
-  }, [storyNotice]);
+  }, [storyNotice, menu]);
 
   useEffect(() => {
     const list = game?.doneNotices;
@@ -396,10 +396,10 @@ export default function Game() {
   }, [game?.doneNotices]);
 
   useEffect(() => {
-    if (!doneToast) return;
+    if (!doneToast || menu) return; // a message is not lost behind the pause screen
     const timer = setTimeout(() => setDoneToast(""), 4000);
     return () => clearTimeout(timer);
-  }, [doneToast]);
+  }, [doneToast, menu]);
 
   // R restarts: single R on end card; while a day is running, R must be pressed twice within 2 s
   // and never counts while a text banner or phone is open or just after a timeout.

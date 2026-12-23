@@ -57,8 +57,14 @@ export default function PauseMenu({ screen, rows, controls, onResume, onRestartD
   }, []);
 
   // first click arms the button, second click does it
+  const armedAt = useRef(0);
   const confirm = (what: Risky, run: () => void) => () => {
-    if (armed !== what) return setArmed(what);
+    if (armed !== what) {
+      armedAt.current = performance.now();
+      return setArmed(what);
+    }
+    // a double click or double tap has not read the warning
+    if (performance.now() - armedAt.current < 500) return;
     setArmed(null);
     run();
   };
