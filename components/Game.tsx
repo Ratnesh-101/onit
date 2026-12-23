@@ -8,7 +8,10 @@ import { applyOwned } from "../lib/finale.ts";
 import { buildCard, buildEnding, buildLeak, GROUP_NAME } from "../lib/leak.ts";
 import type { ChatLine } from "../lib/leak.ts";
 import { seedFor } from "../lib/daily.ts";
-import { setDuck, setLayers, setScene, setTick, startMusic, stopMusic, toggleMute } from "../lib/music.ts";
+import { toggleMute } from "../lib/music.ts";
+import { setMood, stop } from "../lib/score.ts";
+import type { Room } from "../lib/score.ts";
+import Volume from "./Volume.tsx";
 import { answer, applyPropEffect, expire, newGame, reckon, tick } from "../lib/rules.ts";
 import { newPropState, secretsCount } from "../lib/over/props.ts";
 import type { PropResult, PropState } from "../lib/over/props.ts";
@@ -193,8 +196,6 @@ export default function Game() {
     setStoryNotice("");
     setDoneToast("");
     setArjunBanner(true);
-    setLayers(0);
-    startMusic();
     setPropState(newPropState());
     setScorchUntil(0);
     setGame({ ...newGame(mode, seedFor(mode)), place: "hostel" });
@@ -217,9 +218,7 @@ export default function Game() {
     lastExpireAtRef.current = null;
     disarmRestart();
     seenDoneNotices.current = new Set();
-    setScene("campus");
     setQuiet(isMuted());
-    startMusic();
     setOverlay(null);
     setMeetingDone(false);
     setBossStage(null);
@@ -465,15 +464,16 @@ export default function Game() {
   const showMeeting = ended && game?.over === "won" && !meetingDone;
   const showEndingChat = ended && !showMeeting && !showCard;
 
-  // One track at a time, picked from what is on screen.
-  const scene = !game ? (pendingIntroMode ? "intro" : "campus") : overlay ? "leak" : game.activeText ? "text" : game.over ? (game.over === "won" ? "win" : "lose")
-    : game.place === "outside" ? "campus" : game.place;
+  // The mood is picked from what is on screen. The boss screens and the title set their own.
+  const bossOnScreen = yesman && (showMeeting || facing) && !!game;
+  const mood = !game ? (pendingIntroMode ? "title" : null) : bossOnScreen ? null
+    : overlay ? "leak" : game.activeText ? "text" : game.over ? "recap" : "day";
+  const room: Room = !game || game.place === "outside" ? "campus" : game.place;
   const urgent = !!game && game.tasks.some((t) => t.status === "open" && t.deadline - game.minute < 30);
+  const layers = game ? game.lies.length : 0;
   useEffect(() => {
-    setScene(scene);
-    setTick(urgent);
-    setDuck(false);
-  }, [scene, urgent]);
+    if (mood) setMood(mood, { room, layers, tick: urgent });
+  }, [mood, room, layers, urgent]);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.code === "KeyM" && !(e.target instanceof HTMLInputElement)) toggleMute();
@@ -483,17 +483,12 @@ export default function Game() {
   }, []);
 
   useEffect(() => {
-    setLayers(game ? game.lies.length : 0);
-  }, [game?.lies.length]);
-
-  useEffect(() => {
-    return () => stopMusic();
+    return () => stop();
   }, []);
 
   // Played once the last leak is closed, so the sound never gives the result away early.
   useEffect(() => {
     if (ended) {
-      stopMusic();
       play(game?.over === "won" ? "win" : "lose");
     }
   }, [ended, runId]);
@@ -570,7 +565,6 @@ export default function Game() {
           } : undefined}
           onWatchIntro={() => {
             const watchMode = game.mode;
-            stopMusic();
             setOverlay(null);
             setMeetingDone(false);
             setFacing(false);
@@ -600,6 +594,10 @@ export default function Game() {
         }}>
           {quiet ? "Sound off" : "Sound on"}
         </button>
+        <details className={styles.volumeMenu}>
+          <summary>Volume</summary>
+          <div><Volume /></div>
+        </details>
         <span>R restarts</span>
       </header>
 

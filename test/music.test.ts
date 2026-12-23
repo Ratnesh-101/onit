@@ -329,7 +329,7 @@ test(
 
 test(
   "pauses on visibilitychange and resumes",
-  withEngine(() => {
+  withEngine(async () => {
     useFakeAudio();
     const listeners: Array<() => void> = [];
     const doc = {
@@ -343,6 +343,7 @@ test(
     const ctx = FakeAudioContext.last!;
     doc.hidden = true;
     listeners.forEach((fn) => fn());
+    await sleep(400); // fades first, then suspends
     assert.equal(ctx.state, "suspended");
     doc.hidden = false;
     listeners.forEach((fn) => fn());

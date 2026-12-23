@@ -1,0 +1,4 @@
+.volume { display: flex; flex-direction: column; gap: 6px; text-align: left; }
+.row { display: flex; align-items: center; gap: 10px; min-height: 32px; font-size: 14px; }
+.row span { width: 4.5em; }
+.row input { flex: 1; min-width: 140px; min-height: 32px; touch-action: none; }

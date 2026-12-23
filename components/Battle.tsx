@@ -7,7 +7,6 @@ import type { CSSProperties } from "react";
 import { HONEST_LIMIT, poseFor, resolveMove } from "../lib/battle.ts";
 import type { Resolve } from "../lib/battle.ts";
 import { PEOPLE } from "../lib/content.ts";
-import { startMusic, stopMusic } from "../lib/music.ts";
 import { answer, expire } from "../lib/rules.ts";
 import { play } from "../lib/sound.ts";
 import type { SoundName } from "../lib/sound.ts";
@@ -74,7 +73,6 @@ export default function Battle({ game, prompt, followupUsed, minute, chats, onMe
 
   useEffect(() => {
     alive.current = true;
-    stopMusic();
     play("buzz");
     return () => {
       alive.current = false;
@@ -135,8 +133,6 @@ export default function Battle({ game, prompt, followupUsed, minute, chats, onMe
     const done = finish.current;
     finish.current = null;
     if (!done) return;
-    // Before the hand-back: if this reply ended the day, the game stops the music again.
-    startMusic();
     done();
   }
 

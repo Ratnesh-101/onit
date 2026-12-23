@@ -11,6 +11,7 @@ import type { ReplyRequest, ReplyResult } from "../../lib/types.ts";
 import { pauseArt, preloadBossArt, resumeArt } from "../../lib/boss/art.ts";
 import { useConfirm } from "../../lib/confirm.ts";
 import { FLAGS } from "../../lib/flags.ts";
+import { setMood, stop } from "../../lib/score.ts";
 import Face from "../Avatar.tsx";
 import BossFight from "../boss/BossFight.tsx";
 import Leak from "../Leak.tsx";
@@ -114,6 +115,10 @@ function Run({ autopilot, onAgain }: { autopilot: boolean; onAgain(): void }) {
     if (retried && !busy) box.current?.focus();
   }, [retried, busy]);
   const guard = useKeyGuard(phase);
+  // the fight sets its own mood (boss, then kneel)
+  useEffect(() => {
+    if (phase !== "fight") setMood(phase === "leak" ? "leak" : phase === "end" ? "recap" : "title");
+  }, [phase]);
   const screen = useRef<HTMLElement>(null);
 
   // Press the focused button, else the screen's first choice. The text box keeps its own keys.
@@ -328,6 +333,7 @@ export default function Tour({ auto }: { auto: boolean }) {
 
   useEffect(() => {
     void preloadBossArt().catch(() => {});
+    return () => stop();
   }, []);
 
   function toggle(e: MouseEvent<HTMLButtonElement>) {

@@ -17,7 +17,8 @@
 
 import type { Attack, Rarity } from "./contract.ts";
 import { isMuted, setMuted } from "../sound.ts";
-import { isMusicMuted, setDuck, toggleMute } from "../music.ts";
+import { isMusicMuted, toggleMute } from "../music.ts";
+import { duck, isHidden, mixer, resume } from "../score.ts";
 import { duckBoss } from "./audio.ts";
 
 export type Subtitle = { id: string; text: string } | null;
@@ -110,7 +111,6 @@ let lastWordsTimer: any = null;
 
 // Web Audio, created on first use. Mirrors lib/sound.ts: nothing at load time.
 let ctx: any = null;
-let ctorUsed: unknown = null;
 let master: any = null;
 let echoIn: any = null;
 let graphCtx: any = null;
@@ -126,17 +126,13 @@ export function setSubtitleHandler(fn: (s: Subtitle) => void): void {
 
 function getContext(): any {
   try {
-    const g: any = globalThis as any;
-    if (typeof g.window === "undefined") return null;
-    const Ctor = g.AudioContext || g.webkitAudioContext;
-    if (!Ctor) return null;
-    if (ctx && ctorUsed === Ctor) return ctx;
-    ctx = new Ctor();
-    ctorUsed = Ctor;
-    buffers.clear();
-    return ctx;
+    const c = mixer()?.c ?? null;
+    if (c && ctx !== c) {
+      ctx = c;
+      buffers.clear();
+    }
+    return c;
   } catch {
-    ctx = null;
     return null;
   }
 }
@@ -145,7 +141,7 @@ function ensureGraph(c: any): void {
   if (graphCtx === c && master) return;
   master = c.createGain();
   master.gain.value = VOICE_LEVEL;
-  master.connect(c.destination);
+  master.connect(mixer()!.voice);
   // Short room echo: a delayed, fed-back, darkened copy of the dry voice.
   echoIn = c.createGain();
   echoIn.gain.value = 0.22;
@@ -165,7 +161,7 @@ function ensureGraph(c: any): void {
 }
 
 function audible(): boolean {
-  return voiceOn && !isMuted();
+  return voiceOn && !isMuted() && !isHidden();
 }
 
 function loadBuffer(id: string): Promise<any | null> {
@@ -194,7 +190,7 @@ function setDucked(on: boolean): void {
   try {
     if (ducked === on) return;
     ducked = on;
-    setDuck(on); // lib/music.ts halves the normal music
+    duck(on); // the music bus dips
     duckBoss(on); // the boss theme dips to 60%
   } catch {
     // Never throws.
@@ -231,7 +227,7 @@ function playBuffer(buf: any, token: number, volume: number): void {
   const c = getContext();
   if (!c) return;
   ensureGraph(c);
-  if (c.state === "suspended" && typeof c.resume === "function") c.resume()?.catch?.(() => {});
+  resume();
   const now: number = c.currentTime + 0.01;
   const dry = c.createGain();
   dry.gain.value = volume;

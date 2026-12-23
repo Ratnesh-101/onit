@@ -15,7 +15,8 @@ import { bossArtComplete, bossArtProgress, bossArtVisible, pauseArt, preloadBoss
 import { BOSS_GUARD_MS, isConfirmKey, useConfirm } from "../../lib/confirm.ts";
 import { FLAGS } from "../../lib/flags.ts";
 import { BOSS_FLAGS } from "../../lib/boss/flags.ts";
-import { startLoop, stopLoop } from "../../lib/boss/intro/loop.ts";
+import { setMood } from "../../lib/score.ts";
+import Volume from "../Volume.tsx";
 import { BOSS, CHECKPOINT_TEXT, HZ, P, WEAPONS } from "../../lib/boss/contract.ts";
 import type { Fight, FightSetup, Input, LieCase } from "../../lib/boss/contract.ts";
 
@@ -321,7 +322,7 @@ export default function BossFight({ setup, onDone, tour }: Props) {
         setOverlay("truth");
       } else if (f.mode === "won") {
         setFinale("kneel");
-        stopLoop();
+        setMood("kneel");
         winStageRef.current = "kneel";
         setWinStage("kneel");
         setOverlay("win");
@@ -338,8 +339,7 @@ export default function BossFight({ setup, onDone, tour }: Props) {
         bonus.current = next;
         retryAt.current = now + RETRY_MS;
         setRetryLeft(2);
-        setOverlay("dead");
-        stopLoop();
+        setOverlay("dead"); // the song plays on through a death and a retry
       } else {
         setOverlay("none");
       }
@@ -348,7 +348,7 @@ export default function BossFight({ setup, onDone, tour }: Props) {
     const onKey = (e: KeyboardEvent, down: boolean) => {
       const target = e.target as HTMLElement | null;
       // keyup still goes through, so a key released while typing is not left held
-      if (down && target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA")) return;
+      if (down && target && ((target.tagName === "INPUT" && (target as HTMLInputElement).type !== "range") || target.tagName === "TEXTAREA")) return;
       // the confirm hook handles these; they must not also jump or drink when the fight resumes
       if (down && confirmOpen.current && isConfirmKey(e)) return;
       // tour: Space and Enter press the main button, focused or not; keyup is stopped too, so it cannot click twice
@@ -532,13 +532,12 @@ export default function BossFight({ setup, onDone, tour }: Props) {
         coachRef.current = newCoach();
         bonus.current = b;
         lastMode.current = null;
-        startLoop();
         setDeathNote("");
       }
     };
 
     resetFightFx();
-    startLoop(); // the film's loop is the fight music; a no-op until the browser allows audio
+    setMood("boss"); // the film's loop is the fight music; heard once the browser allows audio
     artReady.current = false;
     let gone = false;
     const begin = () => {
@@ -623,7 +622,6 @@ export default function BossFight({ setup, onDone, tour }: Props) {
       window.removeEventListener("blur", blur);
       timers.current.forEach((id) => window.clearTimeout(id));
       timers.current = [];
-      stopLoop();
     };
   }, []);
 
@@ -712,6 +710,7 @@ export default function BossFight({ setup, onDone, tour }: Props) {
       const c = { hearts: f.player.hearts, seconds: f.time };
       cardRef.current = c;
       setCard(c);
+      setMood("recap");
       setOverlay("card");
     });
   }
@@ -843,6 +842,7 @@ export default function BossFight({ setup, onDone, tour }: Props) {
                   <li key={line}>{line}</li>
                 ))}
               </ul>
+              <Volume />
               <div className={styles.btnRow}>
                 <button type="button" className={styles.btn} data-testid="resume" autoFocus onClick={() => setPause(false)}>
                   resume
