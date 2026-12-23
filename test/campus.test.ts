@@ -292,6 +292,23 @@ test("board: a place claim cannot be made true; another false claim in the lie s
   assert.deepEqual(claimBoard(state).map((c) => c.status), ["true", "busted"]);
 });
 
+test("board: a close call is never stamped BUSTED for another claim in the same text", () => {
+  const s = send(setProgress(day(), "poster", 0.5), "poster", lie([almost, at("hostel")]));
+  const { state, receipts } = reckon(s);
+  assert.equal(receipts[0].quote, "at the hostel");
+  assert.deepEqual(claimBoard(state).map((c) => [c.quote, c.status]), [["at the hostel", "busted"]]);
+});
+
+test("claimBoard off: work finished before the leak changes no verdict", (t) => {
+  FLAGS.claimBoard = false;
+  t.after(() => { FLAGS.claimBoard = true; });
+  const s = setProgress(send(day(), "poster", lie([almost])), "poster", 0.75);
+  const { state, receipts } = reckon(s);
+  assert.equal(receipts[0].verdict, "BUSTED");
+  assert.doesNotMatch(receipts[0].fact, /made it true/);
+  assert.deepEqual(state.lies[0].madeTrue, []);
+});
+
 // ---- loud reactions ----
 
 test("reactions: one per reply, with the trust change and a short reason", () => {

@@ -19,7 +19,7 @@ import { newPropState, secretsCount } from "../lib/over/props.ts";
 import type { PropResult, PropState } from "../lib/over/props.ts";
 import { isMuted, play, setMuted } from "../lib/sound.ts";
 import { ARJUN_BANNER, beat, endingLine, introSeen, markIntroSeen, resetBeats } from "../lib/story.ts";
-import type { GameState, Mode, PersonId, Receipt, ReplyResult, Where } from "../lib/types.ts";
+import type { GameState, Mode, PersonId, Receipt, ReplyResult, TaskId, Where } from "../lib/types.ts";
 import { BATTLE_UI } from "../lib/battle.ts";
 import { YESMAN } from "../lib/boss/contract.ts";
 import type { FightSetup } from "../lib/boss/contract.ts";
@@ -169,7 +169,7 @@ export default function Game() {
   }, []);
 
   // map and tile are only known on the walking map, not in the rooms view.
-  const input = useRef<{ place: Where; working: boolean; map?: MapId; tile?: Tile }>({ place: "hostel", working: false });
+  const input = useRef<{ place: Where; working: boolean; taskId?: TaskId | null; map?: MapId; tile?: Tile }>({ place: "hostel", working: false });
   const said = useRef<string[]>([]);
   const run = useRef(0);
   const frozen = useRef(false);
@@ -267,8 +267,8 @@ export default function Game() {
     setGame((g) => (g ? applyPropEffect(g, result.effect) : g));
   }, []);
 
-  const onState = useCallback((place: Where, working: boolean) => {
-    input.current = { place, working };
+  const onState = useCallback((place: Where, working: boolean, taskId?: TaskId | null) => {
+    input.current = { place, working, taskId };
   }, []);
 
   const onFrame = useCallback(
@@ -368,7 +368,8 @@ export default function Game() {
   }, [dueNote]);
 
   // The person walking over: their line shows once each time the wording changes.
-  const chase = game && !game.over ? chaseOf(game) : null;
+  // Being caught can also end the day: they still say it, and the stamp still comes first.
+  const chase = game && (!game.over || game.chase?.stage === "arrived") ? chaseOf(game) : null;
   const chaseText = chase?.text ?? "";
   useEffect(() => {
     if (!game || !chase || !chaseText) return;
@@ -476,7 +477,9 @@ export default function Game() {
   const dayOver = !!game?.over;
   const phoneOpen = !!game?.activeText && !dayOver;
   const bannerUp = !!game?.banner && !dayOver;
-  const ended = !!game?.over && !overlay;
+  const caughtLast = game?.over === "lost" && game.chase?.stage === "arrived" && !game.chase.held
+    && !shown.current.has(`c:${game.chase.lieId}`);
+  const ended = !!game?.over && !overlay && !caught && !caughtLast;
   const endCardOpen = ended && showCard && !facing;
 
   useEffect(() => {
@@ -681,7 +684,8 @@ export default function Game() {
   }
 
   const paused = !!game.activeText || game.leakPending || !!overlay || !!caught || !!game.over;
-  const rooms = <Rooms key={runId} tasks={game.tasks} paused={paused} onState={onState} chaser={chase} />;
+  const rooms = <Rooms key={runId} tasks={game.tasks} paused={paused} onState={onState} chaser={chase}
+    minute={game.minute} pips={game.pips} statWork={game.statWork} />;
   const hint = game.over ? null : tutorialHint(game);
   // First run: while a hint is up and no text is open, no other text is shown.
   const hushed = hint !== null && !game.activeText;

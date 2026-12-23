@@ -59,7 +59,6 @@ export function claimBoard(s: GameState): ClaimLine[] {
   for (let n = s.lies.length - 1; n >= 0 && out.length < BOARD_SIZE; n--) {
     const lie = s.lies[n];
     const held = lie.punished ? lie.madeTrue ?? [] : madeTrue(lie, s.tasks);
-    const leaked = s.receipts.some((r) => r.lieId === lie.id && r.verdict === "BUSTED");
     lie.claims.forEach((c, i) => {
       if (out.length >= BOARD_SIZE || c.type === "reason") return;
       const wasFalse = isFalse(c, lie);
@@ -67,7 +66,7 @@ export function claimBoard(s: GameState): ClaimLine[] {
       let status: ClaimLine["status"] = "open";
       if (held.includes(i)) status = "true";
       else if (lie.punished) {
-        if (!wasFalse && !leaked) return; // judged a close call: nothing left open
+        if (!wasFalse) return; // judged a close call: nothing left open, even if another claim in the text was busted
         status = "busted";
       }
       let real = "You made it true.";
