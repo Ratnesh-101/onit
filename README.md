@@ -34,6 +34,7 @@ Status: the day, the typed replies, the leak, the receipts, and the Yes-Man boss
 
 - Boss fight tutorial (live): one small key prompt at a time, a short slow-motion lesson the first time each attack appears, the full controls under the "?" button and on pause.
 - Sound (not live yet): one mixer for all audio, one day song that changes colour by room, crossfades, a boss song that survives a death, and Music and Effects sliders.
+- "He's typing for you" (not live yet): after the 90-second story one more text arrives, and the Yes-Man drafts a reply from your own words.
 
 ## 90-second story
 
