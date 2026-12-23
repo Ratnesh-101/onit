@@ -138,7 +138,15 @@ function plainHazard(ctx: CanvasRenderingContext2D, r: Rect): void {
 
 function hazardBox(h: Hazard): Rect { return h.rect; }
 
-export function draw(ctx: CanvasRenderingContext2D, f: Fight, now: number, opts?: { compact?: boolean }): void {
+/** What the art of a hazard covers, which is wider than what hurts for texts and the hand. */
+export function lessonBox(h: Hazard): Rect {
+  const r = h.rect;
+  if (h.kind === "excuse") return { x: r.x + r.w / 2 - 110, y: r.y + r.h / 2 - 18, w: 220, h: 44 };
+  if (h.kind === "hand") return { x: r.x - 16, y: r.y, w: r.w + 32, h: r.h };
+  return r;
+}
+
+export function draw(ctx: CanvasRenderingContext2D, f: Fight, now: number, opts?: { compact?: boolean; lesson?: { id: number; dim: number } }): void {
   const dt = lastNow < 0 ? 0 : Math.min(0.1, Math.max(0, now - lastNow));
   lastNow = now;
   shake *= Math.exp(-dt * 14);
@@ -178,6 +186,13 @@ export function draw(ctx: CanvasRenderingContext2D, f: Fight, now: number, opts?
   bossAnim = bt.anim;
   drawBoss(ctx, bk.key, bt.t, f.boss.x, f.boss.y, f.boss.face, phase3, phase3Flash);
 
+  // tutorial: the arena and boss step back; the attack and the player are drawn after, so they stay bright
+  const taught = opts?.lesson;
+  if (taught && taught.dim > 0) {
+    ctx.fillStyle = `rgba(0,0,0,${0.45 * taught.dim})`;
+    ctx.fillRect(-20, -20, W + 40, H + 40);
+  }
+
   // hazards, each with its own piece of the art pack
   const beat = Math.floor(now * 12) % 3;
   for (const h of f.hazards) {
@@ -195,6 +210,20 @@ export function draw(ctx: CanvasRenderingContext2D, f: Fight, now: number, opts?
   }
   for (const w of f.waves) {
     if (!drawFx(ctx, "shockwave", w.rect.x + w.rect.w / 2, FLOOR, { anchor: [0.5, 0.92], frames: 3, frame: Math.min(2, Math.floor(((now * 12) % 3))) })) plainHazard(ctx, w.rect);
+  }
+
+  const target = taught && f.hazards.find((h) => h.id === taught.id);
+  if (target) {
+    const r = lessonBox(target);
+    // the slam is taught while it is still only a warning: show what is coming
+    if (target.warn > 0 && target.kind === "slam") drawFx(ctx, "thumb_down", r.x + r.w / 2, r.y + r.h, { anchor: [0.5, 1], scale: 0.7 });
+    ctx.save();
+    ctx.strokeStyle = "#fff7c2";
+    ctx.shadowColor = "#ffd34d";
+    ctx.shadowBlur = 16;
+    ctx.lineWidth = 3;
+    ctx.strokeRect(r.x, r.y, r.w, r.h);
+    ctx.restore();
   }
 
   // player

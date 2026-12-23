@@ -5,7 +5,7 @@
 // still and does not hurt. The engine owns collisions, slashes, reflection and hit-stop, and does not call
 // bossStep during hit-stop.
 import { ARENA, BOSS, WARN_BY_FOCUS } from "./contract.ts";
-import type { Attack, Boss, Fight, Hazard } from "./contract.ts";
+import type { Attack, Boss, Fight, Hazard, LessonAttack } from "./contract.ts";
 
 const FLOOR = ARENA.floorY;
 const W = ARENA.w;
@@ -143,6 +143,27 @@ export function startAttack(f: Fight, attack: Attack): void {
   }
 }
 
+const LESSON_ATTACK: Record<LessonAttack, Attack> = { text: "excuses", duck: "deadline", away: "thumb", jump: "thumb" };
+
+// A tutorial attack asks for one key only: the low text, the hand, the slam alone, or one wave.
+export function startLesson(f: Fight, lesson: LessonAttack): void {
+  const first = f.nextId; // only what this attack spawns is touched; older hazards are still in flight
+  startAttack(f, LESSON_ATTACK[lesson]);
+  const low = ARENA.floorY - 60;
+  const dir = f.player.x < f.boss.x ? -1 : 1;
+  f.hazards = f.hazards.filter((h) => {
+    if (h.id < first) return true;
+    if (lesson === "text") return h.rect.y > low;
+    if (lesson === "away") return h.kind !== "shockwave";
+    return lesson !== "jump" || (h.kind === "shockwave" && Math.sign(h.vx) === dir); // one wave, toward the player
+  });
+  for (const h of f.hazards) {
+    if (h.id < first) continue;
+    if (lesson === "text") h.warn = Math.min(h.warn, f.boss.t); // no lane lag when there is one text
+    if (lesson === "jump") h.rect.x = f.boss.x - SHOCK.w / 2; // from the boss
+  }
+}
+
 // Never the same attack three times running. Notify needs under 60% HP, Reply All under 25%.
 function pickAttack(f: Fight): Attack {
   const b = f.boss;
@@ -189,7 +210,12 @@ function tickBoss(f: Fight, dt: number): void {
         b.t = IDLE_GAP;
         return;
       }
-      startAttack(f, pickAttack(f));
+      if (f.coach?.hold) {
+        b.t = 0;
+        return;
+      }
+      if (f.coach?.next) startLesson(f, f.coach.next);
+      else startAttack(f, pickAttack(f));
       return;
     default:
       // staggered, kneel, or anything the engine set: wait a moment, then go back to idle

@@ -4,17 +4,19 @@ import { useEffect, useRef, useState } from "react";
 import type { PointerEvent as ReactPointerEvent } from "react";
 import styles from "./BossFight.module.css";
 import { createFight, resolveTruth, step, withCheckpoint } from "../../lib/boss/engine.ts";
-import { sfx } from "../../lib/boss/audio.ts";
+import { ding, sfx } from "../../lib/boss/audio.ts";
 import { MAX_ANSWER, judgeOffline } from "../../lib/boss/judge.ts";
 import { autoInput } from "../../lib/boss/auto.ts";
 import { statusLine } from "../../lib/boss/status.ts";
-import { draw, noteEvents, resetFightFx, setFinale } from "../../lib/boss/render.ts";
+import { after, before, clearMemory, createCoach, placePrompt, press, view } from "../../lib/boss/coach.ts";
+import type { Action, Coach, View } from "../../lib/boss/coach.ts";
+import { draw, lessonBox, noteEvents, resetFightFx, setFinale } from "../../lib/boss/render.ts";
 import { bossArtComplete, bossArtProgress, bossArtVisible, pauseArt, preloadBossArt, resumeArt } from "../../lib/boss/art.ts";
 import { BOSS_GUARD_MS, isConfirmKey, useConfirm } from "../../lib/confirm.ts";
 import { FLAGS } from "../../lib/flags.ts";
 import { BOSS_FLAGS } from "../../lib/boss/flags.ts";
 import { startLoop, stopLoop } from "../../lib/boss/intro/loop.ts";
-import { BOSS, CHECKPOINT_TEXT, HZ, WEAPONS } from "../../lib/boss/contract.ts";
+import { BOSS, CHECKPOINT_TEXT, HZ, P, WEAPONS } from "../../lib/boss/contract.ts";
 import type { Fight, FightSetup, Input, LieCase } from "../../lib/boss/contract.ts";
 
 type Result = { won: boolean; hearts: number; seconds: number };
@@ -35,14 +37,43 @@ const ART_HOLD_MS = 12000; // the fight starts by now, whatever is still downloa
 const ART_RETRY_MS = 3000; // before the fight starts
 const ART_HEAL_MS = [3000, 6000, 12000, 30000]; // during it
 const STEP = 1 / HZ;
-const DUCK_HINT_LIFT = 105;
+const KEYCAP: Record<Action, string> = { left: "A", right: "D", down: "S", jump: "SPACE", slash: "J", dash: "K", chai: "E", other: "" };
+const ACT_OF: Partial<Record<string, Action>> = {
+  ArrowLeft: "left", KeyA: "left", ArrowRight: "right", KeyD: "right", ArrowDown: "down", KeyS: "down",
+  Space: "jump", KeyW: "jump", ArrowUp: "jump", KeyJ: "slash", KeyX: "slash",
+  KeyK: "dash", ShiftLeft: "dash", ShiftRight: "dash", KeyE: "chai",
+};
+const CONTROLS = ["A / D or ← / → : move", "S or ↓ : duck", "W, ↑ or Space : jump", "J or X : slash", "K or Shift : dash", "E : chai", "Esc or P : pause"];
 
-function placeDuckHint(el: HTMLElement | null, x: number, y: number) {
-  if (!el) return;
-  const left = Math.max(10, Math.min(90, (x / 960) * 100));
-  const top = Math.max(14, ((y - DUCK_HINT_LIFT) / 540) * 100);
-  el.style.left = `${left}%`;
-  el.style.top = `${top}%`;
+// Puts the prompt by the player, inside what can be seen of the arena and off the boss, attacks and HUD.
+function movePrompt(el: HTMLElement | null, f: Fight) {
+  const fit = el?.parentElement;
+  if (!el || !fit) return;
+  const box = fit.getBoundingClientRect();
+  const k = box.width / 960;
+  const at = (x: number, y: number, w: number, h: number) => ({ x: x * k, y: y * k, w: w * k, h: h * k });
+  const left = Math.max(0, -box.left);
+  const top = Math.max(0, -box.top);
+  const arena = { x: left, y: top, w: Math.min(box.width, window.innerWidth - box.left) - left, h: Math.min(box.height, window.innerHeight - box.top) - top };
+  const p = f.player;
+  const avoid = [
+    at(f.boss.x - 95, f.boss.y - 335, 190, 335),
+    at(14, 12, f.player.maxHearts * 34 + 14, 68), // hearts and chai
+    at(744, 12, 204, 68), // strength, foresight, weapon
+    at(244, 482, 472, 38), // his health
+    ...f.hazards.filter((h) => h.warn <= 0 || h.kind !== "excuse").map((h) => {
+      const r = lessonBox(h);
+      return at(r.x, r.y, r.w, r.h);
+    }),
+  ];
+  for (const other of document.querySelectorAll("[data-avoid]")) {
+    const r = other.getBoundingClientRect();
+    if (r.width) avoid.push({ x: r.left - box.left, y: r.top - box.top, w: r.width, h: r.height });
+  }
+  const spot = placePrompt(el.offsetWidth, el.offsetHeight, arena, at(p.x - P.w / 2 - 6, p.y - P.h - 14, P.w + 12, P.h + 14), avoid);
+  el.style.transform = `translate(${Math.round(spot.x)}px, ${Math.round(spot.y)}px)`;
+  el.style.setProperty("--tail", `${Math.round(spot.tailAt)}px`);
+  el.dataset.tail = spot.tail;
 }
 
 // +1 heart after 2 deaths, +2 max.
@@ -134,12 +165,14 @@ export default function BossFight({ setup, onDone, tour }: Props) {
   const [busy, setBusy] = useState(false);
   const [verdict, setVerdict] = useState<Verdict | null>(null);
   const [deathNote, setDeathNote] = useState("");
-  const [duckHint, setDuckHint] = useState(false);
-  const handHintSeen = useRef(false);
-  const [slashHint, setSlashHint] = useState(false);
-  const excuseHintSeen = useRef(false);
-  const duckHintEl = useRef<HTMLParagraphElement | null>(null);
-  const duckHintAt = useRef({ x: 960, y: 810 });
+  const coachRef = useRef<Coach | null>(null);
+  const promptEl = useRef<HTMLDivElement | null>(null);
+  const [prompt, setPrompt] = useState<(View & { shake: number }) | null>(null);
+  const promptKey = useRef("");
+  const [paused, setPaused] = useState(false);
+  const pausedRef = useRef(false);
+  pausedRef.current = paused;
+  const [touchScreen, setTouchScreen] = useState(false);
   const [retryLeft, setRetryLeft] = useState(2);
   const [winStage, setWinStage] = useState<WinStage>("kneel");
   const [copied, setCopied] = useState(false);
@@ -163,6 +196,79 @@ export default function BossFight({ setup, onDone, tour }: Props) {
   }));
   const isTour = !!tour;
   const mainReady = isTour && ((overlay === "truth" && verdict !== null) || (overlay === "win" && winStage === "ready"));
+
+  useEffect(() => {
+    setTouchScreen(window.matchMedia("(pointer: coarse)").matches);
+  }, []);
+
+  function newCoach(): Coach {
+    return createCoach(fightRef.current!, {
+      story: !!tourRef.current,
+      auto: !!tourRef.current?.autopilot,
+      calm: window.matchMedia("(prefers-reduced-motion: reduce)").matches,
+    });
+  }
+
+  function setPause(on: boolean) {
+    keys.current = { left: false, right: false, down: false, jumpHeld: false };
+    touch.current = { left: false, right: false, down: false, jumpHeld: false };
+    edges.current = { jump: false, slash: false, dash: false, chai: false };
+    pausedRef.current = on;
+    setPaused(on);
+  }
+
+  function replayTutorial() {
+    clearMemory();
+    coachRef.current = newCoach();
+    setPause(false);
+  }
+
+  // A fresh press: during a lesson only the shown key gets through.
+  function allow(act: Action): boolean {
+    const c = coachRef.current;
+    const f = fightRef.current;
+    return !c || !f || f.mode !== "fight" || press(c, f, act);
+  }
+
+  // Browser checks only, on the ?boss=1 practice page: where things are on the canvas, and what time is doing.
+  useEffect(() => {
+    if (tourRef.current || new URLSearchParams(window.location.search).get("boss") !== "1") return;
+    const rects = () => {
+      const f = fightRef.current!;
+      const box = canvasRef.current!.parentElement!.querySelector('[data-testid="arena"]')!.getBoundingClientRect();
+      const k = box.width / 960;
+      const at = (x: number, y: number, w: number, h: number) => ({ x: box.left + x * k, y: box.top + y * k, width: w * k, height: h * k });
+      return {
+        boss: at(f.boss.x - BOSS.w / 2, f.boss.y - BOSS.h, BOSS.w, BOSS.h),
+        player: at(f.player.x - P.w / 2, f.player.y - P.h, P.w, P.h),
+        hearts: at(17, 17, f.player.maxHearts * 34, 34),
+        hazard: f.hazards.filter((h) => h.warn <= 0 || h.kind === "slam").map((h) => at(h.rect.x, h.rect.y, h.rect.w, h.rect.h)),
+      };
+    };
+    const w = window as unknown as { __tutorialTest?: object };
+    w.__tutorialTest = {
+      getRects: rects,
+      setPlayerPos(pos: "left" | "middle" | "right" | "near") {
+        const f = fightRef.current!;
+        f.player.x = { left: 40, middle: 480, right: 920, near: f.boss.x - 90 }[pos];
+        if (pos === "near") f.player.face = 1;
+        if (coachRef.current) coachRef.current.startX = f.player.x;
+        if (coachRef.current?.active) coachRef.current.active.t = 0; // a moved player gets the full 4 seconds again
+      },
+      isSlowMo: () => (coachRef.current?.scale ?? 1) < 1,
+      isPaused: () => pausedRef.current,
+      getPlayerHp: () => fightRef.current!.player.hearts,
+      getState: () => ({ lesson: coachRef.current?.active?.lesson ?? null, timeScale: coachRef.current?.scale ?? 1, paused: pausedRef.current }),
+      // skips the move and slash-him prompts, so the next one is a slow-mo lesson
+      knowBasics() {
+        const c = coachRef.current;
+        if (c) c.mem.done.move = c.mem.done.hit = true;
+      },
+    };
+    return () => {
+      delete w.__tutorialTest;
+    };
+  }, []);
 
   useEffect(() => {
     if (!BOSS_FLAGS.phoneLayout) return;
@@ -263,9 +369,22 @@ export default function BossFight({ setup, onDone, tour }: Props) {
         keys.current.jumpHeld = false;
         return;
       }
+      // pause: the panel's buttons keep their own keys
+      if (down && !e.repeat && mode === "fight" && (e.code === "Escape" || e.code === "KeyP")) {
+        e.preventDefault();
+        setPause(!pausedRef.current);
+        return;
+      }
+      if (pausedRef.current) return;
       const k = keys.current;
       const ed = edges.current;
       let handled = true;
+      // any other key is a wrong key too; browser shortcuts are left alone
+      const act = ACT_OF[e.code] ?? (e.ctrlKey || e.metaKey || e.altKey || /^(F\d|Tab)/.test(e.code) ? undefined : "other");
+      if (down && !e.repeat && act && mode === "fight" && !allow(act)) {
+        e.preventDefault();
+        return;
+      }
       switch (e.code) {
         case "ArrowLeft":
         case "KeyA":
@@ -311,44 +430,43 @@ export default function BossFight({ setup, onDone, tour }: Props) {
     window.addEventListener("keyup", up);
     window.addEventListener("blur", blur);
 
-    const tick = (now: number) => {
+    // `real` is this step's share of wall-clock time: the tutorial's 4 seconds stay 4 seconds on a slow machine
+    const tick = (now: number, real: number) => {
       const f = fightRef.current;
       if (!f) return;
       const k = keys.current;
       const t = touch.current;
       const ed = edges.current;
-      const manual: Input = {
-        left: k.left || t.left,
-        right: k.right || t.right,
-        down: k.down || t.down,
-        jump: ed.jump,
-        jumpHeld: k.jumpHeld || t.jumpHeld,
-        slash: ed.slash,
-        dash: ed.dash,
-        chai: ed.chai,
-      };
+      const c = (coachRef.current ??= newCoach());
+      c.auto = !!tourRef.current?.autopilot;
+      // during a lesson the hero stands still until the right key
+      const waiting = !!c.active && !c.auto && !c.calm;
+      const help = c.assist;
+      const manual: Input = waiting
+        ? { left: false, right: false, down: false, jump: false, jumpHeld: false, slash: false, dash: false, chai: false }
+        : {
+            left: k.left || t.left || !!help?.left,
+            right: k.right || t.right || !!help?.right,
+            down: k.down || t.down || !!help?.down,
+            jump: ed.jump,
+            jumpHeld: k.jumpHeld || t.jumpHeld || !!help?.jumpHeld,
+            slash: ed.slash,
+            dash: ed.dash,
+            chai: ed.chai,
+          };
       ed.jump = ed.slash = ed.dash = ed.chai = false;
-      step(f, tourRef.current?.autopilot && f.mode === "fight" ? autoInput(f) : manual, STEP);
-
-      placeDuckHint(duckHintEl.current, f.player.x, f.player.y);
-
-      if (!excuseHintSeen.current && deaths.current === 0 && f.hazards.some((h) => h.kind === "excuse")) {
-        excuseHintSeen.current = true;
-        duckHintAt.current = { x: f.player.x, y: f.player.y };
-        setSlashHint(true);
-        later(3000, () => setSlashHint(false));
+      before(c, f);
+      step(f, c.auto && f.mode === "fight" ? autoInput(f) : manual, STEP * c.scale);
+      after(c, f, real);
+      if (c.ding) {
+        c.ding = false;
+        ding();
       }
-
-      if (
-        !handHintSeen.current &&
-        deaths.current === 0 &&
-        setupRef.current.chaiBonus === 0 &&
-        f.hazards.some((h) => h.kind === "hand")
-      ) {
-        handHintSeen.current = true;
-        duckHintAt.current = { x: f.player.x, y: f.player.y };
-        setDuckHint(true);
-        later(3000, () => setDuckHint(false));
+      const shown = view(c, f);
+      const key = shown ? `${shown.ok}:${shown.label}:${shown.acts.join()}:${c.shake}` : "";
+      if (key !== promptKey.current) {
+        promptKey.current = key;
+        setPrompt(shown && { ...shown, shake: c.shake });
       }
 
       if (f.events.length) {
@@ -411,6 +529,7 @@ export default function BossFight({ setup, onDone, tour }: Props) {
         const nextSetup = withCheckpoint(setupRef.current, f.boss);
         setupRef.current = nextSetup;
         fightRef.current = createFight({ ...nextSetup, chaiBonus: b });
+        coachRef.current = newCoach();
         bonus.current = b;
         lastMode.current = null;
         startLoop();
@@ -455,6 +574,10 @@ export default function BossFight({ setup, onDone, tour }: Props) {
     const loop = (ms: number) => {
       raf = requestAnimationFrame(loop); // first, so an error below cannot end the loop
       // The world waits for the art: nothing may hurt a player who cannot see it yet.
+      if (artReady.current && pausedRef.current && !rotatePrompt.current) {
+        last = -1;
+        return;
+      }
       if (!artReady.current || rotatePrompt.current) {
         const p = bossArtProgress(setupRef.current.weapon);
         setLoadPct(p.total ? Math.floor((p.loaded / p.total) * 100) : 0);
@@ -462,12 +585,14 @@ export default function BossFight({ setup, onDone, tour }: Props) {
         return;
       }
       if (last < 0) last = ms;
+      const wall = Math.min(500, ms - last) / 1000; // capped, so a hidden tab costs at most half a second
       acc += Math.min(250, ms - last) / 1000;
       last = ms;
+      const share = wall / Math.max(1, Math.min(6, Math.floor(acc / STEP)));
       let n = 0;
       const now = performance.now();
       while (acc >= STEP && n < 6) {
-        tick(now);
+        tick(now, share);
         acc -= STEP;
         n++;
       }
@@ -476,7 +601,10 @@ export default function BossFight({ setup, onDone, tour }: Props) {
       const ctx = canvas?.getContext("2d");
       if (ctx && f && artReady.current) {
         try {
-          draw(ctx, f, ms / 1000, { compact: compactRef.current });
+          const c = coachRef.current;
+          const lesson = c?.active && !c.auto && !c.calm ? { id: c.active.id, dim: Math.min(1, 1 - c.scale) } : undefined;
+          draw(ctx, f, ms / 1000, { compact: compactRef.current, lesson });
+          movePrompt(promptEl.current, f);
         } catch (e) {
           // one bad frame must not stop the loop: undo half-finished canvas state and go on
           for (let i = 0; i < 8; i++) ctx.restore();
@@ -633,11 +761,16 @@ export default function BossFight({ setup, onDone, tour }: Props) {
 
   // ---- touch ----
   const holdBtn = (k: "left" | "right" | "down" | "jumpHeld", on: boolean) => {
+    if (on && k !== "jumpHeld" && !allow(k)) return;
     touch.current[k] = on;
   };
   const tapBtn = (k: "jump" | "slash" | "dash" | "chai") => {
+    if (!allow(k)) return;
     edges.current[k] = true;
   };
+  const showPrompt = prompt && overlay === "none" && !loading && !paused && !(BOSS_FLAGS.phoneLayout && portrait && !rotateDismissed);
+  // touch screens have the buttons themselves: the right one pulses, no keycap
+  const keyClass = (act: Action) => (showPrompt && touchScreen && prompt.acts.includes(act) ? `${styles.key} ${styles.pulse}` : styles.key);
   const btnProps = (onDownFn: () => void, onUpFn: () => void) => ({
     onPointerDown: (e: ReactPointerEvent) => {
       e.preventDefault();
@@ -657,32 +790,70 @@ export default function BossFight({ setup, onDone, tour }: Props) {
       <div className={styles.stage}>
         <canvas ref={canvasRef} width={1920} height={1080} className={styles.canvas} />
 
-        <div className={styles.fit}>
-          {slashHint && !duckHint && overlay === "none" && (
-            <p
-              className={styles.duckHint}
-              data-testid="slash-hint"
+        <div className={styles.fit} data-testid="arena">
+          {showPrompt && (prompt.ok || !touchScreen) && (
+            <div
+              key={prompt.shake}
               ref={(el) => {
-                duckHintEl.current = el;
-                if (el) placeDuckHint(el, duckHintAt.current.x, duckHintAt.current.y);
+                promptEl.current = el;
+                if (el && fightRef.current) movePrompt(el, fightRef.current);
               }}
+              className={[styles.prompt, prompt.ok ? styles.done : "", prompt.shake && !prompt.ok ? styles.shake : ""].join(" ")}
+              data-testid="keycap"
+              data-key={prompt.ok ? undefined : KEYCAP[prompt.acts[0]].toLowerCase()}
+              data-lesson={prompt.lesson ?? undefined}
+              data-state={prompt.ok ? "success" : prompt.shake ? "shake" : "prompt"}
+              aria-live="polite"
             >
-              {tour ? "J / slash button: hit the excuses" : "J: slash the excuses"}
-            </p>
+              {prompt.ok ? (
+                <span aria-label="done" data-testid="tick">✓</span>
+              ) : (
+                <>
+                  {prompt.acts.map((a) => (
+                    <kbd key={a} className={styles.cap}>{KEYCAP[a]}</kbd>
+                  ))}
+                  <span>{prompt.label}</span>
+                </>
+              )}
+              <i aria-hidden="true" />
+            </div>
           )}
-          {duckHint && overlay === "none" && (
-            <p
-              className={styles.duckHint}
-              data-testid="duck-hint"
-              ref={(el) => {
-                duckHintEl.current = el;
-                if (el) placeDuckHint(el, duckHintAt.current.x, duckHintAt.current.y);
+          {overlay === "none" && !loading && !paused && (
+            <button
+              type="button"
+              className={styles.help}
+              data-avoid
+              aria-label="Pause and controls"
+              onClick={(e) => {
+                e.currentTarget.blur();
+                setPause(true);
               }}
             >
-              {tour ? "S / duck button: duck" : "S to duck"}
-            </p>
+              ?
+            </button>
           )}
         </div>
+
+        {paused && overlay === "none" && (
+          <div className={styles.overlay} data-testid="pause-menu">
+            <div className={styles.panel}>
+              <p className={styles.title}>PAUSED</p>
+              <ul className={styles.controlsList}>
+                {CONTROLS.map((line) => (
+                  <li key={line}>{line}</li>
+                ))}
+              </ul>
+              <div className={styles.btnRow}>
+                <button type="button" className={styles.btn} data-testid="resume" autoFocus onClick={() => setPause(false)}>
+                  resume
+                </button>
+                <button type="button" className={styles.btn} onClick={replayTutorial}>
+                  Replay tutorial
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
 
         {loading && (
           <div className={styles.overlay} data-testid="boss-loading">
@@ -691,14 +862,8 @@ export default function BossFight({ setup, onDone, tour }: Props) {
           </div>
         )}
 
-        {overlay === "none" && !loading && (
-          <div className={styles.controlsHint} aria-hidden="true">
-            {tour ? "Slash the Yes-Man (J or slash button) · " : ""}A/D or ←/→ move · S/↓ duck · W/↑/Space jump · J/X slash · K/Shift dash · E chai
-          </div>
-        )}
-
         {BOSS_FLAGS.phoneLayout && compact && !loading && (
-          <div className={styles.phoneHud} data-testid="phone-hud">
+          <div className={styles.phoneHud} data-testid="phone-hud" data-avoid>
             <span>♥ {domHud.hearts}/{domHud.maxHearts} · chai {domHud.chai}</span>
             <span>THE YES-MAN {Math.ceil(domHud.bossHp)}/{domHud.bossMax}</span>
           </div>
@@ -860,19 +1025,20 @@ export default function BossFight({ setup, onDone, tour }: Props) {
 
       <div className={styles.touch}>
         <div className={styles.touchLeft}>
-          <button className={styles.key} {...btnProps(() => holdBtn("left", true), () => holdBtn("left", false))}>
+          <button data-avoid className={keyClass("left")} {...btnProps(() => holdBtn("left", true), () => holdBtn("left", false))}>
             ←
           </button>
-          <button className={styles.key} {...btnProps(() => holdBtn("right", true), () => holdBtn("right", false))}>
+          <button data-avoid className={keyClass("right")} {...btnProps(() => holdBtn("right", true), () => holdBtn("right", false))}>
             →
           </button>
-          <button className={styles.key} {...btnProps(() => holdBtn("down", true), () => holdBtn("down", false))}>
+          <button data-avoid className={keyClass("down")} {...btnProps(() => holdBtn("down", true), () => holdBtn("down", false))}>
             ↓ duck
           </button>
         </div>
         <div className={styles.touchRight}>
           <button
-            className={styles.key}
+            data-avoid
+            className={keyClass("jump")}
             {...btnProps(
               () => {
                 tapBtn("jump");
@@ -883,13 +1049,13 @@ export default function BossFight({ setup, onDone, tour }: Props) {
           >
             jump
           </button>
-          <button className={styles.key} {...btnProps(() => tapBtn("slash"), () => undefined)}>
+          <button data-avoid className={keyClass("slash")} {...btnProps(() => tapBtn("slash"), () => undefined)}>
             slash
           </button>
-          <button className={styles.key} {...btnProps(() => tapBtn("dash"), () => undefined)}>
+          <button data-avoid className={keyClass("dash")} {...btnProps(() => tapBtn("dash"), () => undefined)}>
             dash
           </button>
-          <button className={styles.key} {...btnProps(() => tapBtn("chai"), () => undefined)}>
+          <button data-avoid className={keyClass("chai")} {...btnProps(() => tapBtn("chai"), () => undefined)}>
             chai
           </button>
         </div>

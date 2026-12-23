@@ -350,7 +350,7 @@ export function step(f: Fight, input: Input, dt: number = 1 / HZ): void {
   // hazard contact (harmless while warning; reflected ones are harmless to the player)
   const pr = playerRect(p);
   for (const h of f.hazards) {
-    if (h.warn > 0 || h.reflected || h.life <= 0) continue;
+    if (h.warn > 0 || h.reflected || h.life <= 0 || h.soft) continue;
     if (!dashingAtStart && p.dash <= 0 && overlaps(pr, h.rect) && hurtPlayer(f)) break;
   }
 

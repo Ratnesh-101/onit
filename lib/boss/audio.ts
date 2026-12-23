@@ -371,6 +371,19 @@ export function sfx(e: FightEvent): void {
   }
 }
 
+// The soft note for a lesson done.
+export function ding(): void {
+  try {
+    if (isMuted()) return;
+    const c = getContext();
+    if (!c) return;
+    resumeIfNeeded(c);
+    tone(c, c.destination, c.currentTime + 0.005, 1046.5, 0.18, "sine", 0.08);
+  } catch {
+    // Never throws.
+  }
+}
+
 // The rising note for each forged task. Index 0 is the lowest; it rises on a pentatonic scale.
 export function forgeNote(i: number): void {
   try {
