@@ -95,14 +95,39 @@ const SOUNDS: Record<SoundName, Note[]> = {
   ],
 };
 
-let muted = false;
+// The one mute state: music, effects, voice and the boss song all read it.
+const MUTE_KEY = "onit.musicMuted";
+let muted = readStoredMute();
+const listeners = new Set<() => void>();
+
+function readStoredMute(): boolean {
+  try {
+    return globalThis.localStorage?.getItem(MUTE_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
 
 export function setMuted(m: boolean): void {
+  muted = !!m;
   try {
-    muted = !!m;
+    globalThis.localStorage?.setItem(MUTE_KEY, muted ? "1" : "0");
   } catch {
-    // Never throws.
+    // Storage can be blocked. The mute still holds for this session.
   }
+  // told even when unchanged: a settings reset uses this to redraw
+  for (const fn of listeners) {
+    try {
+      fn();
+    } catch {
+      // Never throws.
+    }
+  }
+}
+
+export function onMuteChange(fn: () => void): () => void {
+  listeners.add(fn);
+  return () => void listeners.delete(fn);
 }
 
 export function isMuted(): boolean {

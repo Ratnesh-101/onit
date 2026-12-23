@@ -3,7 +3,7 @@
 // noise drums, driven by the note data in lib/tracks.ts.
 // Safe to import and call on the server; nothing here throws.
 
-import { isMuted } from "./sound.ts";
+import { isMuted, setMuted } from "./sound.ts";
 import { TRACKS, type SceneName, type Track } from "./tracks.ts";
 import { mixer, resume } from "./score.ts";
 
@@ -21,7 +21,6 @@ const FADE_OUT_STOP = 0.05; // quick ramp when the music stops
 const OPEN_TONE = 18000; // lowpass frequency that changes nothing audible
 const MAX_LAYERS = 4;
 const HARMONICS = 32;
-const MUTE_KEY = "onit.musicMuted";
 const DEFAULT_SCENE: SceneName = "intro";
 
 interface Live {
@@ -49,7 +48,6 @@ let duck = false;
 let fast = false;
 let tickOn = false;
 let layers = 0;
-let musicMuted = readStoredMute();
 let sceneName: SceneName = DEFAULT_SCENE;
 let current: Live | null = null;
 let lives: Live[] = []; // every track whose gain node is not yet disconnected
@@ -59,28 +57,8 @@ let mixTone = OPEN_TONE;
 let campusPos = 0; // campus resumes where it left off
 let timer: any = null;
 
-function readStoredMute(): boolean {
-  try {
-    return globalThis.localStorage?.getItem(MUTE_KEY) === "1";
-  } catch {
-    return false;
-  }
-}
-
-function writeStoredMute(m: boolean): void {
-  try {
-    globalThis.localStorage?.setItem(MUTE_KEY, m ? "1" : "0");
-  } catch {
-    // Storage can be blocked. The mute still holds for this session.
-  }
-}
-
-function silent(): boolean {
-  return musicMuted || isMuted();
-}
-
 function levelNow(): number {
-  if (silent()) return 0;
+  if (isMuted()) return 0;
   return MASTER_LEVEL * (duck ? DUCK_FACTOR : 1);
 }
 
@@ -247,7 +225,7 @@ function scheduleStep(live: Live, t: number, dur: number): void {
   const tr = live.track;
   const steps = Math.max(1, tr.steps | 0);
   const i = live.pos % steps;
-  if (!silent()) {
+  if (!isMuted()) {
     const c = ac;
     const dest = live.gain;
     const p1 = tr.pulse1?.[i] ?? null;
@@ -480,19 +458,15 @@ export function setDuck(b: boolean): void {
   }
 }
 
+// Music has no mute of its own: these are the all-mute in lib/sound.ts.
 export function toggleMute(): boolean {
-  try {
-    musicMuted = !musicMuted;
-    writeStoredMute(musicMuted);
-    applyLevel();
-  } catch {
-    // Never throws.
-  }
-  return musicMuted;
+  setMuted(!isMuted());
+  applyLevel();
+  return isMuted();
 }
 
 export function isMusicMuted(): boolean {
-  return musicMuted;
+  return isMuted();
 }
 
 // Test hook: a snapshot of the engine state. Reaps faded tracks first.
@@ -518,7 +492,7 @@ export function musicDebugState(): {
     live: lives.length,
     layers,
     campusPos,
-    muted: musicMuted,
+    muted: isMuted(),
     fast,
     duck,
     tick: tickOn,

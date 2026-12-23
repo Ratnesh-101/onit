@@ -37,6 +37,7 @@ type Props = {
   propState: PropState; // presses per prop, kept by the parent for the end card
   onProp(result: PropResult, realSeconds: number): void; // the parent applies the effect to the run
   scorched: boolean; // a campfire scorch is still on (10 real seconds)
+  onDialogue?(open: boolean): void; // the parent keeps Esc for an open dialogue
 };
 
 type DialogueState = null | {
@@ -144,7 +145,7 @@ function isInputTarget(target: EventTarget | null): boolean {
   return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || target.isContentEditable;
 }
 
-export default function OverGame({ game, paused, onFrame, runId, yesman, propState, onProp, scorched }: Props) {
+export default function OverGame({ game, paused, onFrame, runId, yesman, propState, onProp, scorched, onDialogue }: Props) {
   const [session, setSession] = useState<Session>(() => createSession(MAPS, START));
   const [dialogue, setDialogue] = useState<DialogueState>(null);
   const [npcShout, setNpcShout] = useState<{ npcId: NpcId; line: string; untilMs: number } | null>(null);
@@ -260,6 +261,12 @@ export default function OverGame({ game, paused, onFrame, runId, yesman, propSta
     }
     prevPipsRef.current = cur;
   }, [game.pips?.food, game.pips?.strength, game.pips?.focus]);
+
+  const talking = dialogue !== null;
+  useEffect(() => {
+    onDialogue?.(talking);
+    return () => onDialogue?.(false);
+  }, [talking, onDialogue]);
 
   // Clear held keys whenever paused or dialogue opens.
   useEffect(() => {

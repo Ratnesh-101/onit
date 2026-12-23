@@ -4,12 +4,13 @@
 
 import { setColour, setLayers, setScene, setTick, startMusic, stopMusic } from "./music.ts";
 import { startLoop, stopLoop } from "./boss/intro/loop.ts";
+import { isMuted, onMuteChange, setMuted } from "./sound.ts";
 import type { SceneName } from "./tracks.ts";
 
 export type Mood = "title" | "day" | "text" | "leak" | "boss" | "kneel" | "recap";
 export type Room = "campus" | "hostel" | "classroom" | "cafe";
 export type MoodOptions = { room?: Room; layers?: number; tick?: boolean };
-export type Volume = "music" | "effects";
+export type Volume = "master" | "music" | "effects";
 
 export const FADE = 0.8;
 export const QUIET_FADE = 1.5; // into quiet moments
@@ -26,7 +27,7 @@ const ROOM_TONE: Record<Room, number> = { campus: OPEN_TONE, hostel: 2800, class
 const TEXT_TONE = 700;
 const RECAP_TONE = 2600;
 
-type Graph = { c: any; master: any; music: any; effects: any; voice: any; duck: any; musicVol: any; fxVol: any; voiceVol: any };
+type Graph = { c: any; out: any; master: any; music: any; effects: any; voice: any; duck: any; musicVol: any; fxVol: any; voiceVol: any };
 
 let graph: Graph | null = null;
 let ctorUsed: unknown = null;
@@ -39,7 +40,8 @@ let hookedWindow: unknown = null;
 let hookedDocument: unknown = null;
 let primed: unknown = null;
 let suspendTimer: any = null;
-const volumes: Record<Volume, number> = { music: readVolume("music"), effects: readVolume("effects") };
+let followingMute = false;
+const volumes: Record<Volume, number> = { master: readVolume("master"), music: readVolume("music"), effects: readVolume("effects") };
 
 function readVolume(which: Volume): number {
   try {
@@ -59,13 +61,34 @@ export function setVolume(which: Volume, v: number): void {
   try {
     volumes[which] = Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : 1;
     if (graph) {
-      const nodes = which === "music" ? [graph.musicVol] : [graph.fxVol, graph.voiceVol];
+      const nodes = which === "master" ? [] : which === "music" ? [graph.musicVol] : [graph.fxVol, graph.voiceVol];
       // a short ramp, so dragging the slider does not click
       for (const n of nodes) ramp(n.gain, volumes[which], 0.05, graph.c.currentTime);
+      if (which === "master") applyOut();
     }
     globalThis.localStorage?.setItem(`onit.volume.${which}`, String(volumes[which]));
   } catch {
     // Storage can be blocked. The level still holds for this session.
+  }
+}
+
+export { isMuted as isAllMuted, onMuteChange, setMuted as setAllMuted } from "./sound.ts";
+
+export function toggleAllMuted(): boolean {
+  setMuted(!isMuted());
+  return isMuted();
+}
+
+// Master volume and mute sit on their own node, so the hidden-tab fade on `master` is left alone.
+function outLevel(): number {
+  return isMuted() ? 0 : volumes.master;
+}
+
+function applyOut(): void {
+  try {
+    if (graph) ramp(graph.out.gain, outLevel(), 0.05, graph.c.currentTime);
+  } catch {
+    // Audio is decoration.
   }
 }
 
@@ -96,13 +119,20 @@ function build(c: any): Graph {
     shaper.connect(c.destination);
     limiter = gain(c, 0.5, shaper);
   }
-  const master = gain(c, 1, limiter);
+  // subscribed here, not at load: sound.ts and this file import each other
+  if (!followingMute) {
+    followingMute = true;
+    onMuteChange(applyOut);
+  }
+  const out = gain(c, outLevel(), limiter);
+  const master = gain(c, 1, out);
   const musicVol = gain(c, volumes.music, master);
   const duckNode = gain(c, talking.size ? DUCK_LEVEL : 1, musicVol);
   const fxVol = gain(c, volumes.effects, master);
   const voiceVol = gain(c, volumes.effects, master);
   return {
     c,
+    out,
     master,
     musicVol,
     fxVol,

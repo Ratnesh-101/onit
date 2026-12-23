@@ -359,18 +359,18 @@
   .shake, .pulse { animation: none; }
 }
 
-.help {
+.settings {
   position: absolute;
   right: 8px;
   top: 17%;
-  width: 30px;
-  height: 30px;
-  padding: 0;
+  min-height: 30px;
+  padding: 0 10px;
   border: 2px solid #e9e4d8;
-  border-radius: 50%;
+  border-radius: 8px;
   background: rgba(21, 21, 29, 0.7);
   color: #e9e4d8;
   font: inherit;
+  font-size: 12px;
   font-weight: 800;
   opacity: 0.6;
   cursor: pointer;
@@ -378,14 +378,7 @@
 }
 
 @media (pointer: coarse) {
-  .help { width: 44px; height: 44px; }
+  .settings { min-height: 44px; }
 }
 
-.controlsList {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  font-size: 14px;
-  line-height: 1.6;
-}
-.touch[hidden] { display: none; } /* it paints over the pause menu */
+.touch[hidden] { display: none; } /* no pad while paused */

@@ -16,14 +16,21 @@ import { BOSS_GUARD_MS, isConfirmKey, useConfirm } from "../../lib/confirm.ts";
 import { FLAGS } from "../../lib/flags.ts";
 import { BOSS_FLAGS } from "../../lib/boss/flags.ts";
 import { fightMood, setMood } from "../../lib/score.ts";
-import Volume from "../Volume.tsx";
+import PauseMenu from "../PauseMenu.tsx";
+import { buildRows, canPauseFight } from "../../lib/settings.ts";
 import { BOSS, CHECKPOINT_TEXT, HZ, P, WEAPONS } from "../../lib/boss/contract.ts";
 import type { Fight, FightSetup, Input, LieCase } from "../../lib/boss/contract.ts";
 
 type Result = { won: boolean; hearts: number; seconds: number };
 type TruthDone = { answer: string; ok: boolean; reason: string; offline: boolean };
 type TourProps = { autopilot: boolean; onTruthDone: (r: TruthDone) => void };
-type Props = { setup: FightSetup; onDone: (result: Result) => void; tour?: TourProps };
+type Props = {
+  setup: FightSetup;
+  onDone: (result: Result) => void;
+  tour?: TourProps;
+  onQuit?: () => void;
+  tasks?: { done: number; total: number };
+};
 type Verdict = { ok: boolean; quote: string; reason: string; offline: boolean };
 type Overlay = "none" | "truth" | "dead" | "win" | "card";
 type WinStage = "kneel" | "ready" | "slashed" | "silence" | "drop";
@@ -44,7 +51,16 @@ const ACT_OF: Partial<Record<string, Action>> = {
   Space: "jump", KeyW: "jump", ArrowUp: "jump", KeyJ: "slash", KeyX: "slash",
   KeyK: "dash", ShiftLeft: "dash", ShiftRight: "dash", KeyE: "chai",
 };
-const CONTROLS = ["A / D or ← / → : move", "S or ↓ : duck", "W, ↑ or Space : jump", "J or X : slash", "K or Shift : dash", "E : chai", "Esc or P : pause"];
+// the keys read in onKey below
+const CONTROLS = [
+  { keys: ["A", "D", "←", "→"], label: "Move" },
+  { keys: ["S", "↓"], label: "Duck" },
+  { keys: ["W", "↑", "Space"], label: "Jump" },
+  { keys: ["J", "X"], label: "Slash" },
+  { keys: ["K", "Shift"], label: "Dash" },
+  { keys: ["E"], label: "Chai" },
+  { keys: ["Esc", "P"], label: "Pause" },
+];
 
 // Puts the prompt by the player, inside what can be seen of the arena and off the boss, attacks and HUD.
 function movePrompt(el: HTMLElement | null, f: Fight) {
@@ -118,7 +134,7 @@ async function askJudge(answer: string, lie: LieCase | null): Promise<Verdict> {
   }
 }
 
-export default function BossFight({ setup, onDone, tour }: Props) {
+export default function BossFight({ setup, onDone, tour, onQuit, tasks }: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const fightRef = useRef<Fight | null>(null);
   if (fightRef.current === null) fightRef.current = createFight(setup);
@@ -160,6 +176,8 @@ export default function BossFight({ setup, onDone, tour }: Props) {
   const cardRef = useRef<{ hearts: number; seconds: number } | null>(null);
 
   const [overlay, setOverlay] = useState<Overlay>("none");
+  const overlayRef = useRef<Overlay>("none");
+  overlayRef.current = overlay;
   const [truthIdx, setTruthIdx] = useState(-1);
   const [truthLeft, setTruthLeft] = useState(TRUTH_SECONDS);
   const [answer, setAnswer] = useState("");
@@ -216,6 +234,11 @@ export default function BossFight({ setup, onDone, tour }: Props) {
     edges.current = { jump: false, slash: false, dash: false, chai: false };
     pausedRef.current = on;
     setPaused(on);
+  }
+
+  // never during a truth break, a death, the kneel, the win card or loading
+  function canOpen() {
+    return canPauseFight({ mode: fightRef.current?.mode ?? "", overlay: overlayRef.current, loading: !artReady.current });
   }
 
   function replayTutorial() {
@@ -369,13 +392,13 @@ export default function BossFight({ setup, onDone, tour }: Props) {
         keys.current.jumpHeld = false;
         return;
       }
-      // pause: the panel's buttons keep their own keys
-      if (down && !e.repeat && mode === "fight" && (e.code === "Escape" || e.code === "KeyP")) {
+      // the pause menu takes every keydown while it is up, and closes itself
+      if (pausedRef.current) return;
+      if (down && !e.repeat && (e.code === "Escape" || e.code === "KeyP") && canOpen()) {
         e.preventDefault();
-        setPause(!pausedRef.current);
+        setPause(true);
         return;
       }
-      if (pausedRef.current) return;
       const k = keys.current;
       const ed = edges.current;
       let handled = true;
@@ -820,40 +843,17 @@ export default function BossFight({ setup, onDone, tour }: Props) {
           {overlay === "none" && !loading && !paused && (
             <button
               type="button"
-              className={styles.help}
+              className={styles.settings}
               data-avoid
-              aria-label="Pause and controls"
               onClick={(e) => {
                 e.currentTarget.blur();
-                setPause(true);
+                if (canOpen()) setPause(true);
               }}
             >
-              ?
+              Settings
             </button>
           )}
         </div>
-
-        {paused && overlay === "none" && (
-          <div className={styles.overlay} data-testid="pause-menu">
-            <div className={styles.panel}>
-              <p className={styles.title}>PAUSED</p>
-              <ul className={styles.controlsList}>
-                {CONTROLS.map((line) => (
-                  <li key={line}>{line}</li>
-                ))}
-              </ul>
-              <Volume />
-              <div className={styles.btnRow}>
-                <button type="button" className={styles.btn} data-testid="resume" autoFocus onClick={() => setPause(false)}>
-                  resume
-                </button>
-                <button type="button" className={styles.btn} onClick={replayTutorial}>
-                  Replay tutorial
-                </button>
-              </div>
-            </div>
-          </div>
-        )}
 
         {loading && (
           <div className={styles.overlay} data-testid="boss-loading">
@@ -1060,6 +1060,17 @@ export default function BossFight({ setup, onDone, tour }: Props) {
           </button>
         </div>
       </div>
+
+      {paused && (
+        <PauseMenu
+          screen="boss"
+          rows={buildRows(setup.stats, setup.weapon, tasks)}
+          controls={CONTROLS}
+          onResume={() => setPause(false)}
+          onReplayTutorial={replayTutorial}
+          onQuit={onQuit ?? (() => window.location.assign("/"))}
+        />
+      )}
     </div>
   );
 }
