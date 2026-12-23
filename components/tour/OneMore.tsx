@@ -23,6 +23,8 @@ export default function OneMore({ said, caught, autopilot }: { said: string; cau
   const [calm, setCalm] = useState(false);
   const card = useRef<HTMLDivElement>(null);
   const box = useRef<HTMLInputElement>(null);
+  const result = useRef<HTMLDivElement>(null);
+  const hadFocus = useRef(false);
 
   useEffect(() => setCalm(window.matchMedia("(prefers-reduced-motion: reduce)").matches), []);
 
@@ -42,6 +44,8 @@ export default function OneMore({ said, caught, autopilot }: { said: string; cau
   }, [stage]);
 
   function send(by: "him" | "you", text: string) {
+    // the box or button about to disappear must not drop focus onto the page
+    hadFocus.current = !!card.current?.contains(document.activeElement);
     setSent({ by, text });
     setStage("sent");
   }
@@ -54,13 +58,14 @@ export default function OneMore({ said, caught, autopilot }: { said: string; cau
 
   useEffect(() => {
     if (stage === "typing") box.current?.focus();
+    if (stage === "sent" && hadFocus.current) result.current?.focus();
   }, [stage]);
 
   // Esc skips; S stops him, so a keyboard never has to hunt for the button.
   useEffect(() => {
     if (stage === "skipped" || stage === "sent") return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (e.repeat || e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return;
       if (e.key === "Escape") setStage("skipped");
       else if (e.code === "KeyS" && stage === "drafting" && !(e.target instanceof HTMLInputElement)) {
         e.preventDefault(); // the letter must not land in the box
@@ -71,13 +76,21 @@ export default function OneMore({ said, caught, autopilot }: { said: string; cau
     return () => window.removeEventListener("keydown", onKey);
   }, [stage]);
 
-  if (stage === "soon" || stage === "skipped") return null;
+  // mounted from the start, so a screen reader hears the text arrive and how it ends
+  const spoken = (
+    <p className={styles.spoken} role="status">
+      {stage === "drafting" ? "Prof Iyer: one more thing? The Yes-Man is typing for you. Press S to stop him, Escape to skip." : ""}
+      {stage === "sent" && sent ? `${sent.by === "him" ? "He sent" : "You sent"}: ${sent.text}. He knows how you lie now.` : ""}
+    </p>
+  );
+  if (stage === "soon" || stage === "skipped") return spoken;
 
   const letters = Array.from(draft.text);
   const shown = calm ? draft.text : letters.slice(0, Math.ceil((letters.length * ms) / (FUSE_MS * 0.7))).join("");
 
   return (
     <div ref={card} className={styles.card} data-testid="one-more">
+      {spoken}
       {draft.example && <p className={styles.tag}>EXAMPLE LIE</p>}
       <p className={styles.them}>
         <b>Prof Iyer</b> one more thing?
@@ -126,7 +139,14 @@ export default function OneMore({ said, caught, autopilot }: { said: string; cau
       )}
 
       {stage === "sent" && sent && (
-        <div role="status">
+        <div
+          ref={result}
+          tabIndex={-1}
+          onKeyDown={(e) => {
+            // a second Enter after sending must not press "Play the full day"
+            if (e.key === "Enter" || e.key === " " || e.code === "KeyE") e.stopPropagation();
+          }}
+        >
           <p className={styles.who}>{sent.by === "him" ? "He sent" : "You sent"}</p>
           <p className={styles.draft} dir="auto">{sent.text}</p>
           <p className={styles.line}>He knows how you lie now.</p>

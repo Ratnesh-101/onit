@@ -77,3 +77,18 @@ test("the same words give the same draft, and a long quote is cut on a whole cha
   assert.equal(Array.from(d.quote).length, MAX_QUOTE);
   assert.ok(!d.quote.includes("�") && d.quote.isWellFormed());
 });
+
+test("words that are true are never quoted back at an honest player", () => {
+  assert.equal(draftReply("I am in my room", null).quote, EXAMPLE_QUOTE);
+});
+
+test("a finished claim is not followed by on it, sir is not doubled, a question stays a question", () => {
+  for (const q of ["I submitted it already", "report ho gaya", "I finished it"]) {
+    assert.ok(!/on it/i.test(draftReply(q, q).text), q);
+  }
+  for (const q of ["yes sir", "sir report ho gaya", "almost done sir"]) {
+    assert.equal(draftReply(q, q).text.match(/\bsir\b/gi)!.length, 1, draftReply(q, q).text);
+  }
+  const asked = draftReply("Can I send it after the exam?", "Can I send it after the exam");
+  assert.ok(asked.text.includes("after the exam?"), asked.text);
+});

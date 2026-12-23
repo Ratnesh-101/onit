@@ -12,11 +12,24 @@ export type Draft = {
   example: boolean; // true when the player told no lie and the labelled example stands in
 };
 
-const TEMPLATES: ((q: string) => string)[] = [
-  (q) => `Yes sir, on it. ${q}.`,
-  (q) => `Like I said: ${q}. On it 👍`,
-  (q) => `${q}, sir. Promise. On it.`,
+// q = the player's words, end = their "?" or the full stop, sir = "" when they already said it.
+type Template = (q: string, end: string, sir: string) => string;
+
+const PENDING: Template[] = [
+  (q, end, sir) => `Yes${sir ? " sir" : ""}, on it. ${q}${end}`,
+  (q, end) => `Like I said: “${q}${end === "?" ? "?" : ""}” On it 👍`,
+  (q, end, sir) => `${q}${sir}${end} Promise. On it.`,
 ];
+
+// A claim that it is finished must not be followed by "on it".
+const FINISHED: Template[] = [
+  (q, end, sir) => `Yes${sir ? " sir" : ""}. ${q}${end}`,
+  (q, end) => `Like I said: “${q}${end === "?" ? "?" : ""}” 👍`,
+  (q, end, sir) => `${q}${sir}${end} Promise.`,
+];
+
+const DONE = /\b(done|finished|submitted|sent|completed|ready|uploaded|ho\s*gaya|ho\s*gayi|kar\s*diya|bhej\s*diya)\b/i;
+const NOT_YET = /\b(almost|nearly|not|no|haven'?t|nahi|nahin|will|tomorrow|kal)\b/i;
 
 // Cut by whole characters, so an emoji is never split, and end on a word where there is one.
 function clip(s: string): string {
@@ -39,5 +52,9 @@ export function draftReply(said: string, caught?: string | null, taskId: TaskId 
   const found = caught === undefined ? detectClaims(said, taskId)[0]?.quote : caught;
   const own = tidy(found ?? "");
   const quote = own || EXAMPLE_QUOTE;
-  return { quote, text: TEMPLATES[hash(quote) % TEMPLATES.length](quote), example: !own };
+  const at = own ? said.replace(/\s+/g, " ").indexOf(quote) : -1;
+  const asked = at >= 0 && /^\s*\?/.test(said.replace(/\s+/g, " ").slice(at + quote.length));
+  const set = DONE.test(quote) && !NOT_YET.test(quote) ? FINISHED : PENDING;
+  const sir = /\b(sir|ma'?am)\b/i.test(quote) ? "" : ", sir";
+  return { quote, text: set[hash(quote) % set.length](quote, asked ? "?" : ".", sir), example: !own };
 }
