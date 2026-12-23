@@ -31,6 +31,7 @@ interface Live {
   level: any; // mood level, after the fade
   tone: any; // lowpass that colours the song (rooms, texts)
   next: number; // audio time of the next step
+  born: number; // audio time the song was made
   pos: number; // total 16th-note steps played (not wrapped)
   done: boolean; // a non-looping track has played all its steps
   ends: number; // audio time after which the gain node can be disconnected
@@ -53,6 +54,7 @@ let sceneName: SceneName = DEFAULT_SCENE;
 let current: Live | null = null;
 let lives: Live[] = []; // every track whose gain node is not yet disconnected
 let mixLevel = 1;
+let applied = -1; // last level written to the master
 let mixTone = OPEN_TONE;
 let campusPos = 0; // campus resumes where it left off
 let timer: any = null;
@@ -86,8 +88,9 @@ function applyLevel(): void {
   try {
     if (!ac || !master) return;
     const t = ac.currentTime;
+    applied = levelNow();
     master.gain.cancelScheduledValues(t);
-    master.gain.linearRampToValueAtTime(levelNow(), t + 0.05);
+    master.gain.linearRampToValueAtTime(applied, t + 0.05);
   } catch {
     // Never throws.
   }
@@ -297,7 +300,7 @@ function startLive(name: SceneName, now: number, pos: number, fade: number): Liv
     level.connect(tone);
     tone.connect(master);
   } else level.connect(master);
-  const l: Live = { name, track: TRACKS[name], gain: g, level, tone, next: now + 0.05, pos, done: false, ends: Infinity };
+  const l: Live = { name, track: TRACKS[name], gain: g, level, tone, born: now, next: now + 0.05, pos, done: false, ends: Infinity };
   lives.push(l);
   return l;
 }
@@ -314,6 +317,8 @@ function pump(): void {
     if (!ac) return;
     const now: number = ac.currentTime;
     reap(now);
+    // "Sound on" only flips a flag elsewhere: follow it
+    if (levelNow() !== applied) applyLevel();
     for (const live of lives) {
       if (live.done) continue;
       if (live.next < now) live.next = now + 0.02;
@@ -341,11 +346,24 @@ function isScene(name: unknown): name is SceneName {
   return typeof name === "string" && Object.prototype.hasOwnProperty.call(TRACKS, name);
 }
 
+function colour(l: Live, fade: number, now: number): void {
+  const pairs: [any, number][] = [[l.level.gain, mixLevel]];
+  if (l.tone) pairs.push([l.tone.frequency, mixTone]);
+  for (const [param, to] of pairs) {
+    // a song made this instant has nothing to ramp from: its .value is still the node's default
+    if (l.born === now) {
+      param.cancelScheduledValues(now);
+      param.setValueAtTime(to, now);
+    } else ramp(param, to, fade, now);
+  }
+}
+
 // A song still fading out is brought back where it is; otherwise it starts.
 function bringIn(name: SceneName, now: number, fade: number): Live {
   const old = lives.find((l) => l.name === name && !l.done && now < l.ends);
   if (!old) return startLive(name, now, sceneStart(name), fade);
   ramp(old.gain.gain, 1, fade, now);
+  colour(old, fade, now); // the mood may have changed while it was fading
   old.ends = Infinity;
   return old;
 }
@@ -408,8 +426,8 @@ export function setScene(name: SceneName, fade = FADE): void {
       fadeOut(current, now, fade);
     }
     current = bringIn(name, now, fade);
-    // quick changes in a row: keep the new song and the two newest fades
-    while (lives.length > 2) unplug(lives.splice(lives[0] === current ? 1 : 0, 1)[0]);
+    // a long run of quick changes: drop the oldest fades, which are nearly silent by now
+    while (lives.length > 4) unplug(lives.splice(lives[0] === current ? 1 : 0, 1)[0]);
   } catch {
     // Never throws.
   }
@@ -421,9 +439,7 @@ export function setColour(level: number, tone: number, fade = FADE): void {
     mixLevel = level;
     mixTone = tone;
     if (!ac || !current) return;
-    const now: number = ac.currentTime;
-    ramp(current.level.gain, level, fade, now);
-    if (current.tone) ramp(current.tone.frequency, tone, fade, now);
+    colour(current, fade, ac.currentTime);
   } catch {
     // Never throws.
   }

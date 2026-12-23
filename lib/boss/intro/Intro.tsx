@@ -84,7 +84,7 @@ export default function Intro(props: Props) {
     const play = (video: HTMLVideoElement, src: string, mine: Step) => {
       video.src = src;
       video.muted = isMuted();
-      video.volume = getVolume("music"); // ignored on iPhone
+      video.volume = Math.max(getVolume("music"), getVolume("effects")); // speech and music in one track; ignored on iPhone
       video.style.visibility = "visible";
       video.play().catch(() => {
         if (dead || step !== mine) return;

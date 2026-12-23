@@ -145,3 +145,13 @@ test("the limiter never reaches -1 dBFS", () => {
   const top = Math.max(...limiterCurve().map(Math.abs));
   assert.ok(top < Math.pow(10, -1 / 20), `peak ${top}`);
 });
+
+test("one speaker finishing does not lift the duck while another still talks", () => {
+  setup();
+  duck(true, "voice");
+  duck(true, "clip");
+  duck(false, "clip");
+  assert.equal(scoreDebugState().ducked, true);
+  duck(false, "voice");
+  assert.equal(scoreDebugState().ducked, false);
+});

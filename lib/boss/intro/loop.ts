@@ -121,13 +121,14 @@ export function playClip(id: string): () => void {
       src = c.createBufferSource();
       src.buffer = buf;
       src.connect(mixer()!.voice);
-      src.onended = () => duck(false);
-      duck(true);
+      src.onended = () => duck(false, "clip");
+      duck(true, "clip");
       src.start();
     }).catch(() => {});
   }
   return () => {
     cut = true;
+    if (src) duck(false, "clip");
     try {
       src?.stop();
     } catch {

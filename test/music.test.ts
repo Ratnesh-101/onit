@@ -213,7 +213,7 @@ test(
       setScene(SCENES[(i * 7) % SCENES.length]);
       ctx.currentTime += 0.1; // less than the fade: the previous track is still fading
       const s = musicDebugState();
-      assert.ok(s.live <= 2, `during fade, ${s.live} tracks alive at step ${i}`);
+      assert.ok(s.live <= 4, `during fade, ${s.live} tracks alive at step ${i}`);
     }
     ctx.currentTime += 1; // past the fade
     const after = musicDebugState();

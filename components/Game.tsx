@@ -595,7 +595,8 @@ export default function Game() {
           {quiet ? "Sound off" : "Sound on"}
         </button>
         <details className={styles.volumeMenu}>
-          <summary>Volume</summary>
+          {/* the game takes Space and Enter from the window; the menu keeps its own */}
+          <summary onKeyDown={(e) => { if (e.key === " " || e.key === "Enter") e.stopPropagation(); }}>Volume</summary>
           <div><Volume /></div>
         </details>
         <span>R restarts</span>

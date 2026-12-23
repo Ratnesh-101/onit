@@ -33,7 +33,7 @@ let ctorUsed: unknown = null;
 let wanted: Mood | null = null;
 let options: MoodOptions = {};
 let playing: Mood | null = null; // the mood whose song has been started
-let ducked = false;
+const talking = new Set<string>(); // who is asking for the music to dip
 let hookedWindow: unknown = null;
 let hookedDocument: unknown = null;
 let primed: unknown = null;
@@ -58,11 +58,9 @@ export function setVolume(which: Volume, v: number): void {
   try {
     volumes[which] = Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : 1;
     if (graph) {
-      if (which === "music") graph.musicVol.gain.value = volumes.music;
-      else {
-        graph.fxVol.gain.value = volumes.effects;
-        graph.voiceVol.gain.value = volumes.effects;
-      }
+      const nodes = which === "music" ? [graph.musicVol] : [graph.fxVol, graph.voiceVol];
+      // a short ramp, so dragging the slider does not click
+      for (const n of nodes) ramp(n.gain, volumes[which], 0.05, graph.c.currentTime);
     }
     globalThis.localStorage?.setItem(`onit.volume.${which}`, String(volumes[which]));
   } catch {
@@ -99,7 +97,7 @@ function build(c: any): Graph {
   }
   const master = gain(c, 1, limiter);
   const musicVol = gain(c, volumes.music, master);
-  const duckNode = gain(c, ducked ? DUCK_LEVEL : 1, musicVol);
+  const duckNode = gain(c, talking.size ? DUCK_LEVEL : 1, musicVol);
   const fxVol = gain(c, volumes.effects, master);
   const voiceVol = gain(c, volumes.effects, master);
   return {
@@ -231,11 +229,10 @@ function apply(): void {
     if (!wanted || !mixer()) return;
     const fade = wanted === "text" || wanted === "kneel" || wanted === "recap" ? QUIET_FADE : FADE;
     if (wanted === "boss") {
-      if (playing !== "boss") {
-        stopMusic(FADE);
-        // from silence the loop starts at once, on the beat the title film ends on
-        startLoop(playing === null ? undefined : FADE);
-      }
+      if (playing !== "boss") stopMusic(FADE);
+      // ignored while the loop is playing; tries again if the file failed to load.
+      // From silence it starts at once, on the beat the title film ends on.
+      startLoop(playing === null ? undefined : FADE);
     } else if (wanted === "kneel") {
       stopMusic(QUIET_FADE);
       stopLoop(QUIET_FADE);
@@ -267,10 +264,11 @@ export function setMood(mood: Mood, opts: MoodOptions = {}): void {
 }
 
 /** Dips the music while someone talks. */
-export function duck(on: boolean): void {
+export function duck(on: boolean, who = "voice"): void {
   try {
-    ducked = on;
-    if (graph) ramp(graph.duck.gain, on ? DUCK_LEVEL : 1, 0.15, graph.c.currentTime);
+    if (on) talking.add(who);
+    else talking.delete(who);
+    if (graph) ramp(graph.duck.gain, talking.size ? DUCK_LEVEL : 1, 0.15, graph.c.currentTime);
   } catch {
     // Audio is decoration.
   }
@@ -289,5 +287,5 @@ export function stop(seconds = FADE): void {
 }
 
 export function scoreDebugState(): { wanted: Mood | null; playing: Mood | null; ducked: boolean } {
-  return { wanted, playing, ducked };
+  return { wanted, playing, ducked: talking.size > 0 };
 }
