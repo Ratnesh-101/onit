@@ -8,7 +8,7 @@
 import { END_MINUTE, PLACES } from "../content.ts";
 import { FLAGS } from "../flags.ts";
 import type { MapId, Tile } from "../over/types.ts";
-import type { GameState, PersonId, PlaceId, TaskId, Where } from "../types.ts";
+import type { GameState, PersonId, Receipt, PlaceId, TaskId, Where } from "../types.ts";
 import { WARNED_SECONDS, chaseText, chaserAt } from "./chase.ts";
 import { isCloseCall, isFalse, madeTrue, taskPct } from "./claims.ts";
 
@@ -89,6 +89,18 @@ export function chaseOf(s: GameState): Chase | null {
   const node = chaserAt(c, s.realSeconds)!;
   const phase = c.stage === "arrived" ? "arrived" : s.realSeconds < c.warnAt + WARNED_SECONDS ? "warned" : "walking";
   return { personId: c.personId, claimed: c.claimed, phase, text: chaseText(c), map: node.map, at: node.tile };
+}
+
+/** They found the player where the claim said. */
+export function chaseHeld(s: GameState): boolean {
+  return s.chase?.stage === "arrived" && s.chase.held;
+}
+
+/** The stamp for the lie they just caught in person. Null when the lie held. */
+export function caughtReceipt(s: GameState): Receipt | null {
+  const c = s.chase;
+  if (c?.stage !== "arrived" || c.held) return null;
+  return s.receipts.find((r) => r.verdict === "BUSTED" && r.lieId === c.lieId) ?? null;
 }
 
 /** First-run hint, or null. While it is non-null and no text is open, show no other text on screen. */

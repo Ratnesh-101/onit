@@ -83,9 +83,11 @@ export function travelSeconds(claimed: PlaceId, place: Where, map?: MapId, tile?
 const CAMPUS_EDGES: Node[] = [{ map: "campus", tile: { x: 1, y: 7 } }, { map: "campus", tile: { x: 18, y: 7 } }];
 const INSIDE: Tile = { x: 5, y: 4 }; // where they stand in a room: beside the way in, never on a door
 
-function walkTo(claimed: PlaceId): Node[] {
-  const paths = CAMPUS_EDGES.map((from) => route(from, (n) => n.map === claimed && same(n.tile, INSIDE))!);
-  return paths.sort((a, b) => b.length - a.length)[0];
+/** The longer walk in from either campus edge, or null when neither gets there. */
+export function walkTo(claimed: PlaceId): Node[] | null {
+  const paths = CAMPUS_EDGES.map((from) => route(from, (n) => n.map === claimed && same(n.tile, INSIDE)))
+    .filter((p): p is Node[] => p !== null);
+  return paths.sort((a, b) => b.length - a.length)[0] ?? null;
 }
 
 // The last few steps up to the player, ending beside them and never on a door.
@@ -117,7 +119,9 @@ export function advance(
     const walk = Math.max(MIN_WALK, travelSeconds(claimed, input.place, input.map, input.tile) * 1.5 + SLACK);
     // Too late in the day to finish the walk: nobody sets off.
     if (minute + walk * MINUTES_PER_SECOND >= END_MINUTE) return { chase: null, event: null };
-    return { chase: { ...base, stage: "coming", arriveAt: now + walk, route: walkTo(claimed) }, event: "warned" };
+    const path = walkTo(claimed);
+    if (!path) return { chase: null, event: null };
+    return { chase: { ...base, stage: "coming", arriveAt: now + walk, route: path }, event: "warned" };
   }
   if (chase.stage === "coming") {
     if (now < chase.arriveAt - 1e-6) return { chase, event: null };

@@ -151,6 +151,7 @@ function addTrust(trust: Record<PersonId, number>, person: PersonId, change: num
 
 const SHORT_NAMES: Record<string, string> = { report: "report", poster: "poster", playlist: "playlist", lab: "lab record", deck: "deck" };
 const TUTORIAL_WORK_SECONDS = 5;
+const TUTORIAL_MAX_MINUTES = 60; // then the texts start anyway
 
 const missedLine = (t: Task) =>
   `${PEOPLE[t.owner].name}'s ${SHORT_NAMES[t.id] ?? t.title.toLowerCase()}: missed.${t.optional ? "" : " -35 trust"}`;
@@ -359,7 +360,7 @@ export function tick(
   if (next.tutorial && !next.tutorial.released) {
     const worksDesk = input.working && !stat && worked.tasks.some((t, i) => t.progress > cur.tasks[i].progress);
     const seconds = clean(next.tutorial.worked + (worksDesk ? realDt : 0));
-    const released = seconds >= TUTORIAL_WORK_SECONDS - EPS;
+    const released = seconds >= TUTORIAL_WORK_SECONDS - EPS || minute >= START_MINUTE + TUTORIAL_MAX_MINUTES - EPS;
     next.tutorial = { worked: seconds, atDesk: atDesk(input.place, input.map, input.tile), released };
     // The first text arrives now; a slow start pushes the later ones back so they do not pile up.
     if (released) next.script = cur.script.map((p, i) => ({ ...p, at: i === 0 ? minute : Math.max(p.at, minute + 45 * i) }));

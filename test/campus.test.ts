@@ -3,8 +3,9 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { FLAGS } from "../lib/flags.ts";
 import { answer, expire, newGame, reckon, tick } from "../lib/rules.ts";
-import { chaseOf, claimBoard, dueSoon, fuseSeconds, missed, reactions, tutorialHint } from "../lib/campus/api.ts";
-import { open, route, travelSeconds } from "../lib/campus/chase.ts";
+import { caughtReceipt, chaseHeld, chaseOf, claimBoard, dueSoon, fuseSeconds, missed, reactions, tutorialHint } from "../lib/campus/api.ts";
+import { advance, open, route, travelSeconds, walkTo } from "../lib/campus/chase.ts";
+import { routeTo } from "../components/campus/route.ts";
 import { MAPS, withDayStats } from "../lib/over/maps.ts";
 import { createSession, frame } from "../lib/over/session.ts";
 import type { Session } from "../lib/over/session.ts";
@@ -350,7 +351,7 @@ test("flags off: nothing new is reported", (t) => {
 test("first run: no text until 5 s of desk work, then the first with 25 s to answer", () => {
   let s = newGame("normal", 1, { firstRun: true });
   assert.equal(tutorialHint(s), "Walk to the desk");
-  s = run(s, 30, { place: "hostel", working: false, map: "hostel", tile: { x: 4, y: 4 } });
+  s = run(s, 15, { place: "hostel", working: false, map: "hostel", tile: { x: 4, y: 4 } });
   assert.equal(s.activeText, null);
   assert.equal(s.banner ?? null, null);
   const desk: In = { place: "hostel", working: false, map: "hostel", tile: { x: 5, y: 6 } };
@@ -374,4 +375,50 @@ test("not a first run: the first text comes on time, and restart does not repeat
   assert.equal(s.activeText?.id, "text-1");
   assert.equal(fuseSeconds(s), 12);
   assert.equal(tutorialHint(s), null);
+});
+
+// ---- audit fixes ----
+
+test("chase: only the caught lie is stamped, and a held chase stamps nothing", () => {
+  const caught = until(send(day(), "report", lie([at("hostel")])), stay("cafe"), arrived);
+  assert.equal(chaseHeld(caught), false);
+  assert.equal(caughtReceipt(caught)?.lieId, caught.chase?.lieId);
+  const old = { ...caughtReceipt(caught)!, lieId: "older" };
+  assert.equal(caughtReceipt({ ...caught, receipts: [old] }), null);
+  const held: GameState = { ...caught, chase: { ...caught.chase!, held: true } as GameState["chase"], receipts: [old] };
+  assert.equal(chaseHeld(held), true);
+  assert.equal(caughtReceipt(held), null);
+});
+
+test("chase: no walkable way in means nobody sets off", (t) => {
+  assert.ok(walkTo("hostel"));
+  // Wall off the spot they would stand on; the hostel grid is shared with chase.ts's view.
+  const row = MAPS.hostel.solid[4];
+  const was = row[5];
+  row[5] = true;
+  t.after(() => { row[5] = was; });
+  assert.equal(walkTo("hostel"), null);
+  const pending = { lieId: "l", personId: "iyer" as const, claimed: "hostel" as const, warnAt: 0, stage: "pending" as const };
+  assert.deepEqual(advance(pending, 1, 700, { place: "cafe" }), { chase: null, event: null });
+});
+
+test("route: at the task's own desk it says to work, not to walk there", () => {
+  const task = newGame("normal", 1).tasks.find((x) => x.id === "report")!;
+  const st = MAPS[task.place].stations.find((x) => x.taskId === task.id)!;
+  const beside = { x: st.at.x, y: st.at.y + 1 };
+  assert.equal(routeTo(task, task.place, task.place, beside), "Work on it here");
+  assert.equal(routeTo(task, task.place, task.place, { x: st.at.x, y: st.at.y + 3 }), `Walk to the ${task.title} desk`);
+});
+
+test("first run: a player who never works gets the first text after 60 game minutes", () => {
+  for (const input of [stay("hostel"), { place: "hostel", working: false } as In]) {
+    let s = newGame("normal", 1, { firstRun: true });
+    const start = s.minute;
+    s = until(s, input, (g) => g.minute >= start + 59);
+    assert.equal(s.tutorial?.released, false);
+    assert.equal(s.activeText, null);
+    s = until(s, input, (g) => g.activeText !== null);
+    assert.equal(s.activeText?.id, "text-1");
+    assert.ok(s.minute >= start + 60 && s.minute < start + 62, `${s.minute}`);
+  }
 });

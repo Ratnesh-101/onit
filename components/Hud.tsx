@@ -5,7 +5,7 @@ import { claimBoard } from "../lib/campus/api.ts";
 import { rarityFor, statsFrom } from "../lib/boss/rarity.ts";
 import { classLine } from "../lib/classline.ts";
 import { PEOPLE, PLACES, STAT_EFFECTS, STAT_NAMES } from "../lib/content.ts";
-import type { MapId } from "../lib/over/types.ts";
+import type { MapId, Tile } from "../lib/over/types.ts";
 import { pct } from "../lib/progress.ts";
 import type { GameState, PersonId, Task } from "../lib/types.ts";
 import Avatar from "./Avatar.tsx";
@@ -50,9 +50,10 @@ type Props = {
   shakeId?: string | null; // a task that was just missed
   dueId?: string | null; // a task about to be due: pulses once and shows the way
   map?: MapId | null; // the player's map; null in the rooms view
+  tile?: Tile;
 };
 
-export default function Hud({ game, offline, yesman, shakeId = null, dueId = null, map = null }: Props) {
+export default function Hud({ game, offline, yesman, shakeId = null, dueId = null, map = null, tile }: Props) {
   const claims = claimBoard(game);
   const tasks = [...game.tasks].sort(
     (a, b) => Number(a.status !== "open") - Number(b.status !== "open") || a.deadline - b.deadline,
@@ -149,7 +150,7 @@ export default function Hud({ game, offline, yesman, shakeId = null, dueId = nul
               <i style={{ width: `${pct(t)}%` }} />
             </div>
             {t.id === dueId && t.status === "open" && (
-              <small className={styles.route}>{routeTo(t, map, game.place)}</small>
+              <small className={styles.route}>{routeTo(t, map, game.place, tile)}</small>
             )}
           </div>
         ))}

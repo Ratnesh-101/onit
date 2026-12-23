@@ -3,7 +3,7 @@
 import { Component, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import {
-  chaseOf, claimBoard, dueSoon, fuseSeconds, isFirstRun, markFirstRunDone, missed, reactions, tutorialHint,
+  caughtReceipt, chaseHeld, chaseOf, claimBoard, dueSoon, fuseSeconds, isFirstRun, markFirstRunDone, missed, reactions, tutorialHint,
 } from "../lib/campus/api.ts";
 import type { Reaction } from "../lib/campus/api.ts";
 import { makeTasks, PEOPLE } from "../lib/content.ts";
@@ -138,7 +138,7 @@ export default function Game() {
   const [pop, setPop] = useState<Reaction | null>(null);
   const [missedNote, setMissedNote] = useState<{ taskId: string; text: string; personId?: PersonId } | null>(null);
   const [dueNote, setDueNote] = useState<string | null>(null);
-  const [chaseNote, setChaseNote] = useState<{ personId: PersonId; text: string } | null>(null);
+  const [chaseNote, setChaseNote] = useState<{ personId: PersonId; text: string; bad: boolean } | null>(null);
   const [caught, setCaught] = useState<Receipt | null>(null);
   const [claimsOpen, setClaimsOpen] = useState(false);
   const shown = useRef(new Set<string>());
@@ -373,11 +373,11 @@ export default function Game() {
   const chaseText = chase?.text ?? "";
   useEffect(() => {
     if (!game || !chase || !chaseText) return;
-    setChaseNote({ personId: chase.personId, text: chaseText });
+    setChaseNote({ personId: chase.personId, text: chaseText, bad: !chaseHeld(game) });
     play("buzz");
     if (chase.phase !== "arrived") return;
     // Caught in person: the lie is stamped there and then.
-    const receipt = [...game.receipts].reverse().find((r) => r.verdict === "BUSTED" && r.personId === chase.personId);
+    const receipt = caughtReceipt(game);
     if (receipt && !shown.current.has(`c:${receipt.lieId}`)) {
       shown.current.add(`c:${receipt.lieId}`);
       setCaught(receipt);
@@ -736,17 +736,17 @@ export default function Game() {
           )}
         </div>
         <Hud game={game} offline={offline} yesman={yesman} shakeId={missedNote?.taskId} dueId={dueNote}
-          map={plain ? null : input.current.map} />
+          map={plain ? null : input.current.map} tile={input.current.tile} />
       </div>
 
       {hint && <Hint text={plain && hint === "Hold SPACE to work" ? "Hold the task to work" : hint} />}
       {pop && !caught && !overlay && !game.over && <ReactionPop reaction={pop} trust={game.trust[pop.personId]} />}
       {!hushed && !overlay && !game.over && (
         <div className={campus.toasts}>
-          {chaseNote && <Toast who={chaseNote.personId} text={chaseNote.text} bad />}
+          {chaseNote && <Toast who={chaseNote.personId} text={chaseNote.text} bad={chaseNote.bad} />}
           {missedNote && <Toast who={missedNote.personId} text={missedNote.text} bad />}
           {dueTask && (
-            <Toast who={dueTask.owner} text={`${dueTask.title}: under 30 min. ${routeTo(dueTask, plain ? null : input.current.map ?? null, game.place)}.`} />
+            <Toast who={dueTask.owner} text={`${dueTask.title}: under 30 min. ${routeTo(dueTask, plain ? null : input.current.map ?? null, game.place, input.current.tile)}.`} />
           )}
         </div>
       )}
