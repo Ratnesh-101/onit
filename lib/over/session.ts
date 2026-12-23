@@ -15,6 +15,7 @@ export type Session = {
   spaceLock?: boolean; // the press that started the work is still held, so it cannot fast-forward
 };
 
+export const FAST_FORWARD = 3; // game speed while Space is held at a station
 const DOOR_FADE_MS = 250;
 const BUFFER_E_MS = 250;
 const URGENT_MINUTES = 30;
@@ -149,7 +150,7 @@ export function frame(
     && !(game.tutorial && !game.tutorial.released)
     && !game.banner
     && !hasUrgentDeadline(game);
-  const dt = (dtClamped / 1000) * (fast ? 3 : 1);
+  const dt = (dtClamped / 1000) * (fast ? FAST_FORWARD : 1);
 
   return {
     session: {

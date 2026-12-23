@@ -244,7 +244,7 @@ function applyDoneNotice(next: GameState, owner: PersonId, taskId: TaskId, id: s
 export function tick(
   s: GameState,
   dt: number,
-  input: { place: Where; working: boolean; taskId?: TaskId | null; deferTexts?: boolean; map?: MapId; tile?: Tile },
+  input: { place: Where; working: boolean; taskId?: TaskId | null; deferTexts?: boolean; map?: MapId; tile?: Tile; speed?: number },
 ): GameState {
   if (s.activeText || s.leakPending || s.over || !(dt > 0)) return s;
 
@@ -256,6 +256,8 @@ export function tick(
     }
   }
 
+  // dt arrives already multiplied by a fast-forward; real-time timers must not speed up with it.
+  const speed = input.speed ?? 1;
   // A long step stops at the next event so that nothing is skipped over.
   const stops = [END_MINUTE];
   if (cur.nextText < cur.script.length) stops.push(cur.script[cur.nextText].at);
@@ -269,17 +271,17 @@ export function tick(
   for (const at of FIXED_LEAKS) if (!cur.leaksDone.includes(at)) stops.push(at);
   for (const t of cur.tasks) if (t.status === "open") stops.push(due(t));
   if (cur.firstLieAtSeconds !== null && !cur.leaksDone.includes(0)) {
-    stops.push(cur.minute + (cur.firstLieAtSeconds + FIRST_LEAK_SECONDS - cur.realSeconds) * MINUTES_PER_SECOND);
+    stops.push(cur.minute + (cur.firstLieAtSeconds + FIRST_LEAK_SECONDS - cur.realSeconds) * MINUTES_PER_SECOND * speed);
   }
   const chaseAt = cur.chase?.stage === "pending" ? cur.chase.warnAt
     : cur.chase?.stage === "coming" ? cur.chase.arriveAt : cur.chase?.until;
-  if (chaseAt !== undefined) stops.push(cur.minute + (chaseAt - cur.realSeconds) * MINUTES_PER_SECOND);
+  if (chaseAt !== undefined) stops.push(cur.minute + (chaseAt - cur.realSeconds) * MINUTES_PER_SECOND * speed);
   const ahead = stops.map((at) => at - cur.minute).filter((d) => d > EPS);
   const step = Math.min(dt * MINUTES_PER_SECOND, ...ahead);
 
   let minute = clean(cur.minute + step);
   if (Math.abs(minute - Math.round(minute)) < EPS) minute = Math.round(minute);
-  const realDt = step / MINUTES_PER_SECOND;
+  const realDt = step / MINUTES_PER_SECOND / speed;
   const realSeconds = clean(cur.realSeconds + realDt);
 
   // Day stats: game minutes spent at a stat station (same clock as tasks) fill the next pip.
@@ -620,7 +622,16 @@ function settle(s: GameState, text: string, result: ReplyResult): GameState {
     (c) => c.type === "progress" && c.value === "almost" && !isFalse(c, truth) && !isCloseCall(c, truth),
   );
   if (hasTrueAlmost && !hasReason && !hasFalse && !hasCloseCall) {
-    return { ...s, activeText: null, followupUsed: false };
+    // No cost and no extra hour, but it counts as a straight answer: finishing keeps their word.
+    const said = claims.find((c) => c.type === "progress")?.snapshot?.taskId ?? prompt.taskId;
+    const honestTasks = s.honestTasks ?? [];
+    return {
+      ...s,
+      activeText: null,
+      followupUsed: false,
+      honestTasks: honestTasks.includes(said) ? honestTasks : [...honestTasks, said],
+      lastFeedback: FLAGS.honestyPays ? { text: "True. They believe you.", kind: "honest", at: s.minute } : s.lastFeedback,
+    };
   }
   // Only true, checkable statements and no reason given: not an excuse, so no lie.
   const allTrue = result.tag === "excuse" && (result.excuse_type ?? "other") === "other" && claims.length > 0

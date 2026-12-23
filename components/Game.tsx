@@ -272,7 +272,7 @@ export default function Game() {
   }, []);
 
   const onFrame = useCallback(
-    (dtSeconds: number, place: Where, working: boolean, taskId: string | null, map: MapId, tile: Tile) => {
+    (dtSeconds: number, place: Where, working: boolean, taskId: string | null, map: MapId, tile: Tile, speed: number) => {
       input.current = { place, working, map, tile };
       if (dtSeconds > 0 && !frozen.current && !document.hidden) {
         setGame((g) =>
@@ -284,6 +284,7 @@ export default function Game() {
                 deferTexts: true,
                 map,
                 tile,
+                speed,
               })
             : g,
         );
