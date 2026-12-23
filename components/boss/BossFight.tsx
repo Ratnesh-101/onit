@@ -15,7 +15,7 @@ import { bossArtComplete, bossArtProgress, bossArtVisible, pauseArt, preloadBoss
 import { BOSS_GUARD_MS, isConfirmKey, useConfirm } from "../../lib/confirm.ts";
 import { FLAGS } from "../../lib/flags.ts";
 import { BOSS_FLAGS } from "../../lib/boss/flags.ts";
-import { setMood } from "../../lib/score.ts";
+import { fightMood, setMood } from "../../lib/score.ts";
 import Volume from "../Volume.tsx";
 import { BOSS, CHECKPOINT_TEXT, HZ, P, WEAPONS } from "../../lib/boss/contract.ts";
 import type { Fight, FightSetup, Input, LieCase } from "../../lib/boss/contract.ts";
@@ -303,6 +303,7 @@ export default function BossFight({ setup, onDone, tour }: Props) {
     };
 
     const onMode = (f: Fight, now: number) => {
+      setMood(fightMood(f.mode)); // the song plays on through a death, a retry and a truth break
       if (f.mode === "truth") {
         keys.current = { left: false, right: false, down: false, jumpHeld: false };
         edges.current = { jump: false, slash: false, dash: false, chai: false };
@@ -322,7 +323,6 @@ export default function BossFight({ setup, onDone, tour }: Props) {
         setOverlay("truth");
       } else if (f.mode === "won") {
         setFinale("kneel");
-        setMood("kneel");
         winStageRef.current = "kneel";
         setWinStage("kneel");
         setOverlay("win");
@@ -339,7 +339,7 @@ export default function BossFight({ setup, onDone, tour }: Props) {
         bonus.current = next;
         retryAt.current = now + RETRY_MS;
         setRetryLeft(2);
-        setOverlay("dead"); // the song plays on through a death and a retry
+        setOverlay("dead");
       } else {
         setOverlay("none");
       }
@@ -1023,7 +1023,7 @@ export default function BossFight({ setup, onDone, tour }: Props) {
         {status}
       </p>
 
-      <div className={styles.touch}>
+      <div className={styles.touch} hidden={paused}>
         <div className={styles.touchLeft}>
           <button data-avoid className={keyClass("left")} {...btnProps(() => holdBtn("left", true), () => holdBtn("left", false))}>
             ←

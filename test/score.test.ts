@@ -1,8 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { duck, limiterCurve, mixer, setMood, setVolume, getVolume, stop, scoreDebugState } from "../lib/score.ts";
+import { duck, fightMood, limiterCurve, mixer, setMood, setVolume, getVolume, stop, scoreDebugState } from "../lib/score.ts";
 import { musicDebugState } from "../lib/music.ts";
-import { loopPlaying, stopLoop } from "../lib/boss/intro/loop.ts";
+import { loopPlaying, playClip, stopLoop } from "../lib/boss/intro/loop.ts";
+import { createIntroAudio } from "../lib/boss/intro/sfx.ts";
+import { introGeneric, stopVoice } from "../lib/boss/voice.ts";
 import { play } from "../lib/sound.ts";
 import { sfx } from "../lib/boss/audio.ts";
 
@@ -61,6 +63,11 @@ test("one context serves music, effects, voice and the boss", async () => {
   setMood("boss");
   await sleep(30);
   play("done");
+  createIntroAudio().play("slam");
+  playClip("intro-late");
+  introGeneric();
+  await sleep(30);
+  stopVoice();
   assert.equal(made, 1);
   stop(0);
 });
@@ -79,6 +86,12 @@ test("the same mood again does not restart; rooms and texts keep the song positi
   assert.equal(musicDebugState().current, "campus");
   assert.equal(musicDebugState().live, 1);
   assert.ok(musicDebugState().currentPos >= start, "the song did not go back to the top");
+  // songs that start from the top would show a restart as a smaller position
+  setMood("leak");
+  await sleep(350);
+  const at = musicDebugState().currentPos;
+  setMood("leak");
+  assert.ok(at > 0 && musicDebugState().currentPos >= at);
   stop(0);
 });
 
@@ -88,11 +101,11 @@ test("a death and a retry leave the boss song playing; kneel ends it", async () 
   const before = loopSources;
   setMood("boss");
   await sleep(30);
-  setMood("boss"); // the retry
+  for (const mode of ["dead", "fight", "truth"]) setMood(fightMood(mode)); // death, retry, truth break
   await sleep(30);
   assert.equal(loopSources - before, 1);
   assert.equal(loopPlaying(), true);
-  setMood("kneel");
+  setMood(fightMood("won"));
   assert.equal(loopPlaying(), false);
   stop(0);
 });

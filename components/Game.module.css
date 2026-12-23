@@ -17,4 +17,4 @@
 .storyBeat { position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%); z-index: 25; max-width: min(520px, calc(100vw - 32px)); padding: 8px 14px; background: rgba(14, 16, 28, 0.92); border: 2px solid var(--mist); box-shadow: 4px 4px 0 var(--line); color: var(--white); font-size: 13px; text-align: center; pointer-events: none; }
 .volumeMenu { position: relative; }
 .volumeMenu summary { cursor: pointer; padding: 4px 10px; background: var(--panel); border: 3px solid var(--line); list-style: none; }
-.volumeMenu > div { position: absolute; right: 0; top: calc(100% + 4px); z-index: 20; padding: 10px 12px; background: var(--panel); border: 3px solid var(--line); }
+.volumeMenu > div { position: absolute; right: 0; top: calc(100% + 4px); z-index: 20; padding: 10px 12px; max-width: calc(100vw - 24px); background: var(--panel); border: 3px solid var(--line); }

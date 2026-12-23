@@ -33,6 +33,7 @@ let ctorUsed: unknown = null;
 let wanted: Mood | null = null;
 let options: MoodOptions = {};
 let playing: Mood | null = null; // the mood whose song has been started
+let shown = ""; // mood and room the colour was last set for
 const talking = new Set<string>(); // who is asking for the music to dip
 let hookedWindow: unknown = null;
 let hookedDocument: unknown = null;
@@ -135,6 +136,7 @@ export function mixer(): Graph | null {
     graph = build(new Ctor());
     ctorUsed = Ctor;
     playing = null;
+    shown = "";
     return graph;
   } catch {
     graph = null;
@@ -233,6 +235,8 @@ function apply(): void {
       // ignored while the loop is playing; tries again if the file failed to load.
       // From silence it starts at once, on the beat the title film ends on.
       startLoop(playing === null ? undefined : FADE);
+    } else if (wanted === playing && shown === `${wanted}:${options.room}`) {
+      return; // every click and key lands here: leave the ramps alone
     } else if (wanted === "kneel") {
       stopMusic(QUIET_FADE);
       stopLoop(QUIET_FADE);
@@ -244,6 +248,7 @@ function apply(): void {
       startMusic(fade);
     }
     playing = wanted;
+    shown = `${wanted}:${options.room}`;
   } catch {
     // Audio is decoration.
   }
@@ -263,6 +268,11 @@ export function setMood(mood: Mood, opts: MoodOptions = {}): void {
   }
 }
 
+/** What a fight mode sounds like. A death, a retry and a truth break all keep the boss song. */
+export function fightMood(mode: string): Mood {
+  return mode === "won" ? "kneel" : "boss";
+}
+
 /** Dips the music while someone talks. */
 export function duck(on: boolean, who = "voice"): void {
   try {
@@ -279,6 +289,7 @@ export function stop(seconds = FADE): void {
   try {
     wanted = null;
     playing = null;
+    shown = "";
     stopMusic(seconds);
     stopLoop(seconds);
   } catch {

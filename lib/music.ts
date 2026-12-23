@@ -350,8 +350,9 @@ function colour(l: Live, fade: number, now: number): void {
   const pairs: [any, number][] = [[l.level.gain, mixLevel]];
   if (l.tone) pairs.push([l.tone.frequency, mixTone]);
   for (const [param, to] of pairs) {
-    // a song made this instant has nothing to ramp from: its .value is still the node's default
-    if (l.born === now) {
+    // a song just made has nothing to ramp from: its .value is still the node's default.
+    // The tolerance is for the audio clock, which can move within one task.
+    if (now - l.born < 0.05) {
       param.cancelScheduledValues(now);
       param.setValueAtTime(to, now);
     } else ramp(param, to, fade, now);
