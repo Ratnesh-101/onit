@@ -405,6 +405,8 @@ export default function BossFight({ setup, onDone, tour }: Props) {
         );
       }
 
+      if (f.mode === "dead") setRetryLeft(Math.max(1, Math.ceil((retryAt.current - now) / 1000)));
+
       if (f.mode === "dead" && now >= retryAt.current) {
         const b = bonusFor(deaths.current);
         resetFightFx();
@@ -459,6 +461,8 @@ export default function BossFight({ setup, onDone, tour }: Props) {
         const p = bossArtProgress(setupRef.current.weapon);
         setLoadPct(p.total ? Math.floor((p.loaded / p.total) * 100) : 0);
         last = -1;
+        // taps made while the fight waits must not fire when it starts again
+        edges.current = { jump: false, slash: false, dash: false, chai: false };
         return;
       }
       if (last < 0) last = ms;

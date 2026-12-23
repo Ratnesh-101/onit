@@ -134,7 +134,7 @@ function Run({ autopilot, onAgain }: { autopilot: boolean; onAgain(): void }) {
       personId: TOUR_PROMPT.personId,
       taskId: TOUR_PROMPT.taskId,
       text: clean,
-      ask: TOUR_PROMPT.ask,
+      ask: askText,
     });
     const outcome = runTour(clean, result);
     const isUnclear = FLAGS.gibberishGuard && !outcome && (result.followup || result.tag === "unclear");

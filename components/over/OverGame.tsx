@@ -11,7 +11,7 @@ import { PROPS, usePropt } from "../../lib/over/props.ts";
 import type { PropId, PropResult, PropState } from "../../lib/over/props.ts";
 import { facingTile } from "../../lib/over/move.ts";
 import { npcProfile } from "../../lib/over/npc.ts";
-import { createSession, facedNpc, facedStation, frame } from "../../lib/over/session.ts";
+import { createSession, facedNpc, facedStation, FAST_FORWARD, frame } from "../../lib/over/session.ts";
 import type { Session } from "../../lib/over/session.ts";
 import {
   checkNpcReadLie,
@@ -31,7 +31,7 @@ import styles from "./OverGame.module.css";
 type Props = {
   game: GameState;
   paused: boolean;
-  onFrame(dtSeconds: number, place: Where, working: boolean, taskId: string | null): void;
+  onFrame(dtSeconds: number, place: Where, working: boolean, taskId: string | null, speed: number): void; // speed: fast-forward factor already in dtSeconds
   runId: number;
   yesman: boolean; // day-stat stations, their tasks and the Rohan food line only exist with the flag on
   propState: PropState; // presses per prop, kept by the parent for the end card
@@ -541,7 +541,7 @@ export default function OverGame({ game, paused, onFrame, runId, yesman, propSta
         pendingHelpRef.current = null;
       }
 
-      cb(res.dt, res.place, res.working, frameTaskId);
+      cb(res.dt, res.place, res.working, frameTaskId, res.session.fast ? FAST_FORWARD : 1);
       raf = window.requestAnimationFrame(step);
     };
 

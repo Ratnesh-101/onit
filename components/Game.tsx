@@ -14,7 +14,7 @@ import { newPropState, secretsCount } from "../lib/over/props.ts";
 import type { PropResult, PropState } from "../lib/over/props.ts";
 import { isMuted, play, setMuted } from "../lib/sound.ts";
 import { ARJUN_BANNER, beat, endingLine, introSeen, markIntroSeen, resetBeats } from "../lib/story.ts";
-import type { GameState, Mode, PersonId, Receipt, ReplyResult, Where } from "../lib/types.ts";
+import type { GameState, Mode, PersonId, Receipt, ReplyResult, TaskId, Where } from "../lib/types.ts";
 import { BATTLE_UI } from "../lib/battle.ts";
 import { YESMAN } from "../lib/boss/contract.ts";
 import type { FightSetup } from "../lib/boss/contract.ts";
@@ -147,7 +147,7 @@ export default function Game() {
     };
   }, []);
 
-  const input = useRef<{ place: Where; working: boolean }>({ place: "hostel", working: false });
+  const input = useRef<{ place: Where; working: boolean; taskId?: TaskId | null }>({ place: "hostel", working: false });
   const said = useRef<string[]>([]);
   const run = useRef(0);
   const frozen = useRef(false);
@@ -238,12 +238,12 @@ export default function Game() {
     setGame((g) => (g ? applyPropEffect(g, result.effect) : g));
   }, []);
 
-  const onState = useCallback((place: Where, working: boolean) => {
-    input.current = { place, working };
+  const onState = useCallback((place: Where, working: boolean, taskId?: TaskId | null) => {
+    input.current = { place, working, taskId };
   }, []);
 
   const onFrame = useCallback(
-    (dtSeconds: number, place: Where, working: boolean, taskId: string | null) => {
+    (dtSeconds: number, place: Where, working: boolean, taskId: string | null, speed: number) => {
       input.current = { place, working };
       if (dtSeconds > 0 && !frozen.current && !document.hidden) {
         setGame((g) =>
@@ -253,6 +253,7 @@ export default function Game() {
                 working,
                 taskId: taskId ?? undefined,
                 deferTexts: true,
+                speed,
               })
             : g,
         );
@@ -586,7 +587,8 @@ export default function Game() {
   }
 
   const paused = !!game.activeText || game.leakPending || !!overlay || !!game.over;
-  const rooms = <Rooms key={runId} tasks={game.tasks} paused={paused} onState={onState} />;
+  const rooms = <Rooms key={runId} tasks={game.tasks} paused={paused} onState={onState}
+    minute={game.minute} pips={game.pips} statWork={game.statWork} />;
 
   return (
     <main className={styles.game}>

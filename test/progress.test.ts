@@ -265,3 +265,28 @@ test("true, negated or retracted percentages are not false claims", () => {
     assert.equal(s.lies.length, 0, text);
   }
 });
+
+test("a true 'almost done' says so and counts as honest: finishing keeps their word", () => {
+  const base = withProgress(newGame("normal", 1), "playlist", 0.95);
+  const s = answer(open(base, "playlist"), "playlist is almost done",
+    reply({ tag: "excuse", claims: [{ type: "progress", value: "almost", quote: "almost done" }] }));
+  assert.equal(s.lastFeedback?.kind, "honest");
+  assert.deepEqual(s.honestTasks, ["playlist"]);
+  const where = task(s, "playlist").place;
+  const done = tick(s, 5, { place: where, working: true, taskId: "playlist" });
+  assert.equal(task(done, "playlist").status, "done");
+  assert.equal(done.trust.kavya, Math.min(100, s.trust.kavya + 10));
+});
+
+test("fast-forward speeds the day but not the 15 second leak timer", () => {
+  const base: GameState = { ...newGame("normal", 1), firstLieAtSeconds: 0, script: [] };
+  const run = (speed: number, realSeconds: number) => {
+    let s = base;
+    for (let i = 0; i < realSeconds * 10; i++) s = tick(s, 0.1 * speed, { place: "hostel", working: false, speed });
+    return s;
+  };
+  assert.deepEqual(run(3, 14).leaksDone, []);
+  assert.ok(Math.abs(run(3, 14).realSeconds - 14) < 1e-6);
+  assert.ok(Math.abs((run(3, 14).minute - base.minute) - 3 * (run(1, 14).minute - base.minute)) < 1e-6);
+  assert.deepEqual(run(3, 15).leaksDone, [0]);
+});
