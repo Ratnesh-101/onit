@@ -137,49 +137,6 @@
   }
 }
 
-/* a phone on its side: everything, all three buttons included, fits without scrolling */
-@media (orientation: landscape) and (max-height: 500px) {
-  .title {
-    padding: 8px 16px;
-  }
-  .inner {
-    gap: 10px;
-  }
-  .logo {
-    width: min(60vw, 280px);
-  }
-  .pitch {
-    max-width: 60ch;
-    font-size: 14px;
-  }
-  .modes {
-    flex-wrap: nowrap;
-    align-items: stretch;
-    gap: 12px;
-    width: 100%;
-  }
-  .modeBtn {
-    flex: 1 1 0;
-    min-height: 44px;
-    padding: 8px 10px;
-    font-size: 13px;
-  }
-  .controls {
-    margin: 0;
-    font-size: 11px;
-  }
-  .soundHint {
-    margin: 0;
-  }
-}
-
-/* no keyboard, no keyboard hints */
-@media (hover: none) and (pointer: coarse) {
-  .controls {
-    display: none;
-  }
-}
-
 @media (prefers-reduced-motion: reduce) {
   .logo,
   .spark {

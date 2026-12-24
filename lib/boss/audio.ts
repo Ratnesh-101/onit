@@ -9,7 +9,6 @@
 import type { Attack, FightEvent } from "./contract.ts";
 import { isMuted } from "../sound.ts";
 import { isMusicMuted, stopMusic } from "../music.ts";
-import { mixer, resume } from "../score.ts";
 
 type ActivePhase = 1 | 2 | 3;
 
@@ -30,6 +29,7 @@ const ARP = [0, 3, 7, 12];
 const FORGE_SCALE = [0, 2, 4, 7, 9]; // major pentatonic
 
 let ac: any = null;
+let ctorUsed: unknown = null;
 let noiseBuf: any = null;
 let noiseFor: any = null;
 
@@ -69,19 +69,31 @@ function getNoise(c: any): any {
   return buf;
 }
 
-// The shared context. A different one invalidates any running boss track.
+// Creates the AudioContext on first use, only when a browser exposes one.
 function getContext(): any {
   try {
-    const m = mixer();
-    if (!m) return null;
-    if (ac !== m.c) {
-      halt();
-      ac = m.c;
-    }
+    const g: any = globalThis as any;
+    if (typeof g.window === "undefined") return null;
+    const Ctor = g.AudioContext || g.webkitAudioContext;
+    if (!Ctor) return null;
+    if (ac && ctorUsed === Ctor) return ac;
+    halt(); // a different context invalidates any running boss track
+    ac = new Ctor();
+    ctorUsed = Ctor;
     return ac;
   } catch {
     ac = null;
     return null;
+  }
+}
+
+function resumeIfNeeded(c: any): void {
+  try {
+    if (c.state === "suspended" && typeof c.resume === "function") {
+      c.resume()?.catch?.(() => {});
+    }
+  } catch {
+    // Browsers may refuse before a user gesture. Never throws.
   }
 }
 
@@ -257,12 +269,12 @@ export function bossMusic(p: 1 | 2 | 3 | "off"): void {
     }
     const c = getContext();
     if (!c) return;
-    resume();
+    resumeIfNeeded(c);
     if (!bus) {
       bus = c.createGain();
       bus.gain.setValueAtTime(0, c.currentTime);
       bus.gain.linearRampToValueAtTime(BOSS_LEVEL, c.currentTime + 0.1);
-      bus.connect(mixer()!.music);
+      bus.connect(c.destination);
       waves = { lead: makePulse(c, 0.125), arp: makePulse(c, 0.5) };
       step = 0;
       nextTime = c.currentTime + 0.05;
@@ -297,8 +309,8 @@ export function sfx(e: FightEvent): void {
     if (!e || isMuted()) return;
     const c = getContext();
     if (!c) return;
-    resume();
-    const d = mixer()!.effects;
+    resumeIfNeeded(c);
+    const d = c.destination;
     const t: number = c.currentTime + 0.005;
     switch (e.type) {
       case "jump":
@@ -365,8 +377,8 @@ export function ding(): void {
     if (isMuted()) return;
     const c = getContext();
     if (!c) return;
-    resume();
-    tone(c, mixer()!.effects, c.currentTime + 0.005, 1046.5, 0.18, "sine", 0.08);
+    resumeIfNeeded(c);
+    tone(c, c.destination, c.currentTime + 0.005, 1046.5, 0.18, "sine", 0.08);
   } catch {
     // Never throws.
   }
@@ -378,13 +390,13 @@ export function forgeNote(i: number): void {
     if (isMuted()) return;
     const c = getContext();
     if (!c) return;
-    resume();
+    resumeIfNeeded(c);
     const raw = Number.isFinite(i) ? Math.floor(i) : 0;
     const n = Math.min(FORGE_MAX, Math.max(0, raw));
     const midi = 72 + 12 * Math.floor(n / 5) + FORGE_SCALE[n % 5];
     const t: number = c.currentTime + 0.005;
-    tone(c, mixer()!.effects, t, mtof(midi), 0.14, "triangle", 0.1);
-    tone(c, mixer()!.effects, t, mtof(midi) * 2, 0.06, "square", 0.02);
+    tone(c, c.destination, t, mtof(midi), 0.14, "triangle", 0.1);
+    tone(c, c.destination, t, mtof(midi) * 2, 0.06, "square", 0.02);
   } catch {
     // Never throws.
   }

@@ -1,22 +1,34 @@
-// The fight loop (public/boss/audio) and the intro's voice clips, on the shared mixer (lib/score.ts).
-// Only score.ts starts and stops the loop. Nothing here throws.
+// The fight loop (public/boss/audio) and the intro's voice clips, on one Web Audio context.
+// The loop outlives the intro: whoever owns the fight calls stopLoop(). Nothing here throws.
 import { isMuted } from "../../sound.ts";
 import { isMusicMuted } from "../../music.ts";
-import { duck, mixer, resume } from "../../score.ts";
 
-export const LOOP_LEVEL = 0.22; // the file itself is loud, -9.4 LUFS; measured in the mix
+const LEVEL = 0.6;
 const FADE = 0.005;
 const FILES = ["/boss/audio/loop.ogg", "/boss/audio/loop.wav"];
 
+let ac: AudioContext | null = null;
 let loop: Promise<AudioBuffer | null> | null = null;
 let node: { src: AudioBufferSourceNode; gain: GainNode; timer: ReturnType<typeof setInterval> } | null = null;
 let generation = 0;
-let pending = false;
 
-const context = (): AudioContext | null => mixer()?.c ?? null;
+function context(): AudioContext | null {
+  try {
+    if (!ac && typeof window !== "undefined" && window.AudioContext) ac = new window.AudioContext();
+    return ac;
+  } catch {
+    return null;
+  }
+}
 
 /** Call from a key or pointer handler: browsers keep audio suspended until then. */
-export const resumeAudio = resume;
+export function resumeAudio(): void {
+  try {
+    if (ac?.state === "suspended") ac.resume().catch(() => {});
+  } catch {
+    // Audio is decoration.
+  }
+}
 
 async function decode(url: string): Promise<AudioBuffer | null> {
   try {
@@ -39,52 +51,37 @@ export function loadLoop(): Promise<AudioBuffer | null> {
   return loop;
 }
 
-function halt(fade: number): void {
+function halt(): void {
   if (!node) return;
-  const old = node;
-  node = null;
-  clearInterval(old.timer);
+  clearInterval(node.timer);
   try {
-    const c = context();
-    if (c && fade > 0) {
-      const g = old.gain.gain;
-      g.cancelScheduledValues(c.currentTime);
-      g.setValueAtTime(g.value, c.currentTime);
-      g.linearRampToValueAtTime(0, c.currentTime + fade);
-      old.src.stop(c.currentTime + fade);
-      old.src.onended = () => old.gain.disconnect();
-    } else {
-      old.src.stop();
-      old.gain.disconnect();
-    }
+    node.src.stop();
+    node.gain.disconnect();
   } catch {
     // already stopped
   }
+  node = null;
 }
 
-export function stopLoop(fade = 0): void {
+export function stopLoop(): void {
   generation++; // cancels a start that is still waiting for the decode
-  pending = false;
-  halt(fade);
+  halt();
 }
 
-/** Starts the loop from its first sample. A loop that is already playing is left alone. */
-export function startLoop(fadeIn = FADE): void {
-  if (node || pending) return;
-  pending = true;
-  const mine = ++generation;
+/** Starts (or restarts) the loop from its first sample with a 5 ms fade-in. */
+export function startLoop(): void {
+  stopLoop();
+  const mine = generation;
   const begin = (buf: AudioBuffer | null) => {
-    if (mine !== generation) return;
-    pending = false;
     const c = context();
-    if (!buf || !c) return;
+    if (!buf || !c || mine !== generation) return;
     try {
-      resume();
-      const level = () => (isMusicMuted() || isMuted() ? 0 : LOOP_LEVEL);
+      resumeAudio();
+      const level = () => (isMusicMuted() ? 0 : LEVEL);
       const gain = c.createGain();
       gain.gain.setValueAtTime(0, c.currentTime);
-      gain.gain.linearRampToValueAtTime(level(), c.currentTime + fadeIn);
-      gain.connect(mixer()!.music);
+      gain.gain.linearRampToValueAtTime(level(), c.currentTime + FADE);
+      gain.connect(c.destination);
       const src = c.createBufferSource();
       src.buffer = buf;
       src.loop = true;
@@ -94,19 +91,12 @@ export function startLoop(fadeIn = FADE): void {
       const timer = setInterval(() => {
         if (level() !== was) gain.gain.value = was = level();
       }, 250);
-      (timer as any)?.unref?.();
       node = { src, gain, timer };
     } catch {
       // no music
     }
   };
-  loadLoop().then(begin).catch(() => {
-    if (mine === generation) pending = false;
-  });
-}
-
-export function loopPlaying(): boolean {
-  return !!node || pending;
+  loadLoop().then(begin).catch(() => {});
 }
 
 /** Plays public/voice/<id>.mp3 if it exists. Returns a function that cuts it. */
@@ -117,18 +107,15 @@ export function playClip(id: string): () => void {
     decode(`/voice/${id}.mp3`).then((buf) => {
       const c = context();
       if (cut || !buf || !c) return;
-      resume();
+      resumeAudio();
       src = c.createBufferSource();
       src.buffer = buf;
-      src.connect(mixer()!.voice);
-      src.onended = () => duck(false, "clip");
-      duck(true, "clip");
+      src.connect(c.destination);
       src.start();
     }).catch(() => {});
   }
   return () => {
     cut = true;
-    if (src) duck(false, "clip");
     try {
       src?.stop();
     } catch {

@@ -49,8 +49,6 @@ import {
   nearestOpenDeadlineDoor,
   outsideColor,
 } from "./sprites.ts";
-import { placeLabels } from "./labels.ts";
-import type { Label } from "./labels.ts";
 import styles from "./Overworld.module.css";
 import { FLAGS } from "../../lib/flags.ts";
 
@@ -91,8 +89,6 @@ function clockText(minute: number): string {
 }
 
 const BG = "#0b0b10";
-// The font of drawSpeechLabel and drawInteractPrompt, for measuring.
-const LABEL_FONT = "bold 11px ui-monospace, Menlo, Consolas, monospace";
 const ARROW_MARGIN = 34;
 const PUFF_MS = 360;
 const IDLE_BLINK_AFTER_MS = 2200;
@@ -263,21 +259,10 @@ function drawFrame(
     (st) => st.at.x === faced.x && st.at.y === faced.y,
   );
 
-  // Labels are collected first, then placed so that none covers another.
-  const signs: Label[] = [];
-  const places: Label[] = [];
-  const names: Label[] = [];
-  const hints: Label[] = [];
-  const shouts: Label[] = [];
-  const say = (list: Label[], cx: number, cy: number, text: string): void => {
-    ctx.font = LABEL_FONT;
-    list.push({ cx, cy, w: Math.ceil(ctx.measureText(text).width) + 10, h: 18, text });
-  };
-
   for (const sign of props.signs ?? []) {
     if (sign.map !== mover.map) continue;
     const sp = toScreen(sign.tile.x * TILE_SIZE + TILE_SIZE / 2, sign.tile.y * TILE_SIZE);
-    say(signs, sp.x, sp.y - 14, sign.text);
+    drawSpeechLabel(ctx, sp.x, sp.y - 14, sign.text);
   }
 
   // Station name labels: day-stat stations are visible from anywhere in the room;
@@ -296,12 +281,12 @@ function drawFrame(
               ? `FRONT-ROW SEAT ${clockText(next)}`
               : "FRONT-ROW SEAT";
       const s = toScreen(st.at.x * TILE_SIZE + TILE_SIZE / 2, st.at.y * TILE_SIZE);
-      say(places, s.x, s.y - 16, label);
+      drawSpeechLabel(ctx, s.x, s.y - 16, label);
       continue;
     }
     if (isNearTile(mover.tile, st.at, 2)) {
       const s = toScreen(st.at.x * TILE_SIZE + TILE_SIZE / 2, st.at.y * TILE_SIZE);
-      say(places, s.x, s.y - 16, st.label);
+      drawSpeechLabel(ctx, s.x, s.y - 16, st.label);
     }
   }
 
@@ -309,41 +294,14 @@ function drawFrame(
   for (const npc of map.npcs) {
     const n = toScreen(npc.at.x * TILE_SIZE + TILE_SIZE / 2, npc.at.y * TILE_SIZE);
     if (helpableNpcs.includes(npc.id)) {
-      say(hints, n.x, n.y - 24, "...");
+      drawSpeechLabel(ctx, n.x, n.y - 24, "...");
     }
     if (isNearTile(mover.tile, npc.at, 2)) {
-      say(names, n.x, n.y - 12, NPC_NAMES[npc.id]);
+      drawSpeechLabel(ctx, n.x, n.y - 12, NPC_NAMES[npc.id]);
     }
     if (npcShout && npcShout.npcId === npc.id) {
-      say(shouts, n.x, n.y - 38, npcShout.line);
+      drawSpeechLabel(ctx, n.x, n.y - 38, npcShout.line);
     }
-  }
-
-  // Facing station prompt: "E: <label> 40%"
-  const prompts: Label[] = [];
-  if (facedStation) {
-    const task = findStationTask(tasks, facedStation);
-    // Day-stat stations have no task, so they show no percentage.
-    const key = FLAGS.confirmEverywhere ? "SPACE" : "E";
-    let text = task ? `${key}: ${facedStation.label} ${taskPct(task)}%` : `${key}: ${facedStation.label}`;
-    if (statOf(facedStation.taskId) === "focus" && props.seatOpen === false) {
-      const next = nextClassStart(minute);
-      text = next === null ? `${facedStation.label}: classes are over` : `${facedStation.label}: class ${clockText(next)}`;
-    }
-    const s = toScreen(
-      facedStation.at.x * TILE_SIZE + TILE_SIZE / 2,
-      facedStation.at.y * TILE_SIZE,
-    );
-    ctx.font = LABEL_FONT;
-    prompts.push({ cx: s.x, cy: s.y - 18, w: Math.ceil(ctx.measureText(text).width) + 12, h: 20, text, prompt: true });
-  }
-
-  // The progress bar over the player's head is drawn below; labels stay clear of it.
-  const head = toScreen(pos.x * TILE_SIZE + TILE_SIZE / 2, pos.y * TILE_SIZE);
-  const bar: Rect[] = workingTaskId !== null ? [{ x: head.x - 25, y: head.y - 18, w: 50, h: 12 }] : [];
-  const labels = placeLabels([...prompts, ...names, ...shouts, ...hints, ...places, ...signs], bar, VIEW_W);
-  for (const l of labels) {
-    (l.prompt ? drawInteractPrompt : drawSpeechLabel)(ctx, l.cx, l.cy, l.text);
   }
 
   // Transient follower quote bubbles (only on lie birth 1.5s or NPC read 2s),
@@ -367,9 +325,6 @@ function drawFrame(
       h: tilePx + 30,
     });
   }
-  for (const l of labels) {
-    forbidden.push({ x: l.cx - l.w / 2, y: l.cy - l.h / 2, w: l.w, h: l.h });
-  }
   if (fast) {
     forbidden.push({ x: VIEW_W - 110, y: 0, w: 110, h: 36 });
   }
@@ -383,6 +338,23 @@ function drawFrame(
     if (!spot) continue;
     drawFollowerLabel(ctx, spot.x, spot.y, text, f.busted);
     forbidden.push({ x: spot.x - w / 2, y: spot.y - h / 2, w, h });
+  }
+
+  // Facing station prompt: "E: <label> 40%"
+  if (facedStation) {
+    const task = findStationTask(tasks, facedStation);
+    // Day-stat stations have no task, so they show no percentage.
+    const key = FLAGS.confirmEverywhere ? "SPACE" : "E";
+    let text = task ? `${key}: ${facedStation.label} ${taskPct(task)}%` : `${key}: ${facedStation.label}`;
+    if (statOf(facedStation.taskId) === "focus" && props.seatOpen === false) {
+      const next = nextClassStart(minute);
+      text = next === null ? `${facedStation.label}: classes are over` : `${facedStation.label}: class ${clockText(next)}`;
+    }
+    const s = toScreen(
+      facedStation.at.x * TILE_SIZE + TILE_SIZE / 2,
+      facedStation.at.y * TILE_SIZE,
+    );
+    drawInteractPrompt(ctx, s.x, s.y - 18, text);
   }
 
   // Progress bar over the player's head while working

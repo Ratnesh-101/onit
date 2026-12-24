@@ -359,26 +359,32 @@
   .shake, .pulse { animation: none; }
 }
 
-.settings {
+.help {
   position: absolute;
   right: 8px;
   top: 17%;
-  min-height: 30px;
-  padding: 0 10px;
+  width: 30px;
+  height: 30px;
+  padding: 0;
   border: 2px solid #e9e4d8;
-  border-radius: 8px;
+  border-radius: 50%;
   background: rgba(21, 21, 29, 0.7);
   color: #e9e4d8;
   font: inherit;
-  font-size: 12px;
   font-weight: 800;
   opacity: 0.6;
   cursor: pointer;
   pointer-events: auto;
 }
 
-@media (pointer: coarse), (max-width: 900px), (max-height: 500px) {
-  .settings { min-height: 44px; }
+@media (pointer: coarse) {
+  .help { width: 44px; height: 44px; }
 }
 
-.touch[hidden] { display: none; } /* no pad while paused */
+.controlsList {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 14px;
+  line-height: 1.6;
+}

@@ -6,16 +6,18 @@ import { BOSS_GUARD_MS, useConfirm } from "../../confirm.ts";
 import { FLAGS } from "../../flags.ts";
 import type { FightSetup, Pips } from "../contract.ts";
 import { preloadBossArt } from "../art.ts";
-import { forgeNote } from "../audio.ts";
+import { bossMusic, forgeNote } from "../audio.ts";
 import { stopVoice } from "../voice.ts";
-import { getVolume, onMuteChange, setMood, stop } from "../../score.ts";
+import { stopMusic } from "../../music.ts";
 import { isMuted } from "../../sound.ts";
 import { reactionFor } from "./timeline.ts";
 import { FLY, LATE, forgePlan, reactionVoice, truthSub } from "./film.ts";
 import { drawForge, drawSubtitle } from "./draw.ts";
-import { loadLoop, playClip, resumeAudio } from "./loop.ts";
+import { loadLoop, playClip, resumeAudio, startLoop, stopLoop } from "./loop.ts";
 import { createIntroAudio } from "./sfx.ts";
 import styles from "./Intro.module.css";
+
+export { startLoop, stopLoop };
 
 type Props = {
   setup: FightSetup;
@@ -56,8 +58,10 @@ export default function Intro(props: Props) {
     const audio = createIntroAudio();
 
     try {
+      stopLoop();
       stopVoice();
-      stop(); // the films carry their own sound
+      stopMusic();
+      bossMusic("off");
     } catch {
       // music is optional
     }
@@ -84,7 +88,6 @@ export default function Intro(props: Props) {
     const play = (video: HTMLVideoElement, src: string, mine: Step) => {
       video.src = src;
       video.muted = isMuted();
-      video.volume = getVolume("master") * Math.max(getVolume("music"), getVolume("effects")); // speech and music in one track; ignored on iPhone
       video.style.visibility = "visible";
       video.play().catch(() => {
         if (dead || step !== mine) return;
@@ -133,7 +136,7 @@ export default function Intro(props: Props) {
         dead = true;
         cancelAnimationFrame(raf);
         hide(title);
-        setMood("boss"); // the same beat as the end of the title film
+        startLoop(); // the same beat as the end of the title film
         latest.current.onDone();
       }
     };
@@ -212,14 +215,8 @@ export default function Intro(props: Props) {
     enter(short ? "title" : "film");
     raf = requestAnimationFrame(frame);
 
-    // M can be handled after this component's own listener: follow the state itself
-    const offMute = onMuteChange(() => {
-      for (const video of [film, title]) video.muted = isMuted();
-    });
-
     return () => {
       const finished = step === "done";
-      offMute();
       dead = true;
       cancelAnimationFrame(raf);
       window.removeEventListener("keydown", onKey);

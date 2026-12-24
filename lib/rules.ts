@@ -639,8 +639,7 @@ const EXCUSE_WORDS: Record<ExcuseType, string> = {
 
 const whereWords = (w: Where) => (w === "outside" ? "outside" : `at the ${PLACES[w].name.toLowerCase()}`);
 
-// One receipt per lie, plus one for every further false claim in the same message.
-function judge(lie: Lie, all: Lie[], tasks: Task[]): Receipt[] {
+function judge(lie: Lie, all: Lie[], tasks: Task[]): Receipt {
   const receipt = (verdict: Verdict, trustChange: number, claim: string, fact: string, quote?: string): Receipt => ({
     lieId: lie.id, personId: lie.personId, quote: quote || lie.text, claim, fact, verdict, trustChange,
   });
@@ -663,31 +662,22 @@ function judge(lie: Lie, all: Lie[], tasks: Task[]): Receipt[] {
     return `${name} was at ${atPct}% when you said this (${atTime})${diff >= 10 ? `, now ${nowPct}%` : ""}`;
   };
 
-  // A message costs trust once: only the first false claim carries the penalty, the rest are shown at 0.
-  const busted: Receipt[] = [];
-  const subjects = new Set<string>();
-  for (const c of lie.claims) {
-    if (c.type === "reason" || !isFalse(c, lie)) continue;
-    const subject = c.type === "place"
-      ? `place:${c.value}`
-      : `task:${c.snapshot?.taskId ?? (c.type === "task_done" ? c.value : lie.taskId)}`;
-    if (subjects.has(subject)) continue;
-    subjects.add(subject);
-    const cost = busted.length ? 0 : -30;
-    if (c.type === "place") {
-      busted.push(receipt("BUSTED", cost, `Said they were ${whereWords(c.value)}`,
-        `Was ${whereWords(lie.actualPlace)}`, c.quote));
-    } else if (c.type === "task_done") {
-      busted.push(receipt("BUSTED", cost, `Said the ${title(c.snapshot?.taskId ?? c.value)} was done`,
-        progressFact(c.snapshot, c.value, lie.doneTaskIds.includes(c.value) ? 100 : 0, lie.at), c.quote));
-    } else {
-      const said = (c as PctClaim).said;
-      busted.push(receipt("BUSTED", cost,
-        said != null ? `Said the ${title(c.snapshot?.taskId ?? lie.taskId)} was ${said}% done` : progressClaim(c.value),
-        progressFact(c.snapshot, lie.taskId, Math.round((lie.taskProgress ?? 0) * 100), lie.at), c.quote));
-    }
+  const caught = lie.claims.find((c) => isFalse(c, lie));
+  if (caught?.type === "place") {
+    return receipt("BUSTED", -30, `Said they were ${whereWords(caught.value)}`,
+      `Was ${whereWords(lie.actualPlace)}`, caught.quote);
   }
-  if (busted.length) return busted;
+  if (caught?.type === "task_done") {
+    return receipt("BUSTED", -30, `Said the ${title(caught.snapshot?.taskId ?? caught.value)} was done`,
+      progressFact(caught.snapshot, caught.value, lie.doneTaskIds.includes(caught.value) ? 100 : 0, lie.at),
+      caught.quote);
+  }
+  if (caught?.type === "progress") {
+    const said = (caught as PctClaim).said;
+    return receipt("BUSTED", -30, said != null ? `Said the ${title(caught.snapshot?.taskId ?? lie.taskId)} was ${said}% done` : progressClaim(caught.value),
+      progressFact(caught.snapshot, lie.taskId, Math.round((lie.taskProgress ?? 0) * 100), lie.at),
+      caught.quote);
+  }
 
   const quote = (lie.claims.find((c) => c.type === "reason") ?? lie.claims[0])?.quote;
   const type = lie.excuseType;
@@ -697,31 +687,31 @@ function judge(lie: Lie, all: Lie[], tasks: Task[]): Receipt[] {
     const others = all.filter((o) => o.personId !== lie.personId && o.excuseType && o.excuseType !== "other");
     const earlierDiff = others.find((o) => o.excuseType !== type && all.indexOf(o) < idx);
     if (earlierDiff) {
-      return [receipt("BUSTED", -30, said,
-        `Told ${PEOPLE[earlierDiff.personId].name} it was ${EXCUSE_WORDS[earlierDiff.excuseType!]}`, quote)];
+      return receipt("BUSTED", -30, said,
+        `Told ${PEOPLE[earlierDiff.personId].name} it was ${EXCUSE_WORDS[earlierDiff.excuseType!]}`, quote);
     }
     const laterDiff = others.find((o) => o.excuseType !== type && all.indexOf(o) > idx);
     if (laterDiff) {
-      return [receipt("CONTRADICTED", 0, said,
-        `Told ${PEOPLE[laterDiff.personId].name} it was ${EXCUSE_WORDS[laterDiff.excuseType!]}`, quote)];
+      return receipt("CONTRADICTED", 0, said,
+        `Told ${PEOPLE[laterDiff.personId].name} it was ${EXCUSE_WORDS[laterDiff.excuseType!]}`, quote);
     }
     if (others.length) {
-      return [receipt("WIFI_AGAIN", -15, said,
-        `Told ${PEOPLE[others[0].personId].name} the same thing`, quote)];
+      return receipt("WIFI_AGAIN", -15, said,
+        `Told ${PEOPLE[others[0].personId].name} the same thing`, quote);
     }
   }
   const close = lie.claims.find((c) => isCloseCall(c, lie));
   if (close?.type === "progress") {
-    return [receipt("CLOSE_CALL", 0, progressClaim(close.value),
+    return receipt("CLOSE_CALL", 0, progressClaim(close.value),
       progressFact(close.snapshot, lie.taskId, Math.round((lie.taskProgress ?? 0) * 100), lie.at),
-      close.quote)];
+      close.quote);
   }
-  return [receipt("CLOSE_CALL", 0, said, "Nobody can prove otherwise", quote)];
+  return receipt("CLOSE_CALL", 0, said, "Nobody can prove otherwise", quote);
 }
 
 // Judges every lie not judged yet. A verdict is final, including a close call.
 export function reckon(s: GameState): { state: GameState; receipts: Receipt[] } {
-  const receipts = s.lies.filter((l) => !l.punished).flatMap((l) => judge(l, s.lies, s.tasks));
+  const receipts = s.lies.filter((l) => !l.punished).map((l) => judge(l, s.lies, s.tasks));
   const trust = receipts.reduce((t, r) => addTrust(t, r.personId, r.trustChange), s.trust);
   let over = s.over;
   if (!over && anyZero(trust)) over = "lost";

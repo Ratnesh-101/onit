@@ -15,32 +15,20 @@ import { bossArtComplete, bossArtProgress, bossArtVisible, pauseArt, preloadBoss
 import { BOSS_GUARD_MS, isConfirmKey, useConfirm } from "../../lib/confirm.ts";
 import { FLAGS } from "../../lib/flags.ts";
 import { BOSS_FLAGS } from "../../lib/boss/flags.ts";
-import { fightMood, setMood } from "../../lib/score.ts";
-import PauseMenu from "../PauseMenu.tsx";
-import { buildRows, canPauseFight } from "../../lib/settings.ts";
+import { startLoop, stopLoop } from "../../lib/boss/intro/loop.ts";
 import { BOSS, CHECKPOINT_TEXT, HZ, P, WEAPONS } from "../../lib/boss/contract.ts";
 import type { Fight, FightSetup, Input, LieCase } from "../../lib/boss/contract.ts";
 
 type Result = { won: boolean; hearts: number; seconds: number };
 type TruthDone = { answer: string; ok: boolean; reason: string; offline: boolean };
 type TourProps = { autopilot: boolean; onTruthDone: (r: TruthDone) => void };
-type Props = {
-  setup: FightSetup;
-  onDone: (result: Result) => void;
-  tour?: TourProps;
-  onQuit?: () => void;
-  tasks?: { done: number; total: number };
-};
+type Props = { setup: FightSetup; onDone: (result: Result) => void; tour?: TourProps };
 type Verdict = { ok: boolean; quote: string; reason: string; offline: boolean };
 type Overlay = "none" | "truth" | "dead" | "win" | "card";
 type WinStage = "kneel" | "ready" | "slashed" | "silence" | "drop";
 
 const TRUTH_SECONDS = BOSS.truthSeconds;
 const TOUR_TRUTH_SECONDS = 30;
-// Autopilot's own answer in the story: its one lie is always about the report, which is at 0%.
-const AUTO_ANSWER = "I haven't started the report, sir. It is at 0%.";
-const AUTO_TYPE_MS = 2000;
-const AUTO_PRESS_MS = 3000;
 const STATUS_MS = 1000;
 const JUDGE_TIMEOUT_MS = 9500; // longer than the server's 8.5 s provider chain
 const RETRY_MS = 2000;
@@ -55,17 +43,7 @@ const ACT_OF: Partial<Record<string, Action>> = {
   Space: "jump", KeyW: "jump", ArrowUp: "jump", KeyJ: "slash", KeyX: "slash",
   KeyK: "dash", ShiftLeft: "dash", ShiftRight: "dash", KeyE: "chai",
 };
-// the keys read in onKey below
-const CONTROLS = [
-  { keys: ["A", "D", "←", "→"], label: "Move" },
-  { keys: ["S", "↓"], label: "Duck" },
-  { keys: ["W", "↑", "Space"], label: "Jump" },
-  { keys: ["J", "X"], label: "Slash" },
-  { keys: ["K", "Shift"], label: "Dash" },
-  { keys: ["E"], label: "Chai" },
-  { keys: ["M"], label: "Mute all sound" },
-  { keys: ["Esc", "P"], label: "Pause" },
-];
+const CONTROLS = ["A / D or ← / → : move", "S or ↓ : duck", "W, ↑ or Space : jump", "J or X : slash", "K or Shift : dash", "E : chai", "Esc or P : pause"];
 
 // Puts the prompt by the player, inside what can be seen of the arena and off the boss, attacks and HUD.
 function movePrompt(el: HTMLElement | null, f: Fight) {
@@ -139,7 +117,7 @@ async function askJudge(answer: string, lie: LieCase | null): Promise<Verdict> {
   }
 }
 
-export default function BossFight({ setup, onDone, tour, onQuit, tasks }: Props) {
+export default function BossFight({ setup, onDone, tour }: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const fightRef = useRef<Fight | null>(null);
   if (fightRef.current === null) fightRef.current = createFight(setup);
@@ -176,14 +154,11 @@ export default function BossFight({ setup, onDone, tour, onQuit, tasks }: Props)
   const verdictRef = useRef<Verdict | null>(null);
   const busyRef = useRef(false);
   const answerRef = useRef("");
-  const playerTyped = useRef(false); // the player touched this truth box: autopilot leaves it alone
   const timers = useRef<number[]>([]);
   const winStageRef = useRef<WinStage>("kneel");
   const cardRef = useRef<{ hearts: number; seconds: number } | null>(null);
 
   const [overlay, setOverlay] = useState<Overlay>("none");
-  const overlayRef = useRef<Overlay>("none");
-  overlayRef.current = overlay;
   const [truthIdx, setTruthIdx] = useState(-1);
   const [truthLeft, setTruthLeft] = useState(TRUTH_SECONDS);
   const [answer, setAnswer] = useState("");
@@ -240,11 +215,6 @@ export default function BossFight({ setup, onDone, tour, onQuit, tasks }: Props)
     edges.current = { jump: false, slash: false, dash: false, chai: false };
     pausedRef.current = on;
     setPaused(on);
-  }
-
-  // never during a truth break, a death, the kneel, the win card or loading
-  function canOpen() {
-    return canPauseFight({ mode: fightRef.current?.mode ?? "", overlay: overlayRef.current, loading: !artReady.current });
   }
 
   function replayTutorial() {
@@ -332,7 +302,6 @@ export default function BossFight({ setup, onDone, tour, onQuit, tasks }: Props)
     };
 
     const onMode = (f: Fight, now: number) => {
-      setMood(fightMood(f.mode)); // the song plays on through a death, a retry and a truth break
       if (f.mode === "truth") {
         keys.current = { left: false, right: false, down: false, jumpHeld: false };
         edges.current = { jump: false, slash: false, dash: false, chai: false };
@@ -344,7 +313,6 @@ export default function BossFight({ setup, onDone, tour, onQuit, tasks }: Props)
         setTruthLeft(seconds);
         submittedRef.current = "";
         answerRef.current = "";
-        playerTyped.current = false;
         setAnswer("");
         verdictRef.current = null;
         setVerdict(null);
@@ -353,6 +321,7 @@ export default function BossFight({ setup, onDone, tour, onQuit, tasks }: Props)
         setOverlay("truth");
       } else if (f.mode === "won") {
         setFinale("kneel");
+        stopLoop();
         winStageRef.current = "kneel";
         setWinStage("kneel");
         setOverlay("win");
@@ -370,6 +339,7 @@ export default function BossFight({ setup, onDone, tour, onQuit, tasks }: Props)
         retryAt.current = now + RETRY_MS;
         setRetryLeft(2);
         setOverlay("dead");
+        stopLoop();
       } else {
         setOverlay("none");
       }
@@ -378,7 +348,7 @@ export default function BossFight({ setup, onDone, tour, onQuit, tasks }: Props)
     const onKey = (e: KeyboardEvent, down: boolean) => {
       const target = e.target as HTMLElement | null;
       // keyup still goes through, so a key released while typing is not left held
-      if (down && target && ((target.tagName === "INPUT" && (target as HTMLInputElement).type !== "range") || target.tagName === "TEXTAREA")) return;
+      if (down && target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA")) return;
       // the confirm hook handles these; they must not also jump or drink when the fight resumes
       if (down && confirmOpen.current && isConfirmKey(e)) return;
       // tour: Space and Enter press the main button, focused or not; keyup is stopped too, so it cannot click twice
@@ -399,13 +369,13 @@ export default function BossFight({ setup, onDone, tour, onQuit, tasks }: Props)
         keys.current.jumpHeld = false;
         return;
       }
-      // the pause menu takes every keydown while it is up, and closes itself
-      if (pausedRef.current) return;
-      if (down && !e.repeat && (e.code === "Escape" || e.code === "KeyP") && canOpen()) {
+      // pause: the panel's buttons keep their own keys
+      if (down && !e.repeat && mode === "fight" && (e.code === "Escape" || e.code === "KeyP")) {
         e.preventDefault();
-        setPause(true);
+        setPause(!pausedRef.current);
         return;
       }
+      if (pausedRef.current) return;
       const k = keys.current;
       const ed = edges.current;
       let handled = true;
@@ -562,12 +532,13 @@ export default function BossFight({ setup, onDone, tour, onQuit, tasks }: Props)
         coachRef.current = newCoach();
         bonus.current = b;
         lastMode.current = null;
+        startLoop();
         setDeathNote("");
       }
     };
 
     resetFightFx();
-    setMood("boss"); // the film's loop is the fight music; heard once the browser allows audio
+    startLoop(); // the film's loop is the fight music; a no-op until the browser allows audio
     artReady.current = false;
     let gone = false;
     const begin = () => {
@@ -652,6 +623,7 @@ export default function BossFight({ setup, onDone, tour, onQuit, tasks }: Props)
       window.removeEventListener("blur", blur);
       timers.current.forEach((id) => window.clearTimeout(id));
       timers.current = [];
+      stopLoop();
     };
   }, []);
 
@@ -740,7 +712,6 @@ export default function BossFight({ setup, onDone, tour, onQuit, tasks }: Props)
       const c = { hearts: f.player.hearts, seconds: f.time };
       cardRef.current = c;
       setCard(c);
-      setMood("recap");
       setOverlay("card");
     });
   }
@@ -764,34 +735,6 @@ export default function BossFight({ setup, onDone, tour, onQuit, tasks }: Props)
     const text = `THE YES-MAN: ${WEAPONS[setup.weapon].name}, ${f.player.hearts} hearts, ${mmss(f.time)}, ${setup.lies.length} lies`;
     void navigator.clipboard?.writeText(text).then(() => setCopied(true), () => setCopied(false));
   }
-
-  // ---- tour autopilot ----
-  // One pending step at a time; turning autopilot off, or the screen changing, cancels it.
-  const auto = !!tour?.autopilot;
-  // type the truth, then say it
-  useEffect(() => {
-    if (!auto || overlay !== "truth" || verdict || busy || playerTyped.current) return;
-    const mine = truthIdx >= 0 ? AUTO_ANSWER : "no";
-    const timer = window.setTimeout(() => {
-      if (playerTyped.current) return;
-      if (answerRef.current === mine) return submitTruth();
-      answerRef.current = mine;
-      setAnswer(mine);
-    }, AUTO_TYPE_MS);
-    return () => window.clearTimeout(timer);
-  }, [auto, overlay, verdict, busy, answer, truthIdx]);
-  // "see the story" and "honestly, I can't"
-  useEffect(() => {
-    if (!auto || !mainReady) return;
-    const timer = window.setTimeout(() => pressMainRef.current(), AUTO_PRESS_MS);
-    return () => window.clearTimeout(timer);
-  }, [auto, mainReady, overlay]);
-  // an upright phone holds the fight behind the "turn your phone" prompt
-  useEffect(() => {
-    if (!auto || !portrait || rotateDismissed) return;
-    const timer = window.setTimeout(() => setRotateDismissed(true), AUTO_PRESS_MS);
-    return () => window.clearTimeout(timer);
-  }, [auto, portrait, rotateDismissed]);
 
   // ---- Space / Enter on the overlay buttons ----
   const confirmTarget = !FLAGS.confirmEverywhere
@@ -878,17 +821,39 @@ export default function BossFight({ setup, onDone, tour, onQuit, tasks }: Props)
           {overlay === "none" && !loading && !paused && (
             <button
               type="button"
-              className={styles.settings}
+              className={styles.help}
               data-avoid
+              aria-label="Pause and controls"
               onClick={(e) => {
                 e.currentTarget.blur();
-                if (canOpen()) setPause(true);
+                setPause(true);
               }}
             >
-              Settings
+              ?
             </button>
           )}
         </div>
+
+        {paused && overlay === "none" && (
+          <div className={styles.overlay} data-testid="pause-menu">
+            <div className={styles.panel}>
+              <p className={styles.title}>PAUSED</p>
+              <ul className={styles.controlsList}>
+                {CONTROLS.map((line) => (
+                  <li key={line}>{line}</li>
+                ))}
+              </ul>
+              <div className={styles.btnRow}>
+                <button type="button" className={styles.btn} data-testid="resume" autoFocus onClick={() => setPause(false)}>
+                  resume
+                </button>
+                <button type="button" className={styles.btn} onClick={replayTutorial}>
+                  Replay tutorial
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
 
         {loading && (
           <div className={styles.overlay} data-testid="boss-loading">
@@ -977,7 +942,6 @@ export default function BossFight({ setup, onDone, tour, onQuit, tasks }: Props)
                       if (typing && performance.now() - truthOpenedAt.current < 300) e.preventDefault();
                     }}
                     onChange={(e) => {
-                      playerTyped.current = true;
                       answerRef.current = e.target.value;
                       setAnswer(e.target.value);
                     }}
@@ -1059,7 +1023,7 @@ export default function BossFight({ setup, onDone, tour, onQuit, tasks }: Props)
         {status}
       </p>
 
-      <div className={styles.touch} hidden={paused}>
+      <div className={styles.touch}>
         <div className={styles.touchLeft}>
           <button data-avoid className={keyClass("left")} {...btnProps(() => holdBtn("left", true), () => holdBtn("left", false))}>
             ←
@@ -1096,17 +1060,6 @@ export default function BossFight({ setup, onDone, tour, onQuit, tasks }: Props)
           </button>
         </div>
       </div>
-
-      {paused && (
-        <PauseMenu
-          screen="boss"
-          rows={buildRows(setup.stats, setup.weapon, tasks, bonus.current)}
-          controls={CONTROLS}
-          onResume={() => setPause(false)}
-          onReplayTutorial={replayTutorial}
-          onQuit={onQuit ?? (() => window.location.assign("/"))}
-        />
-      )}
     </div>
   );
 }

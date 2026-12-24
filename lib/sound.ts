@@ -1,5 +1,3 @@
-import { isHidden, mixer, resume } from "./score.ts";
-
 // Tiny WebAudio 8-bit synth. No asset files. Safe to import on the server:
 // nothing touches window or AudioContext at module load, and play() never throws.
 
@@ -95,43 +93,35 @@ const SOUNDS: Record<SoundName, Note[]> = {
   ],
 };
 
-// The one mute state: music, effects, voice and the boss song all read it.
-const MUTE_KEY = "onit.musicMuted";
-let muted = readStoredMute();
-const listeners = new Set<() => void>();
-
-function readStoredMute(): boolean {
-  try {
-    return globalThis.localStorage?.getItem(MUTE_KEY) === "1";
-  } catch {
-    return false;
-  }
-}
+let muted = false;
+let ctx: any = null;
 
 export function setMuted(m: boolean): void {
-  muted = !!m;
   try {
-    globalThis.localStorage?.setItem(MUTE_KEY, muted ? "1" : "0");
+    muted = !!m;
   } catch {
-    // Storage can be blocked. The mute still holds for this session.
+    // Never throws.
   }
-  // told even when unchanged: a settings reset uses this to redraw
-  for (const fn of listeners) {
-    try {
-      fn();
-    } catch {
-      // Never throws.
-    }
-  }
-}
-
-export function onMuteChange(fn: () => void): () => void {
-  listeners.add(fn);
-  return () => void listeners.delete(fn);
 }
 
 export function isMuted(): boolean {
   return muted;
+}
+
+// Creates the AudioContext on first use, only when a browser exposes one.
+function getContext(): any {
+  if (ctx) return ctx;
+  try {
+    const g: any = globalThis as any;
+    if (typeof g.window === "undefined") return null;
+    const Ctor = g.AudioContext || g.webkitAudioContext;
+    if (!Ctor) return null;
+    ctx = new Ctor();
+    return ctx;
+  } catch {
+    // Retried on the next play() call; a transient failure should not silence the game.
+    return null;
+  }
 }
 
 export function play(name: SoundName): void {
@@ -139,11 +129,12 @@ export function play(name: SoundName): void {
     if (muted) return;
     const notes = SOUNDS[name];
     if (!notes) return;
-    const out = mixer();
-    if (!out || isHidden()) return;
-    const ac = out.c;
+    const ac = getContext();
+    if (!ac) return;
     // Browsers suspend contexts until a user gesture; resuming is best-effort.
-    resume();
+    if (ac.state === "suspended" && typeof ac.resume === "function") {
+      ac.resume().catch(() => {});
+    }
     const now: number = ac.currentTime;
     for (const n of notes) {
       const start = now + n.at;
@@ -161,7 +152,7 @@ export function play(name: SoundName): void {
       gain.gain.setValueAtTime(PEAK, Math.max(start + 0.005, end - 0.02));
       gain.gain.exponentialRampToValueAtTime(0.0001, end);
       osc.connect(gain);
-      gain.connect(out.effects);
+      gain.connect(ac.destination);
       osc.start(start);
       osc.stop(end + 0.01);
     }

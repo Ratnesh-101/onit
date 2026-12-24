@@ -1,6 +1,5 @@
 // Intro-only synth cues (no asset files). Never throws; silent when the game is muted.
 import { isMuted } from "../../sound.ts";
-import { isHidden, mixer, resume } from "../../score.ts";
 import type { CueId } from "./timeline.ts";
 
 export type IntroAudio = { play(id: CueId, i?: number): void; close(): void };
@@ -10,9 +9,9 @@ export function createIntroAudio(): IntroAudio {
   let noise: AudioBuffer | null = null;
 
   const get = (): AudioContext | null => {
-    const c: AudioContext | null = mixer()?.c ?? null;
-    if (!c || c === ac) return c;
-    ac = c;
+    if (ac) return ac;
+    if (typeof window === "undefined" || !window.AudioContext) return null;
+    ac = new window.AudioContext();
     noise = ac.createBuffer(1, ac.sampleRate, ac.sampleRate);
     const d = noise.getChannelData(0);
     for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
@@ -24,7 +23,7 @@ export function createIntroAudio(): IntroAudio {
     g.gain.setValueAtTime(0.0001, at);
     g.gain.exponentialRampToValueAtTime(peak, at + 0.006);
     g.gain.exponentialRampToValueAtTime(0.0001, at + dur);
-    g.connect(mixer()!.effects);
+    g.connect(a.destination);
     return g;
   };
 
@@ -78,15 +77,20 @@ export function createIntroAudio(): IntroAudio {
   return {
     play(id, i = 0) {
       try {
-        if (isMuted() || isHidden() || !get()) return;
-        resume();
+        if (isMuted() || !get()) return;
+        if (ac!.state === "suspended") ac!.resume().catch(() => {});
         sounds[id](i);
       } catch {
         // Audio is decoration.
       }
     },
     close() {
-      ac = null; // the context is shared and stays open
+      try {
+        ac?.close().catch(() => {});
+      } catch {
+        // already closed
+      }
+      ac = null;
     },
   };
 }

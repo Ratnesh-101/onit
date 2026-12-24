@@ -1,7 +1,0 @@
-.volume { display: flex; flex-direction: column; gap: 6px; text-align: left; }
-.row { display: flex; align-items: center; gap: 10px; min-height: 44px; font-size: 14px; }
-.row span { width: 4.5em; }
-.row input { flex: 1; min-width: 100px; min-height: 44px; touch-action: none; }
-.row output { width: 2.2em; text-align: right; font-variant-numeric: tabular-nums; }
-.mute { align-self: flex-start; min-height: 44px; padding: 8px 16px; background: var(--panel-2); border: 3px solid var(--line); color: var(--white); font-family: var(--font); font-weight: 900; cursor: pointer; }
-.mute[aria-pressed="true"] { background: var(--gold); color: var(--ink); }

@@ -12,7 +12,6 @@ import type { PersonId, ReplyRequest, ReplyResult, TextPrompt } from "../lib/typ
 import Avatar from "./Avatar.tsx";
 import { clock } from "./Hud.tsx";
 import styles from "./Phone.module.css";
-import hints from "./PauseMenu.module.css";
 
 export type Msg = { from: "me" | "them" | "note"; text: string; minute: number; offline?: boolean };
 export type Chats = Record<PersonId, Msg[]>;
@@ -267,7 +266,7 @@ export default function Phone({ prompt, followupUsed, minute, chats, onMessage, 
               <button type="submit" data-testid="send" disabled={stage !== "compose" || !text.trim()}>Send</button>
             </form>
             <div className={styles.meta}>
-              {stage === "compose" ? <span><span className={hints.keyHint}>Enter to send</span></span> : <span>World paused</span>}
+              <span>{stage === "compose" ? "Enter to send" : "World paused"}</span>
               <span>{text.length}/200</span>
             </div>
           </>

@@ -7,6 +7,7 @@ import type { CSSProperties } from "react";
 import { HONEST_LIMIT, poseFor, resolveMove } from "../lib/battle.ts";
 import type { Resolve } from "../lib/battle.ts";
 import { PEOPLE } from "../lib/content.ts";
+import { startMusic, stopMusic } from "../lib/music.ts";
 import { answer, expire } from "../lib/rules.ts";
 import { play } from "../lib/sound.ts";
 import type { SoundName } from "../lib/sound.ts";
@@ -17,7 +18,6 @@ import { clock } from "./Hud.tsx";
 import { getReply } from "./Phone.tsx";
 import type { Chats, Msg } from "./Phone.tsx";
 import styles from "./Battle.module.css";
-import hints from "./PauseMenu.module.css";
 
 const ENTER_MS = 800;
 const FUSE_MS = 12000;
@@ -74,6 +74,7 @@ export default function Battle({ game, prompt, followupUsed, minute, chats, onMe
 
   useEffect(() => {
     alive.current = true;
+    stopMusic();
     play("buzz");
     return () => {
       alive.current = false;
@@ -134,6 +135,8 @@ export default function Battle({ game, prompt, followupUsed, minute, chats, onMe
     const done = finish.current;
     finish.current = null;
     if (!done) return;
+    // Before the hand-back: if this reply ended the day, the game stops the music again.
+    startMusic();
     done();
   }
 
@@ -243,7 +246,7 @@ export default function Battle({ game, prompt, followupUsed, minute, chats, onMe
             <div className={styles.result} role="status">
               <b>{move.line1}</b>
               <p>{move.line2}</p>
-              <button type="button" onClick={close}>Skip<span className={hints.keyHint}> (E)</span></button>
+              <button type="button" onClick={close}>Skip (E)</button>
             </div>
           ) : (
             <>

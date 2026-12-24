@@ -41,7 +41,7 @@ test("rules: a lie with two false claims and a clashing excuse costs 30 once", (
   s = send(s, "poster", excuse("health"));
   s = send(s, "report", excuse("wifi", [placeClaim("hostel"), doneClaim("report")]));
   const r = reckon(s);
-  assert.equal(r.receipts.length, 3); // every false claim is shown
+  assert.equal(r.receipts.length, 2);
   assert.equal(r.state.trust.iyer, 30);
   assert.equal(reckon(r.state).receipts.length, 0);
   assert.equal(reckon(r.state).state.trust.iyer, 30);
