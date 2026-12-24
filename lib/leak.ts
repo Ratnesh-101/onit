@@ -19,6 +19,27 @@ const pick = <T>(list: T[], i: number): T => list[i % list.length];
 const fill = (s: string, words: Record<string, string>) => s.replace(/\{(\w+)\}/g, (_, k) => words[k] ?? "");
 const upperFirst = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 const lowerFirst = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
+
+// A further false claim from a message that has already paid for its first one.
+const isExtra = (r: Receipt) => r.verdict === "BUSTED" && r.trustChange === 0;
+
+// The wording judge() uses for a progress fact.
+const PROGRESS_FACT = /^(.+?) was at (\d+%) when you said this \(.*?\)(?:, now (\d+%))?$/i;
+const theItem = (name: string) => (/^the /i.test(name) ? lowerFirst(name) : `the ${lowerFirst(name)}`);
+
+// Turns a receipt fact ("Was outside", "Report was at 0% when you said this") into a clause
+// that reads on its own in the chat, where he is talked about and never addressed.
+// `short` leaves out when it was, for the tight one-liners.
+function clause(fact: string, short = false): string {
+  const f = fact.trim().replace(/[.!?]+$/, "");
+  if (/^was /i.test(f)) return `he ${lowerFirst(f)}`;
+  if (/^told /i.test(f)) return `he ${lowerFirst(f)}`;
+  const m = f.match(PROGRESS_FACT);
+  if (!m) return lowerFirst(f);
+  const [, name, at, now] = m;
+  if (short) return `${theItem(name)} was at ${at}`;
+  return `${theItem(name)} was at ${at} when he sent that${now ? `, though it is ${now} now` : ""}`;
+}
 const visible = (s: string | undefined) => (s && /[\p{L}\p{N}\p{P}\p{S}]/u.test(s) ? s.trim() : "");
 
 const EMOJI = /[\p{Extended_Pictographic}\u{FE0F}\u{200D}\u{20E3}]/gu;
@@ -77,11 +98,9 @@ function banterFor(receipts: Receipt[], n: number): string[] {
     ];
   }
   const q = sanitizeSnippet(r.quote, 4, 24);
-  const f = lowerFirst(sanitizeSnippet(r.fact, 5, 30));
-  const F = upperFirst(f);
-  const ref = q ? `"${q}"` : f || "that excuse";
+  const ref = q ? `"${q}"` : "that excuse";
 
-  const sets: Record<Receipt["verdict"], string[][]> = {
+  const sets = (f: string): Record<Receipt["verdict"], string[][]> => ({
     BUSTED: [
       [
         `he wrote ${ref} and thought nobody checks!!`,
@@ -91,7 +110,7 @@ function banterFor(receipts: Receipt[], n: number): string[] {
       [
         `saving ${ref} for his next performance review`,
         `${ref} failed basic fact checking. ${f || "bad metrics"}`,
-        `I read ${ref}. Then I checked ${f || "the facts"}.`,
+        f ? `I read ${ref}. I also know ${f}.` : `I read ${ref}. Then I checked the facts.`,
       ],
     ],
     WIFI_AGAIN: [
@@ -109,12 +128,12 @@ function banterFor(receipts: Receipt[], n: number): string[] {
     CONTRADICTED: [
       [
         `wait!! ${ref} contradicted his other story`,
-        `earlier quote ${ref} got contradicted by ${f || "another text"}`,
+        `${ref} got contradicted. ${f || "two texts, two stories"}`,
         `His claim ${ref} was contradicted.`,
       ],
       [
         `so ${ref} was contradicted. i am taking notes`,
-        `merge conflict. ${ref} contradicted ${f || "the other update"}`,
+        `merge conflict on ${ref}. ${f || "the updates disagree"}`,
         `The record shows ${ref} was contradicted.`,
       ],
     ],
@@ -122,7 +141,7 @@ function banterFor(receipts: Receipt[], n: number): string[] {
       [
         `fine, ${ref} holds up. for NOW`,
         `cannot disprove ${ref} yet. keeping it flagged`,
-        `${F || "That excuse"} cannot be disproved today.`,
+        `${upperFirst(f) || "Noted"}. I cannot call it a lie today.`,
       ],
       [
         `${ref} survives today. i am still watching`,
@@ -130,10 +149,12 @@ function banterFor(receipts: Receipt[], n: number): string[] {
         `I cannot disprove ${ref}. I remain skeptical.`,
       ],
     ],
-  };
+  });
 
-  const chosen = pick(sets[r.verdict], n);
-  return chosen.map((line) => (wordCount(line) <= 14 ? line : line.split(/\s+/).slice(0, 14).join(" ").replace(/[.,!?]?$/, ".")));
+  // Never cut a line in the middle: one that runs long is said without the fact instead.
+  const bare = pick(sets("")[r.verdict], n);
+  const chosen = pick(sets(sanitizeSnippet(clause(r.fact, true), 14, 90))[r.verdict], n);
+  return chosen.map((line, i) => (wordCount(line) <= 14 && line.length <= 90 ? line : bare[i]));
 }
 
 export function templateBanter(receipts: Receipt[]): string[] {
@@ -190,9 +211,38 @@ export function cleanBanter(raw: unknown, receipts?: Receipt[]): string[] | null
   return out.length >= 2 ? out : null;
 }
 
+/** What the model is told: one fact per message, already worded about him and never to him. */
+export function banterFacts(receipts: Receipt[]) {
+  return receipts
+    .filter((r) => !isExtra(r))
+    .map(({ personId, quote, claim, fact, verdict }) => ({
+      told: personId, his_words: quote, he_claimed: claim.replace(/\bthey were\b/i, "he was"), the_truth: clause(fact), verdict,
+    }));
+}
+
+const REPORTED = /\b(said|says|saying|claim(?:s|ed|ing)?|wrote|typed|told|texted|swore|swears|insists?|insisted|announced|apparently|allegedly|supposedly|if|not|never|no|nothing|isn'?t|wasn'?t|shouted|statement|assertion|certainty|contradicts?)\b/i;
+const DONE_AS_FACT = /\b(?:is|was|are|were|it'?s|looks|got)\s+(?:all\s+|now\s+|already\s+|finally\s+)?(?:done|finished|completed?|ready|submitted|shipped)\b/i;
+
+/** True when a line talks to him, or repeats his false claim as if it were so. Quoted words are his, so they are ignored. */
+export function misreads(lines: string[], receipts: Receipt[]): boolean {
+  const busted = receipts.filter((r) => r.verdict === "BUSTED").map(parse);
+  return lines.some((raw) => {
+    const line = raw.replace(/\u2019/g, "'").replace(/["\u201c][^"\u201d]*["\u201d]/g, " ");
+    if (/\b(?:you|your|yours|you're)\b/i.test(line)) return true;
+    // each sentence stands alone: "the report is done!! he said so" still opens with a falsehood
+    return line.split(/[.!?]+/).some((part) => {
+      if (REPORTED.test(part)) return false;
+      return busted.some((b) =>
+        b.kind === "done" ? DONE_AS_FACT.test(part)
+        : b.kind === "place" ? part.toLowerCase().includes(`he was ${b.words.claimed.toLowerCase()}`) || new RegExp(`\\bhe (?:is|was) (?:at|in) (?:the )?${b.words.claimed.replace(/^(?:at )?(?:the )?/i, "")}\\b`, "i").test(part)
+        : false);
+    });
+  });
+}
+
 // ---------- leak: what the receipt says ----------
 
-type Kind = "done" | "place" | "story";
+type Kind = "done" | "progress" | "place" | "story";
 
 // Reads the wording judge() uses in rules.ts:
 //   "Said they were at the cafe" / "Was outside"
@@ -213,8 +263,14 @@ function parse(r: Receipt): Parsed {
   if (at && claimed) return { kind: "place", words: { at: at[1], claimed: claimed[1] } };
   const item = fact.match(/^(the .+) was not done$/i);
   if (item) return { kind: "done", words: { item: lowerFirst(item[1]), Item: upperFirst(item[1]) } };
+  const progress = fact.match(PROGRESS_FACT);
+  if (progress) {
+    const item = theItem(progress[1]);
+    const words = { item, Item: upperFirst(item), pct: progress[2] };
+    return { kind: /^said the .+ was done$/i.test(r.claim) ? "done" : "progress", words };
+  }
   const told = PEOPLE_IDS.find((p) => p !== r.personId && fact.startsWith(`Told ${NAMES[p]} `));
-  if (!told) return { kind: "story", words: { fact: lowerFirst(fact), Fact: upperFirst(fact) } };
+  if (!told) return { kind: "story", words: { fact: clause(fact), Fact: upperFirst(clause(fact)) } };
   const it = fact.slice(`Told ${NAMES[told]} `.length);
   return { kind: "story", told, words: { it: NATURAL[it] ?? it } };
 }
@@ -327,7 +383,7 @@ const NO_QUOTE: Voices = {
 
 const WAIT: Record<PersonId, string> = { kavya: "wait", arjun: "hold on", iyer: "One moment." };
 
-const REVEAL: Record<"place" | "done" | "close" | "other", Voices> = {
+const REVEAL: Record<"place" | "done" | "progress" | "close" | "other", Voices> = {
   place: {
     kavya: [
       "so funny!! because he was {at}. i have eyes everywhere :)",
@@ -349,6 +405,11 @@ const REVEAL: Record<"place" | "done" | "close" | "other", Voices> = {
     kavya: ["cute!! {item} was not done. i checked. i ALWAYS check", "{item} was NOT done. i want everyone to sit with that"],
     arjun: ["checked the build. {item} was not done", "small correction to the changelog. {item} was not done"],
     iyer: ["{Item} was not done. I looked for it. I looked politely.", "{Item} was not done. I believe the technical term is no."],
+  },
+  progress: {
+    kavya: ["cute!! {item} was at {pct} when he sent that. i ALWAYS check", "{item} was at {pct}!! i want everyone to sit with that"],
+    arjun: ["checked the build. {item} was at {pct}", "small correction to the changelog. {item} was at {pct}"],
+    iyer: ["{Item} was at {pct} when he wrote that. I looked politely.", "{Item} was at {pct}. I looked for more. There was none."],
   },
   close: {
     kavya: ["i checked everything. nobody can prove otherwise. YET", "ugh. nobody can prove otherwise. and i TRIED"],
@@ -399,6 +460,11 @@ const REACTION: Record<Kind | "same" | "close", Voices> = {
       "He has submitted the word done. I cannot grade the word done.",
       "An ambitious use of the past tense.",
     ],
+  },
+  progress: {
+    kavya: ["that number is doing a LOT of work", "he rounded up. and up. and UP"],
+    arjun: ["big claim, thin commit history", "the progress bar would like a word"],
+    iyer: ["The figure is generous. The record is less so.", "An optimistic estimate. I use the word generously."],
   },
   story: {
     kavya: ["he gave us DIFFERENT stories. we TALK to each other!!", "two excuses!! one guy!! pick a struggle!!", "did he think we would never MEET"],
@@ -463,7 +529,7 @@ export function buildLeak(receipts: Receipt[], lies: Lie[], banter?: string[], n
   };
 
   [...receipts].sort((a, b) => b.trustChange - a.trustChange).forEach((r, k) => {
-    if (covered.has(r)) return;
+    if (covered.has(r) || isExtra(r)) return;
     const i = n + k;
     const lie = lies.find((l) => l.id === r.lieId);
     const { kind, told, words } = parse(r);
@@ -513,6 +579,11 @@ export function buildLeak(receipts: Receipt[], lies: Lie[], banter?: string[], n
     } else {
       say(reactor, REACTION[kind], i, {}, 3);
     }
+    // The other false claims in that message. His words are already on screen.
+    receipts.filter((x) => isExtra(x) && x.lieId === r.lieId).forEach((x, j) => {
+      const more = parse(x);
+      say(witness, REVEAL[more.kind === "story" ? "other" : more.kind], i + j + 1, more.words, 1); // may drop from a crowded chat: the receipt still shows it
+    });
   });
 
   const extra = cleanBanter(banter, receipts) ?? banterFor(receipts, n);
@@ -551,7 +622,8 @@ export function pace(prev: ChatLine | undefined, next: ChatLine): { pause: numbe
 // GameState only records the text of lies. Pass `said` (every reply the player
 // sent, in order) so honest runs can be quoted too.
 
-const caught = (r: Receipt) => r.verdict !== "CLOSE_CALL" && r.verdict !== "CONTRADICTED";
+// Counts messages he was caught on, not claims.
+const caught = (r: Receipt) => r.verdict !== "CLOSE_CALL" && r.verdict !== "CONTRADICTED" && !isExtra(r);
 
 function worstReceipt(receipts: Receipt[]): Receipt | undefined {
   // most expensive wins; ties go to the latest

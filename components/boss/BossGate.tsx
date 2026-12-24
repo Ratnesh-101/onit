@@ -10,6 +10,7 @@ import type { FightSetup, LieCase, Pips, Rarity } from "../../lib/boss/contract.
 import Intro from "../../lib/boss/intro/Intro.tsx";
 import BossFight from "./BossFight.tsx";
 import Tour from "../tour/Tour.tsx";
+import { useMuteKey } from "../useMuteKey.ts";
 
 const SAMPLE_LIES: LieCase[] = [
   { id: "s1", personId: "iyer", quote: "I'm in class rn", question: "You said 'I'm in class rn'. Where were you?", fact: "1:50 PM: you were at the Cafe" },
@@ -37,6 +38,7 @@ const DONE: Record<Rarity, number> = { mythical: 5, legendary: 4, epic: 3, rare:
 
 export default function BossGate({ children }: { children: ReactNode }) {
   const [state, setState] = useState<null | "game" | { tour: true; auto: boolean } | { setup: FightSetup; intro: boolean }>(null);
+  useMuteKey(state !== null && state !== "game"); // the day has its own M handler
   useEffect(() => {
     const q = new URLSearchParams(window.location.search);
     if (q.get("tour") === "1") {

@@ -55,7 +55,9 @@ export function saveMemory(m: Memory, store: Store | undefined = browserStore())
 }
 
 export function clearMemory(store: Store | undefined = browserStore()): Memory {
-  kept = { done: {}, shown: {} };
+  // emptied in place: a running fight holds this same object and saves it again later
+  kept.done = {};
+  kept.shown = {};
   try {
     store?.removeItem(KEY);
   } catch {

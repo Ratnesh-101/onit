@@ -11,6 +11,7 @@ import type { ReplyRequest, ReplyResult } from "../../lib/types.ts";
 import { pauseArt, preloadBossArt, resumeArt } from "../../lib/boss/art.ts";
 import { useConfirm } from "../../lib/confirm.ts";
 import { FLAGS } from "../../lib/flags.ts";
+import { setMood, stop } from "../../lib/score.ts";
 import Face from "../Avatar.tsx";
 import BossFight from "../boss/BossFight.tsx";
 import Leak from "../Leak.tsx";
@@ -21,6 +22,8 @@ type Truth = { answer: string; ok: boolean; reason: string; offline: boolean };
 type Story = { outcome: TourOutcome; example: boolean };
 
 const REPLY_MS = 9500;
+const AUTO_MS = 3000; // autopilot lets each screen be read before it moves on
+const LEAK_DONE = "FACE THE YES-MAN";
 
 // Same fallback as the phone, with a shorter wait so the leak comes quickly.
 async function ask(req: ReplyRequest): Promise<ReplyResult> {
@@ -114,6 +117,10 @@ function Run({ autopilot, onAgain }: { autopilot: boolean; onAgain(): void }) {
     if (retried && !busy) box.current?.focus();
   }, [retried, busy]);
   const guard = useKeyGuard(phase);
+  // the fight sets its own mood (boss, then kneel)
+  useEffect(() => {
+    if (phase !== "fight") setMood(phase === "leak" ? "leak" : phase === "end" ? "recap" : "title");
+  }, [phase]);
   const screen = useRef<HTMLElement>(null);
 
   // Press the focused button, else the screen's first choice. The text box keeps its own keys.
@@ -182,6 +189,29 @@ function Run({ autopilot, onAgain }: { autopilot: boolean; onAgain(): void }) {
     setPhase("leak");
   }
 
+  // Autopilot: reply (only into an empty box) and move past the honest ending. The cleanup cancels the step.
+  useEffect(() => {
+    if (!autopilot || busy) return;
+    const next =
+      phase === "ask" && text === "" ? () => void send(TOUR_PROMPT.starters[0]) : phase === "honest" ? showExample : null;
+    if (!next) return;
+    const timer = setTimeout(next, AUTO_MS);
+    return () => clearTimeout(timer);
+  }, [autopilot, busy, phase, text]);
+
+  // The leak shows its last button when the chat has played out, so wait for it, then press it.
+  useEffect(() => {
+    if (!autopilot || phase !== "leak") return;
+    let seenAt = 0;
+    const timer = setInterval(() => {
+      const button = [...document.querySelectorAll("button")].find((b) => b.textContent === LEAK_DONE);
+      if (!button) return;
+      if (!seenAt) seenAt = performance.now();
+      else if (performance.now() - seenAt >= AUTO_MS) button.click();
+    }, 200);
+    return () => clearInterval(timer);
+  }, [autopilot, phase]);
+
   // In the tour the fight pauses after the truth break and the recap takes over.
   function onTruthDone(r: Truth) {
     setTruth(r);
@@ -199,7 +229,7 @@ function Run({ autopilot, onAgain }: { autopilot: boolean; onAgain(): void }) {
           lines={story.outcome.lines}
           receipts={story.outcome.receipts}
           full={story.outcome.said}
-          doneLabel="FACE THE YES-MAN"
+          doneLabel={LEAK_DONE}
           onDone={() => setPhase("fight")}
         />
         {label}
@@ -309,7 +339,7 @@ function Run({ autopilot, onAgain }: { autopilot: boolean; onAgain(): void }) {
             </p>
           )}
           <div className={styles.row}>
-            <button type="button" className={styles.btn} autoFocus data-primary onClick={() => window.location.assign("/")}>
+            <button type="button" className={styles.btn} autoFocus data-primary onClick={() => window.location.assign("/?day=1")}>
               Play the full day
             </button>
             <button type="button" className={styles.btn} onClick={onAgain}>
@@ -328,6 +358,7 @@ export default function Tour({ auto }: { auto: boolean }) {
 
   useEffect(() => {
     void preloadBossArt().catch(() => {});
+    return () => stop();
   }, []);
 
   function toggle(e: MouseEvent<HTMLButtonElement>) {
