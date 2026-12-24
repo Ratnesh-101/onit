@@ -14,6 +14,7 @@ import { FLAGS } from "../../lib/flags.ts";
 import { setMood, stop } from "../../lib/score.ts";
 import Face from "../Avatar.tsx";
 import BossFight from "../boss/BossFight.tsx";
+import OneMore from "./OneMore.tsx";
 import Leak from "../Leak.tsx";
 import styles from "./Tour.module.css";
 
@@ -346,6 +347,7 @@ function Run({ autopilot, onAgain }: { autopilot: boolean; onAgain(): void }) {
               Again
             </button>
           </div>
+          <OneMore said={said} caught={story.example ? null : story.outcome.quote} autopilot={autopilot} />
         </section>
       )}
     </main>
