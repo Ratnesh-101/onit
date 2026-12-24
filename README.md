@@ -32,11 +32,14 @@ Status: the day, the typed replies, the leak, the receipts, and the Yes-Man boss
 
 **24 December 2026**
 
-- Boss fight tutorial (live): one small key prompt at a time, a short slow-motion lesson the first time each attack appears, the full controls under the "?" button and on pause.
+- Boss fight tutorial (live): one small key prompt at a time, a short slow-motion lesson the first time each attack appears, the full controls under the Settings button and on pause.
+- Sound (live): one mixer for all audio, one day song that changes colour by room, crossfades, a boss song that survives a death, and Music and Effects sliders.
+- Pause screen (live): Esc or the Settings button pauses the day or the boss fight, with Master, Music and Effects volume, mute all, the controls for that screen and your build.
+- Play-testing fixes (live): every false claim in a message is shown (trust is still charged once), leak chat grammar, autopilot runs the whole 90-second story, "Play the full day" starts a day, landscape title, map labels and touch hints.
 
 ## 90-second story
 
-Open https://onit.auditready.studio/?tour=1 on a laptop with a keyboard. Add `&auto=1` to watch the autopilot play the fight.
+Open https://onit.auditready.studio/?tour=1 on a laptop with a keyboard. Add `&auto=1` to watch the autopilot play the story.
 
 **What to try and what should happen**
 
@@ -46,7 +49,7 @@ Open https://onit.auditready.studio/?tour=1 on a laptop with a keyboard. Add `&a
 4. **Truth break.** Type the truth. The verdict and the judge's reason appear, labelled "AI" or "offline" from the real response.
 5. **End.** The screen shows what you said, what was true and what you admitted. "Play the full day" starts the normal game. "Again" restarts the tour.
 
-**Autopilot** (`?tour=1&auto=1`, or the toggle): it moves, dodges and slashes through the normal inputs. It shows "AUTOPILOT ON". You still type the reply and the truth. It does not write to your saved scores.
+**Autopilot** (`?tour=1&auto=1`, or the toggle): it plays the whole story: it picks the first reply, moves, dodges and slashes through the normal inputs and answers the truth break truthfully. It shows "AUTOPILOT ON". Anything you type yourself is left alone. It does not write to your saved scores.
 
 **Which file does what**
 

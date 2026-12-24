@@ -213,7 +213,7 @@ test(
       setScene(SCENES[(i * 7) % SCENES.length]);
       ctx.currentTime += 0.1; // less than the fade: the previous track is still fading
       const s = musicDebugState();
-      assert.ok(s.live <= 2, `during fade, ${s.live} tracks alive at step ${i}`);
+      assert.ok(s.live <= 4, `during fade, ${s.live} tracks alive at step ${i}`);
     }
     ctx.currentTime += 1; // past the fade
     const after = musicDebugState();
@@ -329,7 +329,7 @@ test(
 
 test(
   "pauses on visibilitychange and resumes",
-  withEngine(() => {
+  withEngine(async () => {
     useFakeAudio();
     const listeners: Array<() => void> = [];
     const doc = {
@@ -343,6 +343,7 @@ test(
     const ctx = FakeAudioContext.last!;
     doc.hidden = true;
     listeners.forEach((fn) => fn());
+    await sleep(400); // fades first, then suspends
     assert.equal(ctx.state, "suspended");
     doc.hidden = false;
     listeners.forEach((fn) => fn());

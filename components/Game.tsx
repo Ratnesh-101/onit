@@ -8,11 +8,13 @@ import { applyOwned } from "../lib/finale.ts";
 import { buildCard, buildEnding, buildLeak, GROUP_NAME } from "../lib/leak.ts";
 import type { ChatLine } from "../lib/leak.ts";
 import { seedFor } from "../lib/daily.ts";
-import { setDuck, setLayers, setScene, setTick, startMusic, stopMusic, toggleMute } from "../lib/music.ts";
+import { isAllMuted, onMuteChange, setMood, stop, toggleAllMuted } from "../lib/score.ts";
+import type { Room } from "../lib/score.ts";
+import { buildRows, canPause } from "../lib/settings.ts";
 import { answer, applyPropEffect, expire, newGame, reckon, tick } from "../lib/rules.ts";
 import { newPropState, secretsCount } from "../lib/over/props.ts";
 import type { PropResult, PropState } from "../lib/over/props.ts";
-import { isMuted, play, setMuted } from "../lib/sound.ts";
+import { play } from "../lib/sound.ts";
 import { ARJUN_BANNER, beat, endingLine, introSeen, markIntroSeen, resetBeats } from "../lib/story.ts";
 import type { GameState, Mode, PersonId, Receipt, ReplyResult, Where } from "../lib/types.ts";
 import { BATTLE_UI } from "../lib/battle.ts";
@@ -28,6 +30,7 @@ import Hud from "./Hud.tsx";
 import Intro from "./Intro.tsx";
 import Leak from "./Leak.tsx";
 import Meeting from "./Meeting.tsx";
+import PauseMenu from "./PauseMenu.tsx";
 import OverGame from "./over/OverGame.tsx";
 import Phone from "./Phone.tsx";
 import type { Chats, Msg } from "./Phone.tsx";
@@ -38,6 +41,20 @@ import styles from "./Game.module.css";
 const TICK_MS = 100;
 const BANTER_MS = 2500;
 const NO_RECEIPTS: Receipt[] = [];
+
+// The keys that work on each day view (see OverGame.tsx and Rooms.tsx).
+const SHARED_KEYS = [
+  { keys: ["M"], label: "Mute all sound" },
+  { keys: ["R", "R"], label: "Restart day" },
+  { keys: ["Esc"], label: "Pause and resume" },
+];
+const MAP_KEYS = [
+  { keys: ["W", "A", "S", "D", "↑", "←", "↓", "→"], label: "Walk" },
+  { keys: ["Space", "Enter"], label: "Talk, use, work" },
+  { keys: ["Space"], label: "Hold while working to speed up" },
+  ...SHARED_KEYS,
+];
+const ROOM_KEYS = [{ keys: ["Space", "Enter"], label: "Hold to work, tap to start or stop" }, ...SHARED_KEYS];
 
 const RESTART_WINDOW_MS = 2000;
 const TIMEOUT_GRACE_MS = 2000;
@@ -62,10 +79,13 @@ export function decideRestart(g: RestartGate): "restart" | "arm" | "ignore" {
 type Overlay = null | { lines: ChatLine[] | null; receipts: Receipt[] }; // lines null = banter loading
 
 // If the canvas map ever throws, the clickable rooms take over.
-class MapBoundary extends Component<{ fallback: ReactNode; children: ReactNode }, { failed: boolean }> {
+class MapBoundary extends Component<{ fallback: ReactNode; children: ReactNode; onFail(): void }, { failed: boolean }> {
   state = { failed: false };
   static getDerivedStateFromError() {
     return { failed: true };
+  }
+  componentDidCatch() {
+    this.props.onFail();
   }
   render() {
     return this.state.failed ? this.props.fallback : this.props.children;
@@ -111,7 +131,14 @@ export default function Game() {
   const [storyNotice, setStoryNotice] = useState("");
   const [doneToast, setDoneToast] = useState("");
   const [arjunBanner, setArjunBanner] = useState(false);
-  const [quiet, setQuiet] = useState(false);
+  const [muted, setMuted] = useState(false);
+  const [menu, setMenu] = useState(false);
+  const [mapFailed, setMapFailed] = useState(false);
+  // Read by the Esc handler: it still says "open" during the key press that closes a campus dialogue.
+  const dialogueRef = useRef(false);
+  const onDialogue = useCallback((open: boolean) => {
+    dialogueRef.current = open;
+  }, []);
   const [plain, setPlain] = useState(false);
   // THE YES-MAN flag. Default is the contract constant; ?yesman=1 / ?yesman=0 overrides it (client only).
   const [yesman, setYesman] = useState(YESMAN);
@@ -158,7 +185,7 @@ export default function Game() {
   const armedAtRef = useRef<number | null>(null);
   const armTimerRef = useRef<number | null>(null);
   const lastExpireAtRef = useRef<number | null>(null);
-  frozen.current = overlay !== null;
+  frozen.current = overlay !== null || menu;
 
   const disarmRestart = useCallback(() => {
     armedAtRef.current = null;
@@ -180,7 +207,8 @@ export default function Game() {
     seenDoneNotices.current = new Set();
     resetBeats();
     setRunId(run.current);
-    setQuiet(isMuted());
+    setMenu(false);
+    setMapFailed(false);
     setChats(emptyChats());
     setOverlay(null);
     setFlashed(null);
@@ -193,8 +221,6 @@ export default function Game() {
     setStoryNotice("");
     setDoneToast("");
     setArjunBanner(true);
-    setLayers(0);
-    startMusic();
     setPropState(newPropState());
     setScorchUntil(0);
     setGame({ ...newGame(mode, seedFor(mode)), place: "hostel" });
@@ -211,15 +237,23 @@ export default function Game() {
     [start],
   );
 
+  // ?day=1 (the story's "Play the full day") goes straight into a normal day, once: the URL is
+  // cleaned first, so a reload opens the title.
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    if (url.searchParams.get("day") !== "1") return;
+    url.searchParams.delete("day");
+    window.history.replaceState(window.history.state, "", url.pathname + url.search + url.hash);
+    requestStart("normal");
+  }, [requestStart]);
+
   const toTitle = useCallback(() => {
     run.current += 1;
     openPhone.current = "";
     lastExpireAtRef.current = null;
     disarmRestart();
     seenDoneNotices.current = new Set();
-    setScene("campus");
-    setQuiet(isMuted());
-    startMusic();
+    setMenu(false);
     setOverlay(null);
     setMeetingDone(false);
     setBossStage(null);
@@ -331,16 +365,16 @@ export default function Game() {
   }, [game]);
 
   useEffect(() => {
-    if (!notice) return;
+    if (!notice || menu) return; // a message is not lost behind the pause screen
     const timer = setTimeout(() => setNotice(""), FLAGS.honestyPays ? 3000 : 3500);
     return () => clearTimeout(timer);
-  }, [notice]);
+  }, [notice, menu]);
 
   useEffect(() => {
-    if (!arjunBanner) return;
+    if (!arjunBanner || menu) return; // a message is not lost behind the pause screen
     const timer = setTimeout(() => setArjunBanner(false), 6000);
     return () => clearTimeout(timer);
-  }, [arjunBanner]);
+  }, [arjunBanner, menu]);
 
   useEffect(() => {
     if (!game || game.over) return;
@@ -349,10 +383,10 @@ export default function Game() {
   }, [game]);
 
   useEffect(() => {
-    if (!storyNotice) return;
+    if (!storyNotice || menu) return; // a message is not lost behind the pause screen
     const timer = setTimeout(() => setStoryNotice(""), 4500);
     return () => clearTimeout(timer);
-  }, [storyNotice]);
+  }, [storyNotice, menu]);
 
   useEffect(() => {
     const list = game?.doneNotices;
@@ -372,10 +406,10 @@ export default function Game() {
   }, [game?.doneNotices]);
 
   useEffect(() => {
-    if (!doneToast) return;
+    if (!doneToast || menu) return; // a message is not lost behind the pause screen
     const timer = setTimeout(() => setDoneToast(""), 4000);
     return () => clearTimeout(timer);
-  }, [doneToast]);
+  }, [doneToast, menu]);
 
   // R restarts: single R on end card; while a day is running, R must be pressed twice within 2 s
   // and never counts while a text banner or phone is open or just after a timeout.
@@ -465,35 +499,36 @@ export default function Game() {
   const showMeeting = ended && game?.over === "won" && !meetingDone;
   const showEndingChat = ended && !showMeeting && !showCard;
 
-  // One track at a time, picked from what is on screen.
-  const scene = !game ? (pendingIntroMode ? "intro" : "campus") : overlay ? "leak" : game.activeText ? "text" : game.over ? (game.over === "won" ? "win" : "lose")
-    : game.place === "outside" ? "campus" : game.place;
+  // The mood is picked from what is on screen. The boss screens and the title set their own.
+  const bossOnScreen = yesman && (showMeeting || facing) && !!game;
+  const mood = !game ? (pendingIntroMode ? "title" : null) : bossOnScreen ? null
+    : overlay ? "leak" : game.activeText ? "text" : game.over ? "recap" : "day";
+  const room: Room = !game || game.place === "outside" ? "campus" : game.place;
   const urgent = !!game && game.tasks.some((t) => t.status === "open" && t.deadline - game.minute < 30);
+  const layers = game ? game.lies.length : 0;
   useEffect(() => {
-    setScene(scene);
-    setTick(urgent);
-    setDuck(false);
-  }, [scene, urgent]);
+    if (mood) setMood(mood, { room, layers, tick: urgent });
+  }, [mood, room, layers, urgent]);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.code === "KeyM" && !(e.target instanceof HTMLInputElement)) toggleMute();
+      if (e.code === "KeyM" && !e.repeat && !(e.target instanceof HTMLInputElement)) toggleAllMuted();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
   useEffect(() => {
-    setLayers(game ? game.lies.length : 0);
-  }, [game?.lies.length]);
+    return () => stop();
+  }, []);
 
   useEffect(() => {
-    return () => stopMusic();
+    setMuted(isAllMuted());
+    return onMuteChange(() => setMuted(isAllMuted()));
   }, []);
 
   // Played once the last leak is closed, so the sound never gives the result away early.
   useEffect(() => {
     if (ended) {
-      stopMusic();
       play(game?.over === "won" ? "win" : "lose");
     }
   }, [ended, runId]);
@@ -507,6 +542,35 @@ export default function Game() {
     const { weapon, cracks } = rarityFor(game.tasks, game.lies);
     return { stats: statsFrom(game), weapon, cracks, lies: casesFrom(game.lies, game.tasks), chaiBonus: 0, seed: runId + 1 };
   }, [showBoss, runId]);
+
+  // The day can pause; texts, the leak, endings and the boss cannot (the fight has its own pause).
+  const pauseState = game
+    ? { over: !!game.over, text: !!game.activeText, leak: game.leakPending || !!overlay, boss: showBoss }
+    : null;
+  const pausable = !!pauseState && canPause({ ...pauseState, dialogue: false });
+  const menuOpen = menu && pausable;
+
+  const openMenu = useCallback(() => {
+    disarmRestart();
+    setMenu(true);
+  }, [disarmRestart]);
+
+  useEffect(() => {
+    if (!pausable) setMenu(false);
+  }, [pausable]);
+
+  useEffect(() => {
+    if (!pausable || !pauseState) return;
+    const onKey = (e: KeyboardEvent) => {
+      // In a campus dialogue Esc only closes the dialogue, whichever listener runs first.
+      if (e.code !== "Escape" || e.repeat || e.defaultPrevented) return;
+      if (!canPause({ ...pauseState, dialogue: dialogueRef.current })) return;
+      e.preventDefault();
+      openMenu();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [pausable, openMenu]);
 
   if (!game) {
     if (pendingIntroMode) {
@@ -540,6 +604,8 @@ export default function Game() {
         <BossFight
           key={runId}
           setup={bossSetup}
+          onQuit={toTitle}
+          tasks={{ done: game.tasks.filter((t) => t.status === "done").length, total: game.tasks.length }}
           onDone={() => {
             if (facing) {
               setFacing(false);
@@ -570,7 +636,6 @@ export default function Game() {
           } : undefined}
           onWatchIntro={() => {
             const watchMode = game.mode;
-            stopMusic();
             setOverlay(null);
             setMeetingDone(false);
             setFacing(false);
@@ -585,7 +650,7 @@ export default function Game() {
     );
   }
 
-  const paused = !!game.activeText || game.leakPending || !!overlay || !!game.over;
+  const paused = !!game.activeText || game.leakPending || !!overlay || !!game.over || menuOpen;
   const rooms = <Rooms key={runId} tasks={game.tasks} paused={paused} onState={onState} />;
 
   return (
@@ -594,11 +659,19 @@ export default function Game() {
         <b>ON IT</b>
         <span className={styles.notice} role="status">{restartHint ? "Press R again to restart" : notice}</span>
         <button type="button" onClick={(e) => {
-          setMuted(!quiet);
-          setQuiet(!quiet);
+          toggleAllMuted();
           e.currentTarget.blur();
         }}>
-          {quiet ? "Sound off" : "Sound on"}
+          {muted ? "Sound off" : "Sound on"}
+        </button>
+        {/* the game takes Space and Enter from the window; the button keeps its own */}
+        <button type="button" disabled={!pausable} data-testid="settings"
+          onKeyDown={(e) => { if (e.key === " " || e.key === "Enter") e.stopPropagation(); }}
+          onClick={(e) => {
+            if (e.detail) e.currentTarget.blur(); // a pointer press must not leave Space on the button
+            openMenu();
+          }}>
+          Settings
         </button>
         <span>R restarts</span>
       </header>
@@ -624,9 +697,9 @@ export default function Game() {
       <div className={styles.world}>
         <div className={styles.map}>
           {plain ? rooms : (
-            <MapBoundary key={runId} fallback={rooms}>
+            <MapBoundary key={runId} fallback={rooms} onFail={() => setMapFailed(true)}>
               <OverGame key={`${runId}:${yesman}`} game={game} paused={paused} onFrame={onFrame} runId={runId} yesman={yesman}
-                propState={propState} onProp={onProp} scorched={scorchUntil > game.realSeconds} />
+                propState={propState} onProp={onProp} onDialogue={onDialogue} scorched={scorchUntil > game.realSeconds} />
             </MapBoundary>
           )}
         </div>
@@ -676,6 +749,20 @@ export default function Game() {
           <Leak key={runId} lines={ending} receipts={game.mode === "nolies" ? game.receipts : NO_RECEIPTS}
             title={GROUP_NAME} onDone={() => setShowCard(true)} />
         </div>
+      )}
+      {menuOpen && (
+        <PauseMenu
+          screen="day"
+          rows={buildRows(statsFrom(game), rarityFor(game.tasks, game.lies).weapon,
+            { done: game.tasks.filter((t) => t.status === "done").length, total: game.tasks.length })}
+          controls={plain || mapFailed ? ROOM_KEYS : MAP_KEYS}
+          onResume={() => setMenu(false)}
+          onRestartDay={() => {
+            disarmRestart();
+            start(game.mode);
+          }}
+          onQuit={toTitle}
+        />
       )}
     </main>
   );
