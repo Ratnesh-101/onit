@@ -3,7 +3,8 @@
 import { useEffect, useRef, useState } from "react";
 import { useConfirm } from "../lib/confirm.ts";
 import { FLAGS } from "../lib/flags.ts";
-import { isMusicMuted, setScene, startMusic } from "../lib/music.ts";
+import { isMusicMuted } from "../lib/music.ts";
+import { setMood } from "../lib/score.ts";
 import { isMuted } from "../lib/sound.ts";
 import type { Mode } from "../lib/types.ts";
 import styles from "./Title.module.css";
@@ -112,10 +113,9 @@ export default function Title({ onStart }: { onStart: (mode: Mode) => void }) {
   }, []);
   useEffect(() => {
     setHint(!isMusicMuted() && !isMuted());
+    setMood("title"); // heard from the first click or key
     const startOnGesture = () => {
       setHint(false);
-      setScene("campus");
-      startMusic();
       window.removeEventListener("pointerdown", startOnGesture);
       window.removeEventListener("keydown", startOnGesture);
     };
