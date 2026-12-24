@@ -80,7 +80,7 @@ export default function OneMore({ said, caught, autopilot }: { said: string; cau
   const spoken = (
     <p className={styles.spoken} role="status">
       {stage === "drafting" ? "Prof Iyer: one more thing? The Yes-Man is typing for you. Press S to stop him, Escape to skip." : ""}
-      {stage === "sent" && sent ? `${sent.by === "him" ? "He sent" : "You sent"}: ${sent.text}. ${lastLine(sent.by, sent.text)}` : ""}
+      {stage === "sent" && sent ? `${sent.by === "him" ? "He sent" : "You sent"}: ${sent.text.replace(/\.$/, "")}. ${lastLine(sent.by, sent.text)}` : ""}
     </p>
   );
   if (stage === "soon" || stage === "skipped") return spoken;
