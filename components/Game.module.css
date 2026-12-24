@@ -20,3 +20,6 @@
 @media (pointer: coarse), (max-width: 900px), (max-height: 500px) {
   .bar button { min-width: 44px; min-height: 44px; }
 }
+@media (max-width: 500px) {
+  .notice { flex: 1 0 100%; order: 1; }
+}

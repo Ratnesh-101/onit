@@ -1,7 +1,9 @@
 .hud { width: clamp(310px, 24vw, 430px); max-width: 100%; min-width: 0; display: flex; flex-direction: column; gap: clamp(4px, 0.7vh, 8px); }
 @media (min-width: 900px) {
   .hud { height: 100%; min-height: 0; overflow: hidden; }
-  .box:last-child { flex: 1 1 0; min-height: 0; justify-content: flex-start; gap: clamp(4px, 0.7vh, 8px); }
+  .tasks { flex: 1 1 0; min-height: 0; overflow-y: auto; justify-content: flex-start; gap: clamp(4px, 0.7vh, 8px); }
+  .tasks > * { flex-shrink: 0; }
+  .told { flex: 0 1 auto; min-height: 0; max-height: 30%; overflow-y: auto; }
 }
 @media (max-width: 899px) {
   .hud { width: min(400px, 100%); }
@@ -27,3 +29,17 @@
   0%, 100% { opacity: 1; }
   50% { opacity: 0.45; }
 }
+@media (max-width: 899px) {
+  .told { display: none; }
+}
+.shake { color: var(--red); animation: taskShake 0.45s linear 3; }
+@keyframes taskShake {
+  0%, 100% { transform: translateX(0); }
+  25% { transform: translateX(-6px); }
+  75% { transform: translateX(6px); }
+}
+.pulse { animation: taskPulse 1.2s ease-out 1; }
+@keyframes taskPulse {
+  40% { background: rgba(255, 205, 117, 0.35); box-shadow: 0 0 0 4px rgba(255, 205, 117, 0.35); }
+}
+.route { color: var(--gold); }

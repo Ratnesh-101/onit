@@ -39,6 +39,10 @@ Status: the day, the typed replies, the leak, the receipts, and the Yes-Man boss
 - Group chat: the AI can no longer repeat a lie as if it were true.
 - "He's typing for you" (live): after the 90-second story one more text arrives, and the Yes-Man drafts a reply from your own words.
 
+**25 December 2026**
+
+- Campus update (not live yet): the first day waits until you have started work before the first text, trust changes show on the person's face, and someone may walk over to check where you said you were.
+
 ## 90-second story
 
 Open https://onit.auditready.studio/?tour=1 on a laptop with a keyboard. Add `&auto=1` to watch the autopilot play the story.

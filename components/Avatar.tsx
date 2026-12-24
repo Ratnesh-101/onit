@@ -2,7 +2,7 @@ import type { PersonId } from "../lib/types.ts";
 
 // One shared palette. Every face is drawn from these keys.
 // "." is transparent. Each grid row must be exactly 12 characters.
-const PALETTE: Record<string, string> = {
+export const PALETTE: Record<string, string> = {
   k: "#1d1b26", // outline
   s: "#f2c79b", // skin
   S: "#d9a074", // skin shade
@@ -20,7 +20,7 @@ const PALETTE: Record<string, string> = {
   u: "#6b5b95", // grey-purple hoodie
 };
 
-const FACES: Record<PersonId | "you", { label: string; rows: string[] }> = {
+export const FACES: Record<PersonId | "you", { label: string; rows: string[] }> = {
   iyer: {
     label: "Prof Iyer",
     rows: [

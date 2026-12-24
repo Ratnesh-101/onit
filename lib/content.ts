@@ -1,3 +1,4 @@
+import { FLAGS } from "./flags.ts";
 import type { Mode, PersonId, PlaceId, Task, TextPrompt } from "./types.ts";
 
 export const START_MINUTE = 540; // 09:00
@@ -188,6 +189,7 @@ export function earlierTodayIndex(
 }
 
 const SLOTS = [START_MINUTE + 6 * MINUTES_PER_SECOND, 650, 750, 890, 970, 1095];
+const LATE_LAST_SLOT = 1160; // FLAGS.lateLastText; the deck is due 20:30, so the reply still counts
 
 export function makeScript(seed: number, _mode: Mode): TextPrompt[] {
   // A different stream from makeTasks so the two do not move together.
@@ -200,7 +202,7 @@ export function makeScript(seed: number, _mode: Mode): TextPrompt[] {
     ...d,
     id: `text-${i + 1}`,
     // The first text is always at real second 6. Later ones drift up to 10 minutes either way.
-    at: SLOTS[i] + (i > 0 ? Math.floor(rand() * 5) * 5 - 10 : 0),
+    at: (FLAGS.lateLastText && i === order.length - 1 ? LATE_LAST_SLOT : SLOTS[i]) + (i > 0 ? Math.floor(rand() * 5) * 5 - 10 : 0),
     ask: asks[Math.floor(rand() * asks.length)],
     starters: [...starters],
   }));

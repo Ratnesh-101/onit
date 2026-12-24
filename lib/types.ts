@@ -3,6 +3,8 @@
 // no constructor parameter properties) so `node --test` can run the files directly.
 
 import type { Stats } from "./boss/contract.ts";
+import type { MissedNotice, Reaction } from "./campus/api.ts";
+import type { ChaseState } from "./campus/chase.ts";
 
 export type PersonId = "iyer" | "kavya" | "arjun";
 export type NpcId = "rohan" | "meera" | "chotu";
@@ -80,6 +82,7 @@ export type Lie = {
   taskProgress?: number; // 0..1 of this lie's task when the text was sent
   doneTaskIds: TaskId[]; // tasks that were really finished at that moment
   punished: boolean;
+  madeTrue?: number[]; // claims that had become true when it was judged
 };
 
 // CONTRADICTED = the earlier of two conflicting excuses: shown, no penalty.
@@ -139,6 +142,11 @@ export type GameState = {
   honestTasks?: TaskId[]; // tasks answered honestly
   keptWordTasks?: TaskId[]; // tasks that already paid the +10 completion bonus
   lastFeedback?: ReplyFeedback | null;
+  reaction?: Reaction | null;
+  missedNotice?: MissedNotice | null;
+  chase?: ChaseState | null;
+  chases?: number; // people who have set off today (max 2)
+  tutorial?: { worked: number; atDesk: boolean; released: boolean } | null; // first run only
 };
 
 // lib/rules.ts exports (pure functions, no I/O, never mutate the input):
