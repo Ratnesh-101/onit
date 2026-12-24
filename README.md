@@ -36,6 +36,7 @@ Status: the day, the typed replies, the leak, the receipts, and the Yes-Man boss
 - Sound (live): one mixer for all audio, one day song that changes colour by room, crossfades, a boss song that survives a death, and Music and Effects sliders.
 - Pause screen (live): Esc or the Settings button pauses the day or the boss fight, with Master, Music and Effects volume, mute all, the controls for that screen and your build.
 - Play-testing fixes (live): every false claim in a message is shown (trust is still charged once), leak chat grammar, autopilot runs the whole 90-second story, "Play the full day" starts a day, landscape title, map labels and touch hints.
+- Group chat: the AI can no longer repeat a lie as if it were true.
 
 ## 90-second story
 

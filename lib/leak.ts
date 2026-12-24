@@ -211,6 +211,35 @@ export function cleanBanter(raw: unknown, receipts?: Receipt[]): string[] | null
   return out.length >= 2 ? out : null;
 }
 
+/** What the model is told: one fact per message, already worded about him and never to him. */
+export function banterFacts(receipts: Receipt[]) {
+  return receipts
+    .filter((r) => !isExtra(r))
+    .map(({ personId, quote, claim, fact, verdict }) => ({
+      told: personId, his_words: quote, he_claimed: claim.replace(/\bthey were\b/i, "he was"), the_truth: clause(fact), verdict,
+    }));
+}
+
+const REPORTED = /\b(said|says|saying|claim(?:s|ed|ing)?|wrote|typed|told|texted|swore|swears|insists?|insisted|announced|apparently|allegedly|supposedly|if|not|never|no|nothing|isn'?t|wasn'?t|shouted|statement|assertion|certainty|contradicts?)\b/i;
+const DONE_AS_FACT = /\b(?:is|was|are|were|it'?s|looks|got)\s+(?:all\s+|now\s+|already\s+|finally\s+)?(?:done|finished|completed?|ready|submitted|shipped)\b/i;
+
+/** True when a line talks to him, or repeats his false claim as if it were so. Quoted words are his, so they are ignored. */
+export function misreads(lines: string[], receipts: Receipt[]): boolean {
+  const busted = receipts.filter((r) => r.verdict === "BUSTED").map(parse);
+  return lines.some((raw) => {
+    const line = raw.replace(/\u2019/g, "'").replace(/["\u201c][^"\u201d]*["\u201d]/g, " ");
+    if (/\b(?:you|your|yours|you're)\b/i.test(line)) return true;
+    // each sentence stands alone: "the report is done!! he said so" still opens with a falsehood
+    return line.split(/[.!?]+/).some((part) => {
+      if (REPORTED.test(part)) return false;
+      return busted.some((b) =>
+        b.kind === "done" ? DONE_AS_FACT.test(part)
+        : b.kind === "place" ? part.toLowerCase().includes(`he was ${b.words.claimed.toLowerCase()}`) || new RegExp(`\\bhe (?:is|was) (?:at|in) (?:the )?${b.words.claimed.replace(/^(?:at )?(?:the )?/i, "")}\\b`, "i").test(part)
+        : false);
+    });
+  });
+}
+
 // ---------- leak: what the receipt says ----------
 
 type Kind = "done" | "progress" | "place" | "story";
