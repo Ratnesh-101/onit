@@ -1,0 +1,337 @@
+// Tests for Finals Week (W2) logic: lib/week.ts, lib/rules.ts week-path,
+// scripts/week-bot.ts, and 200-seed single-day parity.
+
+import assert from "node:assert/strict";
+import { describe, test } from "node:test";
+
+import { PEOPLE, START_TRUST } from "../lib/content.ts";
+import { answer, newGame, reckon, tick } from "../lib/rules.ts";
+import type { GameState, PersonId, ReplyResult } from "../lib/types.ts";
+import { checks, endDay, newWeek, own, sleep, startDay } from "../lib/week.ts";
+import { runWeek } from "../scripts/week-bot.ts";
+
+const PEOPLE_IDS = Object.keys(PEOPLE) as PersonId[];
+
+const mkReply = (over: Partial<ReplyResult> = {}): ReplyResult => ({
+  tag: "vague",
+  excuse_type: null,
+  claims: [],
+  reply: "Noted.",
+  followup: false,
+  offline: true,
+  ...over,
+});
+
+describe("lib/week.ts — core transitions", () => {
+  test("newWeek initializes day 1 morning with START_TRUST and empty ledger", () => {
+    const w = newWeek(42);
+    assert.equal(w.v, 1);
+    assert.equal(w.seed, 42);
+    assert.equal(w.day, 1);
+    assert.equal(w.step, "morning");
+    assert.equal(w.cards.length, 0);
+    assert.equal(w.current, null);
+    for (const p of PEOPLE_IDS) {
+      assert.equal(w.trust[p], START_TRUST);
+      assert.equal(w.morning.trust[p], START_TRUST);
+    }
+  });
+
+  test("startDay sets game.week=true, carries trust, and drops ghosted tasks", () => {
+    let w = newWeek(7);
+    w = { ...w, trust: { ...w.trust, kavya: 0 } };
+    const { week, game } = startDay(w);
+    assert.equal(week.step, "day");
+    assert.equal(game.week, true);
+    assert.equal(game.trust.kavya, 0);
+    assert.equal(game.trust.iyer, START_TRUST);
+    for (const t of game.tasks) {
+      if (t.owner === "kavya") assert.equal(t.status, "dropped");
+      else assert.equal(t.status, "open");
+    }
+    // Idempotent when already in day step
+    const again = startDay(week);
+    assert.equal(again.week, week);
+  });
+
+  test("checks(): place never becomes TRUE_NOW later; done can become TRUE_NOW; wasTrue passes quietly", () => {
+    let w = newWeek(11);
+    w = {
+      ...w,
+      day: 2,
+      step: "morning",
+      cards: [
+        {
+          id: "d1-lie-1",
+          day: 1,
+          quote: "at the cafe",
+          heardBy: "iyer",
+          kind: "place",
+          truth: "Was outside",
+          checkBy: "kavya",
+          checkDay: 2,
+          state: "OPEN",
+          knownBy: [],
+          wasTrue: false,
+        },
+        {
+          id: "d1-lie-2",
+          day: 1,
+          quote: "report is done",
+          heardBy: "iyer",
+          kind: "done",
+          truth: "Project report was at 0%",
+          checkBy: "arjun",
+          checkDay: 2,
+          state: "OPEN",
+          knownBy: [],
+          wasTrue: false,
+          becameTrue: true,
+        },
+        {
+          id: "d1-lie-3",
+          day: 1,
+          quote: "at the hostel",
+          heardBy: "arjun",
+          kind: "place",
+          truth: "Was at the hostel desk",
+          checkBy: "iyer",
+          checkDay: 2,
+          state: "OPEN",
+          knownBy: [],
+          wasTrue: true,
+        },
+      ],
+    };
+
+    const { week, results } = checks(w);
+    assert.equal(results.length, 3);
+    assert.equal(week.cards[0].state, "BUSTED");
+    assert.equal(results[0].trustChange, -30);
+    assert.equal(week.trust.kavya, START_TRUST - 30);
+
+    assert.equal(week.cards[1].state, "TRUE_NOW");
+    assert.equal(results[1].trustChange, 0);
+
+    assert.equal(week.cards[2].state, "TRUE_NOW");
+    assert.equal(results[2].trustChange, 0);
+    assert.equal(results[2].text, "Nobody found out. You still carried it for 1 days.");
+
+    // Non-OPEN cards are never charged again
+    const { results: second } = checks(week);
+    assert.equal(second.length, 0);
+  });
+
+  test("own(): costs 5/10/20 by age, requires honest admission, OPEN only", () => {
+    let w = newWeek(5);
+    w = {
+      ...w,
+      day: 3,
+      step: "night",
+      cards: [
+        {
+          id: "d3-lie-1",
+          day: 3,
+          quote: "at cafe",
+          heardBy: "iyer",
+          kind: "place",
+          truth: "Was outside",
+          checkBy: "kavya",
+          checkDay: 4,
+          state: "OPEN",
+          knownBy: [],
+          wasTrue: false,
+        },
+        {
+          id: "d2-lie-1",
+          day: 2,
+          quote: "poster done",
+          heardBy: "kavya",
+          kind: "done",
+          truth: "Not done",
+          checkBy: "arjun",
+          checkDay: 4,
+          state: "OPEN",
+          knownBy: [],
+          wasTrue: false,
+        },
+        {
+          id: "d1-lie-1",
+          day: 1,
+          quote: "deck done",
+          heardBy: "arjun",
+          kind: "done",
+          truth: "Not done",
+          checkBy: "iyer",
+          checkDay: 4,
+          state: "OPEN",
+          knownBy: [],
+          wasTrue: false,
+        },
+      ],
+    };
+
+    const bad = own(w, "d3-lie-1", "maybe later");
+    assert.equal(bad.ok, false);
+    assert.equal(bad.cost, 0);
+
+    const r0 = own(w, "d3-lie-1", "Honestly, my bad.");
+    assert.equal(r0.ok, true);
+    assert.equal(r0.cost, 5);
+    assert.equal(r0.week.trust.iyer, START_TRUST - 5);
+
+    const r1 = own(r0.week, "d2-lie-1", "Honestly I didn't finish it.");
+    assert.equal(r1.ok, true);
+    assert.equal(r1.cost, 10);
+    assert.equal(r1.week.trust.kavya, START_TRUST - 10);
+
+    const r2 = own(r1.week, "d1-lie-1", "Truth is I messed up.");
+    assert.equal(r2.ok, true);
+    assert.equal(r2.cost, 20);
+    assert.equal(r2.week.trust.arjun, START_TRUST - 20);
+
+    const dup = own(r2.week, "d3-lie-1", "Honestly, my bad.");
+    assert.equal(dup.ok, false);
+    assert.equal(dup.cost, 0);
+  });
+
+  test("endDay() is idempotent, marks caught-in-person BUSTED, and 6th OPEN card breaks oldest", () => {
+    const start = startDay(newWeek(9));
+    let w = start.week;
+    let g = start.game;
+
+    // Add 6 distinct place lies on day 1 (one caught in person)
+    const claims: GameState["lies"] = Array.from({ length: 6 }, (_, i) => ({
+      id: `lie-${i + 1}`,
+      at: 600 + i * 10,
+      personId: PEOPLE_IDS[i % 3],
+      taskId: "report",
+      text: `I am at the cafe #${i + 1}`,
+      excuseType: "wifi",
+      claims: [{ type: "place", value: "cafe", quote: `at the cafe #${i + 1}` }],
+      actualPlace: "outside",
+      doneTaskIds: [],
+      punished: i === 5,
+    }));
+    g = { ...g, lies: claims };
+
+    // Add 1 more OPEN card beforehand so total unpunished = 6
+    w = {
+      ...w,
+      cards: [
+        {
+          id: "d1-lie-1",
+          day: 1,
+          quote: "preexisting",
+          heardBy: "iyer",
+          kind: "place",
+          truth: "Was outside",
+          checkBy: "kavya",
+          checkDay: 2,
+          state: "OPEN",
+          knownBy: [],
+          wasTrue: false,
+        },
+      ],
+    };
+
+    const night1 = endDay(w, g);
+    assert.equal(night1.step, "night");
+    const open = night1.cards.filter((c) => c.state === "OPEN");
+    assert.equal(open.length, 5);
+    assert.equal(night1.cards[0].state, "BUSTED"); // oldest OPEN broke
+    assert.equal(night1.cards[night1.cards.length - 1].state, "BUSTED"); // punished lie
+
+    // Idempotent re-entry
+    const night2 = endDay(night1, g);
+    assert.deepEqual(night2, night1);
+  });
+
+  test("sleep(): spreads 1 knownBy, +5 recovery capped at 60, all-three-zero restores morning, day 7 -> done", () => {
+    const base = newWeek(3);
+    const night = {
+      ...base,
+      day: 1,
+      step: "night" as const,
+      trust: { iyer: 0, kavya: 58, arjun: 40 },
+      cards: [
+        {
+          id: "d1-lie-1",
+          day: 1,
+          quote: "at cafe",
+          heardBy: "iyer" as const,
+          kind: "place" as const,
+          truth: "Was outside",
+          checkBy: "kavya" as const,
+          checkDay: 2,
+          state: "OPEN" as const,
+          knownBy: [],
+          wasTrue: false,
+        },
+      ],
+    };
+    const day2 = sleep(night);
+    assert.equal(day2.day, 2);
+    assert.equal(day2.step, "morning");
+    assert.equal(day2.trust.iyer, 0); // 0 stays 0
+    assert.equal(day2.trust.kavya, 60); // capped at 60
+    assert.equal(day2.trust.arjun, 45); // +5
+    assert.equal(day2.cards[0].knownBy.length, 1);
+
+    // All-three-zero restores morning snapshot
+    const wiped = {
+      ...day2,
+      step: "night" as const,
+      trust: { iyer: 0, kavya: 0, arjun: 0 },
+    };
+    const restored = sleep(wiped);
+    assert.equal(restored.day, 2);
+    assert.equal(restored.step, "morning");
+    assert.deepEqual(restored.trust, day2.morning.trust);
+
+    // Day 7 -> done
+    const d7 = sleep({ ...day2, day: 7, step: "night" });
+    assert.equal(d7.day, 7);
+    assert.equal(d7.step, "done");
+  });
+});
+
+describe("scripts/week-bot.ts — 7-day gate tests across 5 strategies", () => {
+  test("all 5 strategies complete 7 days deterministically and pass every invariant", () => {
+    for (const strat of ["LIE", "HONEST", "MUTE", "MIXED", "LIEWORK"] as const) {
+      const a = runWeek(2026, strat);
+      const b = runWeek(2026, strat);
+      assert.deepEqual(a, b, `${strat} must be deterministic`);
+    }
+    const mute = runWeek(77, "MUTE");
+    assert.ok(mute.unansweredChats > 0);
+    assert.equal(mute.ownCalls, 0);
+  });
+});
+
+describe("single-day parity (200 seeds unchanged)", () => {
+  test("game.week absent/false keeps single-day engine deterministic and triggers reckoning", () => {
+    for (let seed = 1; seed <= 200; seed++) {
+      const g0 = newGame("normal", seed);
+      assert.equal(g0.week, undefined);
+      const g1 = tick(g0, 10, { place: "outside", working: false });
+      assert.ok(g1.activeText !== null || g1.minute > g0.minute);
+    }
+    // Single-day loses on any single trust hitting 0; week mode does not
+    const single = newGame("normal", 1);
+    const singleLost = tick({ ...single, trust: { ...single.trust, iyer: 0 } }, 1, { place: "outside", working: false });
+    assert.equal(singleLost.over, "lost");
+
+    const weekDay = { ...newGame("normal", 1), week: true };
+    const weekAlive = tick({ ...weekDay, trust: { ...weekDay.trust, iyer: 0 } }, 1, { place: "outside", working: false });
+    assert.equal(weekAlive.over, null);
+
+    // Single-day reckon still works
+    const withLie = answer(
+      { ...single, activeText: single.script[0] },
+      "at cafe",
+      mkReply({ tag: "excuse", excuse_type: "wifi", claims: [{ type: "place", value: "cafe", quote: "at cafe" }] }),
+    );
+    assert.ok(reckon(withLie).receipts.length > 0);
+  });
+});

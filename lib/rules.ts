@@ -163,6 +163,8 @@ function atDesk(place: Where, map?: MapId, tile?: Tile): boolean {
 }
 
 const anyZero = (trust: Record<PersonId, number>) => Object.values(trust).some((t) => t <= 0);
+const isLost = (trust: Record<PersonId, number>, week?: boolean) =>
+  week ? Object.values(trust).every((t) => t <= 0) : anyZero(trust);
 
 // Nothing can be due after the day ends, however far it was extended.
 const due = (t: Task) => Math.min(t.deadline, END_MINUTE);
@@ -353,7 +355,7 @@ export function tick(
       text: justMissed.map(missedLine).join(" "),
     };
   }
-  if (anyZero(trust)) return { ...next, over: "lost", chase: null };
+  if (isLost(trust, cur.week)) return { ...next, over: "lost", chase: null };
 
   const dayDone = minute >= END_MINUTE - EPS;
   if (next.chase) walk(next, dayDone, input);
@@ -369,12 +371,14 @@ export function tick(
   }
 
   const fired: number[] = [];
-  // While somebody is on the way over, no leak starts. It comes right after.
-  const waiting = next.chase?.stage === "coming" && !dayDone;
-  if (!waiting && cur.firstLieAtSeconds !== null && !cur.leaksDone.includes(0)
-    && realSeconds >= next.firstLieAtSeconds! + FIRST_LEAK_SECONDS - EPS) fired.push(0);
-  for (const at of FIXED_LEAKS) if (!waiting && !cur.leaksDone.includes(at) && minute >= at - EPS) fired.push(at);
-  const unpunished = fired.length > 0 || dayDone ? hasLeakContent(next) : false;
+  if (!cur.week) {
+    // While somebody is on the way over, no leak starts. It comes right after.
+    const waiting = next.chase?.stage === "coming" && !dayDone;
+    if (!waiting && cur.firstLieAtSeconds !== null && !cur.leaksDone.includes(0)
+      && realSeconds >= next.firstLieAtSeconds! + FIRST_LEAK_SECONDS - EPS) fired.push(0);
+    for (const at of FIXED_LEAKS) if (!waiting && !cur.leaksDone.includes(at) && minute >= at - EPS) fired.push(at);
+  }
+  const unpunished = !cur.week && (fired.length > 0 || dayDone) ? hasLeakContent(next) : false;
   if (fired.length) {
     next.leaksDone = [...cur.leaksDone, ...fired];
     next.leakPending = unpunished;
@@ -462,7 +466,7 @@ function walk(next: GameState, dayDone: boolean, input: { place: Where; map?: Ma
   if (FLAGS.loudReactions) {
     next.reaction = { id: `caught-${next.seed}-${lie.id}`, personId: lie.personId, delta: receipt.trustChange, reason: chaseText(res.chase!) };
   }
-  if (anyZero(next.trust)) next.over = "lost";
+  if (isLost(next.trust, next.week)) next.over = "lost";
 }
 
 const heldClaims = (lie: Lie, tasks: Task[]) => (FLAGS.claimBoard ? madeTrue(lie, tasks) : []);
@@ -722,8 +726,24 @@ function settle(s: GameState, text: string, result: ReplyResult): GameState {
     };
     next = { ...next, lies: [...s.lies, lie], firstLieAtSeconds: s.firstLieAtSeconds ?? s.realSeconds };
     if (s.mode === "nolies") return { ...reckon(next).state, over: "lost" };
+  } else if (s.week === true) {
+    const checkable = claims.filter((c) => c.type === "place" || c.type === "task_done" || c.type === "progress");
+    if (checkable.length > 0) {
+      const entry: Lie = {
+        id: `true-${(s.trueClaims?.length ?? 0) + 1}`,
+        at: s.minute,
+        personId: prompt.personId,
+        taskId: prompt.taskId,
+        text,
+        excuseType: null,
+        claims: checkable,
+        ...truth,
+        punished: false,
+      };
+      next = { ...next, trueClaims: [...(s.trueClaims ?? []), entry] };
+    }
   }
-  if (anyZero(next.trust)) return { ...next, over: "lost" };
+  if (isLost(next.trust, s.week)) return { ...next, over: "lost" };
   return next;
 }
 
@@ -854,7 +874,7 @@ export function reckon(s: GameState): { state: GameState; receipts: Receipt[] } 
   });
   const trust = receipts.reduce((t, r) => addTrust(t, r.personId, r.trustChange), s.trust);
   let over = s.over;
-  if (!over && anyZero(trust)) over = "lost";
+  if (!over && isLost(trust, s.week)) over = "lost";
   if (!over && s.minute >= END_MINUTE - EPS) over = "won";
   return {
     state: {

@@ -129,11 +129,22 @@ async function getBanter(receipts: Receipt[]): Promise<string[] | undefined> {
 
 const emptyChats = (): Chats => ({ iyer: [], kavya: [], arjun: [] });
 
-export default function Game() {
-  const [game, setGame] = useState<GameState | null>(null);
+export type WeekDayProps = {
+  game: GameState;
+  said: string[];
+  chats: Chats;
+  props: PropState;
+  onDayEnd(game: GameState, extras: { said: string[]; chats: Chats; props: PropState }): void;
+  onAutosave(snapshot: { game: GameState; said: string[]; chats: Chats; props: PropState }): void;
+  onRestartDay?(): void;
+  onBackToTitle?(): void;
+};
+
+export default function Game({ week }: { week?: WeekDayProps }) {
+  const [game, setGame] = useState<GameState | null>(() => (week ? week.game : null));
   const [pendingIntroMode, setPendingIntroMode] = useState<Mode | null>(null);
   const [runId, setRunId] = useState(0);
-  const [chats, setChats] = useState<Chats>(emptyChats);
+  const [chats, setChats] = useState<Chats>(() => (week ? week.chats : emptyChats()));
   const [overlay, setOverlay] = useState<Overlay>(null);
   const [meetingDone, setMeetingDone] = useState(false);
   const [showCard, setShowCard] = useState(false);
@@ -158,7 +169,7 @@ export default function Game() {
   // A lost day can still face the boss from the end card; the day's result stays as it was.
   const [facing, setFacing] = useState(false);
   // Interactive props: presses per prop, and the real-clock second the scorch mark fades (0 = none).
-  const [propState, setPropState] = useState<PropState>(newPropState);
+  const [propState, setPropState] = useState<PropState>(() => (week ? week.props : newPropState()));
   const [scorchUntil, setScorchUntil] = useState(0);
 
   // Campus update pop-ups: each is shown once, then clears itself.
@@ -197,7 +208,7 @@ export default function Game() {
 
   // map and tile are only known on the walking map, not in the rooms view.
   const input = useRef<{ place: Where; working: boolean; taskId?: TaskId | null; map?: MapId; tile?: Tile }>({ place: "hostel", working: false });
-  const said = useRef<string[]>([]);
+  const said = useRef<string[]>(week ? week.said : []);
   const run = useRef(0);
   const frozen = useRef(false);
   const before = useRef<GameState | null>(null);
@@ -218,7 +229,84 @@ export default function Game() {
     setRestartHint(false);
   }, []);
 
+  const restartToday = useCallback(() => {
+    if (!week) return;
+    run.current += 1;
+    input.current = { place: week.game.place ?? "hostel", working: false };
+    before.current = null;
+    openPhone.current = "";
+    lastExpireAtRef.current = null;
+    disarmRestart();
+    seenDoneNotices.current = new Set();
+    shown.current = new Set();
+    setPop(null);
+    setMissedNote(null);
+    setDueNote(null);
+    setChaseNote(null);
+    setCaught(null);
+    setClaimsOpen(false);
+    setMenu(false);
+    setOverlay(null);
+    setFlashed(null);
+    setNotice("");
+    setStoryNotice("");
+    setDoneToast("");
+    setArjunBanner(false);
+    setScorchUntil(0);
+    if (week.onRestartDay) {
+      week.onRestartDay();
+      return;
+    }
+    said.current = [];
+    setChats(emptyChats());
+    setPropState(newPropState());
+    setRunId(run.current);
+    setGame(week.game);
+  }, [week, disarmRestart]);
+
+  const weekGame = week?.game;
+  const weekBooted = useRef(false);
+  useEffect(() => {
+    if (!week) return;
+    if (!weekBooted.current) {
+      weekBooted.current = true;
+      return;
+    }
+    run.current += 1;
+    input.current = { place: week.game.place ?? "hostel", working: false };
+    said.current = week.said;
+    before.current = null;
+    openPhone.current = "";
+    lastExpireAtRef.current = null;
+    disarmRestart();
+    seenDoneNotices.current = new Set();
+    shown.current = new Set();
+    setPop(null);
+    setMissedNote(null);
+    setDueNote(null);
+    setChaseNote(null);
+    setCaught(null);
+    setClaimsOpen(false);
+    setMenu(false);
+    setOverlay(null);
+    setFlashed(null);
+    setNotice("");
+    setStoryNotice("");
+    setDoneToast("");
+    setArjunBanner(false);
+    setScorchUntil(0);
+    setChats(week.chats);
+    setPropState(week.props);
+    setRunId(run.current);
+    setGame(week.game);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [weekGame]);
+
   const start = useCallback((mode: Mode) => {
+    if (week) {
+      restartToday();
+      return;
+    }
     run.current += 1;
     input.current = { place: "hostel", working: false };
     said.current = [];
@@ -253,7 +341,7 @@ export default function Game() {
     setPropState(newPropState());
     setScorchUntil(0);
     setGame({ ...newGame(mode, seedFor(mode), { firstRun: isFirstRun() }), place: "hostel" });
-  }, []);
+  }, [week, restartToday, disarmRestart]);
 
   const requestStart = useCallback(
     (mode: Mode) => {
@@ -277,6 +365,10 @@ export default function Game() {
   }, [requestStart]);
 
   const toTitle = useCallback(() => {
+    if (week?.onBackToTitle) {
+      week.onBackToTitle();
+      return;
+    }
     run.current += 1;
     openPhone.current = "";
     lastExpireAtRef.current = null;
@@ -292,7 +384,7 @@ export default function Game() {
     setStoryNotice("");
     setDoneToast("");
     setGame(null);
-  }, []);
+  }, [week, disarmRestart]);
 
   // A prop press: its state is kept for the end card, its effect goes into the run.
   const onProp = useCallback((result: PropResult, realSeconds: number) => {
@@ -597,8 +689,36 @@ export default function Game() {
     setGame((g) => (g ? expire(g) : g));
   };
 
-  const showMeeting = ended && game?.over === "won" && !meetingDone;
-  const showEndingChat = ended && !showMeeting && !showCard;
+  const showMeeting = !week && ended && game?.over === "won" && !meetingDone;
+  const showEndingChat = !week && ended && !showMeeting && !showCard;
+
+  const dayEndRun = useRef<number | null>(null);
+  useEffect(() => {
+    if (!week || !ended || !game) return;
+    if (dayEndRun.current === runId) return;
+    dayEndRun.current = runId;
+    week.onDayEnd(game, { said: said.current, chats, props: propState });
+  }, [week, ended, runId, game, chats, propState]);
+
+  const weekSnapRef = useRef<{ game: GameState; said: string[]; chats: Chats; props: PropState } | null>(null);
+  weekSnapRef.current = week && game ? { game, said: said.current, chats, props: propState } : null;
+
+  useEffect(() => {
+    if (!week) return;
+    const flush = () => {
+      if (weekSnapRef.current) week.onAutosave(weekSnapRef.current);
+    };
+    window.addEventListener("pagehide", flush);
+    return () => window.removeEventListener("pagehide", flush);
+  }, [week]);
+
+  useEffect(() => {
+    if (!week || !playing) return;
+    const id = window.setInterval(() => {
+      if (weekSnapRef.current) week.onAutosave(weekSnapRef.current);
+    }, 3000);
+    return () => window.clearInterval(id);
+  }, [week, playing]);
 
   // The mood is picked from what is on screen. The boss screens and the title set their own.
   const bossOnScreen = yesman && (showMeeting || facing) && !!game;
@@ -718,7 +838,7 @@ export default function Game() {
     </div>
   );
 
-  if (ended && showCard) {
+  if (!week && ended && showCard) {
     // Only the boss is drawn here, so the finished day underneath is never restarted or touched.
     if (facing) return <main className={styles.game}>{bossLayer}</main>;
     return (
