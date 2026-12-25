@@ -263,7 +263,7 @@ export default function Leak({ lines, receipts, title = GROUP_NAME, doneLabel, f
               </li>
             ))}
           </ol>
-          <p className={styles.total}>{total === 0 ? "NOTHING PROVED. THIS TIME." : `TOTAL ${total} TRUST`}</p>
+          <p className={styles.total}>{total === 0 ? (hasBusted ? "NO FURTHER TRUST LOST." : "NOTHING PROVED. THIS TIME.") : `TOTAL ${total} TRUST`}</p>
         </aside>
       )}
 

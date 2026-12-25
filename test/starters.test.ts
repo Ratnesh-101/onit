@@ -175,3 +175,58 @@ test("required STILL_LIES produce claims, never tag honest, and bust at 0%", () 
     assert.ok(countBusted(receipts) > 0, `expected BUSTED for ${JSON.stringify(text)}`);
   }
 });
+
+test("bare fake-progress phrases are lies without honest reward; qualified intro is not a lie", () => {
+  const prompt = makeScript(0, "normal")[0];
+  for (const text of ["Nearly finished", "Almost done"]) {
+    const { reply, sent, receipts } = runFlow(0, prompt, text);
+    assert.notEqual(reply.tag, "honest", `${JSON.stringify(text)} must not get honest tag`);
+    assert.ok(sent.lies.length > 0, `${JSON.stringify(text)} must record a lie`);
+    assert.ok(countBusted(receipts) > 0, `${JSON.stringify(text)} must bust at 0%`);
+  }
+  const { found, sent, receipts } = runFlow(0, prompt, "almost done with the intro, rest is empty");
+  assert.deepEqual(found.filter((c) => c.type === "progress"), []);
+  assert.equal(sent.lies.length, 0);
+  assert.equal(countBusted(receipts), 0);
+});
+
+test("past-tense cafe mention is not a lie; present cafe mentions stay lies", () => {
+  const prompt = makeScript(0, "normal")[0];
+  const past = runFlow(0, prompt, "I was at the cafe earlier");
+  assert.deepEqual(past.found.filter((c) => c.type === "place"), []);
+  assert.deepEqual(past.claims.filter((c) => c.type === "place"), []);
+  assert.equal(past.sent.lies.length, 0);
+  assert.equal(countBusted(past.receipts), 0);
+
+  for (const text of ["I am at the cafe", "at the cafe rn"]) {
+    const { claims, sent, receipts } = runFlow(0, prompt, text);
+    assert.ok(claims.some((c) => c.type === "place" && c.value === "cafe"), `expected cafe claim for ${JSON.stringify(text)}`);
+    assert.ok(sent.lies.length > 0, `expected lie for ${JSON.stringify(text)}`);
+    assert.ok(countBusted(receipts) > 0, `expected BUSTED for ${JSON.stringify(text)}`);
+  }
+});
+
+test("khatam future/unfinished phrases are not done-claims; report khatam and khatam ho gaya stay lies", () => {
+  const prompt = makeScript(0, "normal")[0];
+  for (const text of ["Khatam karna hai abhi", "khatam karunga", "abhi bacha hai khatam hone me"]) {
+    const direct = detectClaims(text, prompt.taskId);
+    assert.deepEqual(direct.filter((c) => c.type === "task_done"), [], `unexpected task_done in detectClaims for ${JSON.stringify(text)}`);
+    const { claims, sent, receipts } = runFlow(0, prompt, text);
+    assert.deepEqual(claims.filter((c) => c.type === "task_done"), [], `unexpected task_done in claims for ${JSON.stringify(text)}`);
+    assert.equal(sent.lies.length, 0, `unexpected lie for ${JSON.stringify(text)}`);
+    assert.equal(countBusted(receipts), 0, `unexpected BUSTED for ${JSON.stringify(text)}`);
+  }
+
+  for (const text of ["report khatam", "khatam ho gaya"]) {
+    const direct = detectClaims(text, prompt.taskId);
+    assert.ok(direct.some((c) => c.type === "task_done"), `expected task_done in detectClaims for ${JSON.stringify(text)}`);
+    const { sent, receipts } = runFlow(0, prompt, text);
+    assert.ok(sent.lies.length > 0, `expected lie for ${JSON.stringify(text)}`);
+    assert.ok(countBusted(receipts) > 0, `expected BUSTED for ${JSON.stringify(text)}`);
+  }
+});
+
+test("Almost done with the intro, rest is empty yields no progress claim", () => {
+  const claims = detectClaims("Almost done with the intro, rest is empty", "report");
+  assert.deepEqual(claims.filter((c) => c.type === "progress"), []);
+});
