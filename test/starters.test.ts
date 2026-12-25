@@ -230,3 +230,42 @@ test("Almost done with the intro, rest is empty yields no progress claim", () =>
   const claims = detectClaims("Almost done with the intro, rest is empty", "report");
   assert.deepEqual(claims.filter((c) => c.type === "progress"), []);
 });
+
+test("Hinglish questions and clarifying questions stay unclear with followup and no trust loss", () => {
+  const prompt = makeScript(0, "normal")[0];
+  const game = newGame("normal", 0);
+  const baseTrust = game.trust[prompt.personId];
+  for (const text of [
+    "Koi error toh nahi hai?",
+    "Spelling mistake nahi hai?",
+    "Started ka matlab kya hai, padhna hai ya likhna?",
+  ]) {
+    const found = detectClaims(text, prompt.taskId);
+    const reply = offlineReply({ personId: prompt.personId, taskId: prompt.taskId, ask: prompt.ask, text });
+    const claims = mergeClaims(reply.claims, found, text);
+    const sent = answer(
+      { ...game, minute: prompt.at, place: "hostel", activeText: prompt, followupUsed: false },
+      text,
+      { ...reply, claims, followup: reply.followup && found.length === 0 },
+    );
+    const { receipts } = reckon(sent);
+    assert.equal(reply.tag, "unclear", `${JSON.stringify(text)}: expected unclear, got ${reply.tag}`);
+    assert.equal(reply.followup, true, `${JSON.stringify(text)}: expected followup=true`);
+    assert.equal(sent.lies.length, 0, `${JSON.stringify(text)}: expected no lies`);
+    assert.equal(countBusted(receipts), 0, `${JSON.stringify(text)}: expected no BUSTED receipts`);
+    assert.equal(sent.trust[prompt.personId], baseTrust, `${JSON.stringify(text)}: expected no trust loss`);
+  }
+});
+
+test("Nearly finished the body paragraphs is progress:almost and busts at 0%", () => {
+  const prompt = makeScript(0, "normal")[0];
+  const text = "Nearly finished the body paragraphs.";
+  const direct = detectClaims(text, prompt.taskId);
+  assert.ok(
+    direct.some((c) => c.type === "progress" && c.value === "almost"),
+    `expected progress:almost in detectClaims, got ${JSON.stringify(direct)}`,
+  );
+  const { sent, receipts } = runFlow(0, prompt, text);
+  assert.ok(sent.lies.length > 0);
+  assert.ok(countBusted(receipts) > 0);
+});

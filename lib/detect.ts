@@ -51,7 +51,7 @@ const PROGRESS_ALMOST = new RegExp(
   "\\b" +
     "(?<!\\b(?:" + PROGRESS_SUBPART_SRC + ")\\s+(?:[\\w'-]+\\s+){0,2})" +
     "((?:almost\\s+(?:done|finished|there|complete[d]?)|nearly\\s+(?:done|finished|there|complete[d]?)|just\\s+(?:formatting|polishing)))\\b" +
-    "(?!\\s+(?:with\\s+)?(?:the\\s+|my\\s+|a\\s+|this\\s+)?(?:[\\w'-]+\\s+){0,2}?(?:" + PROGRESS_SUBPART_SRC + ")\\b)",
+    "(?!\\s+(?:with\\s+)?(?:the\\s+|my\\s+|a\\s+|this\\s+)?(?:" + PROGRESS_SUBPART_SRC + ")\\b)",
   "i",
 );
 

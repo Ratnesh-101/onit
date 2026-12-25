@@ -242,7 +242,8 @@ export function offlineReply(req: ReplyRequest): ReplyResult {
   let saidPlace = false;
   let excuse: ExcuseType | null = null;
 
-  for (const c of sarcastic ? [] : clauses(plain)) {
+  const parsedClauses = sarcastic ? [] : clauses(plain);
+  for (const c of parsedClauses) {
     if (REQUEST.test(c.sentence)) continue;
     const bare = phrase(plain, c);
 
@@ -273,16 +274,25 @@ export function offlineReply(req: ReplyRequest): ReplyResult {
     ? false
     : detectClaims(plain, req.taskId).some((c) => c.type === "progress" || c.type === "task_done");
   const honestProgressException = /\b(?:almost|nearly)\s+(?:done|finished|complete[d]?)\s+(?:with|the)\b/i.test(plain);
+  const nonQuestionClauses = parsedClauses.filter((c) => !c.question);
+  const allQuestions = !sarcastic && parsedClauses.length > 0 && nonQuestionClauses.length === 0;
 
   let tag: Tag = "vague";
   let followup = false;
   if (sarcastic) followup = true;
   else if (DECLINE.test(plain) && (!excuse || HARD_DECLINE.test(plain))) tag = "decline";
   else if (excuse || saidDone) tag = "excuse";
-  else if ((HONEST.test(plain) || partial) && (!hasProgressOrDone || honestProgressException)) tag = "honest";
-  else if (saidPlace) tag = "excuse";
+  else if (allQuestions) {
+    followup = true;
+    tag = "unclear";
+  } else if (
+    (nonQuestionClauses.some((c) => HONEST.test(c.text)) || partial) &&
+    (!hasProgressOrDone || honestProgressException)
+  ) {
+    tag = "honest";
+  } else if (saidPlace) tag = "excuse";
   else if (hasProgressOrDone) tag = "vague";
-  else if (REQUEST.test(plain) || !VAGUE.test(plain)) followup = true;
+  else if (REQUEST.test(plain) || !nonQuestionClauses.some((c) => VAGUE.test(c.text))) followup = true;
 
   if (followup && FLAGS.gibberishGuard) tag = "unclear";
 
