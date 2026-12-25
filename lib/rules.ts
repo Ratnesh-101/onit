@@ -368,7 +368,7 @@ export function tick(
     if (released) next.script = cur.script.map((p, i) => ({ ...p, at: i === 0 ? minute : Math.max(p.at, minute + 45 * i) }));
   }
 
-  const unpunished = next.lies.some((l) => !l.punished);
+  const unpunished = hasLeakContent(next);
   const fired: number[] = [];
   // While somebody is on the way over, no leak starts. It comes right after.
   const waiting = next.chase?.stage === "coming" && !dayDone;
@@ -426,6 +426,10 @@ export function tick(
     next.nextText = cur.nextText + 1;
   }
   return next;
+}
+
+function hasLeakContent(s: GameState): boolean {
+  return s.lies.some((l) => !l.punished) || reckon(s).receipts.length > 0;
 }
 
 // Moves the person on their way over, and judges the lie when they get there. Mutates the fresh state `next`.
