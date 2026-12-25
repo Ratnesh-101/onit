@@ -368,20 +368,20 @@ export function tick(
     if (released) next.script = cur.script.map((p, i) => ({ ...p, at: i === 0 ? minute : Math.max(p.at, minute + 45 * i) }));
   }
 
-  const unpunished = next.lies.some((l) => !l.punished);
   const fired: number[] = [];
   // While somebody is on the way over, no leak starts. It comes right after.
   const waiting = next.chase?.stage === "coming" && !dayDone;
   if (!waiting && cur.firstLieAtSeconds !== null && !cur.leaksDone.includes(0)
     && realSeconds >= next.firstLieAtSeconds! + FIRST_LEAK_SECONDS - EPS) fired.push(0);
   for (const at of FIXED_LEAKS) if (!waiting && !cur.leaksDone.includes(at) && minute >= at - EPS) fired.push(at);
+  const unpunished = fired.length > 0 || dayDone ? hasLeakContent(next) : false;
   if (fired.length) {
     next.leaksDone = [...cur.leaksDone, ...fired];
     next.leakPending = unpunished;
   }
 
   // At the end of the day leftover lies are judged by reckon(), which then decides the result.
-  if (minute >= END_MINUTE - EPS) {
+  if (dayDone) {
     return unpunished ? { ...next, leakPending: true } : { ...next, over: "won" };
   }
 
@@ -426,6 +426,10 @@ export function tick(
     next.nextText = cur.nextText + 1;
   }
   return next;
+}
+
+function hasLeakContent(s: GameState): boolean {
+  return s.lies.some((l) => !l.punished) || reckon(s).receipts.length > 0;
 }
 
 // Moves the person on their way over, and judges the lie when they get there. Mutates the fresh state `next`.

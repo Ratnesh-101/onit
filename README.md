@@ -42,6 +42,7 @@ Status: the day, the typed replies, the leak, the receipts, and the Yes-Man boss
 **25 December 2026**
 
 - Campus update (live): the first text waits until you have started work on the first day, trust changes show on the person's face, someone may walk over to check where you said you were, and the group chat still shows your words after you are caught in person.
+- Fairer judging (live): honest hedges such as "barely started" are no longer busted, a lie caught in person still gets its group chat leak, and messages wait while you cannot see them.
 
 ## 90-second story
 

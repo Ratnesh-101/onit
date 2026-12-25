@@ -1,4 +1,5 @@
 // Keyword tagger and templates, used when no model is available.
+import { detectClaims, isHedgedBefore } from "./detect.ts";
 import { FLAGS } from "./flags.ts";
 import type { Claim, ExcuseType, PersonId, ReplyRequest, ReplyResult, Tag, Where } from "./types.ts";
 
@@ -14,8 +15,8 @@ const REASONS: [ExcuseType, RegExp][] = [
 
 const DECLINE = /\b((won'?t|will not) (be )?(able to )?(do|doing|take|join|make|help|come)|not (doing|taking) (it|this|that|the)|not (going to|gonna) (do|take|make)|(can'?t|cannot) (do|take|help with|take on) (it|this|that|the \w+)|i('ll| will)? pass\b|count me out|skip(ping)? (it|this|that)|drop(ping)? (it|this|that|me|out)\b(?! off)|leave me out|i'?m out|no can do|not happening|nahi (karunga|karungi|karna|kar (sakta|sakti|paunga|paungi))|say(ing)? no)\b/i;
 const HARD_DECLINE = /\b((won'?t|will not) (do|be doing|take)|not doing|not going to|not gonna|count me out|i('ll| will)? pass|skip|drop|nahi karunga|nahi karungi|say(ing)? no)\b/i;
-const HONEST = /\b(haven'?t|have not|not (yet )?(started|done|finished|begun|complete|completed|shipped|ready|submitted)|(almost|nearly) (done|finished|complete)|(am|i'm|running) (behind|late)|will be late|didn'?t|did not|forgot|my (bad|fault)|honestly|to be honest|tbh|truth is|i messed up|procrastinat\w*|zero progress|nahi (kiya|hua|bana|bheja)|shuru nahi|bhool (gaya|gayi))\b/i;
-const VAGUE = /\b(on it|soon|working|almost|nearly|will|i'?ll|later|in a (bit|sec|while|minute)|\d+ ?min\w*|sure|ok(ay)?|yes|yeah|yep|haan?|kar (raha|rahi|dunga|dungi|unga|ungi)|ho jayega|trying|tomorrow|tmrw|kal|maybe|thik hai|theek hai)\b/i;
+const HONEST = /\b(haven'?t|hasn'?t|have not|don'?t have (?:\w+ )?started|can'?t get (?:\w+ )?started|won'?t be (?:working|doing|able)|not (?:\w+ )?(?:started|done|finished|begun|complete|completed|shipped|ready|submitted)|(?:barely|hardly|scarcely|only\s+just|not\s+really)\s+(?:\w+\s+){0,2}?(?:started|begun|done|working|on\s+it)|(?:almost|nearly)\s+(?:done|finished|complete[d]?)\s+(?:with|the)|still (?:behind|late)|(?:am|i'?m|running) (?:still )?(?:behind|late)|will be late|didn'?t|did not|forgot|my (?:bad|fault)|honestly|to be honest|tbh|truth is|i messed up|procrastinat\w*|zero progress|(?:nahi|nahin|nhi) (?:kiya|hua|bana|bheja|hoon|hai|hain|kara)|shuru nahi|bhool (?:gaya|gayi))\b/i;
+const VAGUE = /\b(on it|started|just (formatting|polishing)|soon|working|almost|nearly|will|i'?ll|later|in a (bit|sec|while|minute)|\d+ ?min\w*|sure|ok(ay)?|yes|yeah|yep|haan?|kar (raha|rahi|dunga|dungi|unga|ungi)|ho jayega|trying|tomorrow|tmrw|kal|maybe|thik hai|theek hai)\b/i;
 // Sarcasm and jokes are never held against the player.
 export const SARCASM = /\b(oh sure|yeah,? right|sure,? sure|as if|real shocker|what a (surprise|shock)|totally (done|finished|not my fault)|just kidding|jk)\b|\/s\b/i;
 // A sentence that asks someone to say something is not a statement by the player.
@@ -27,7 +28,7 @@ export const PLACE_EN = new RegExp(
   "i",
 );
 export const PLACE_HI = /\b(classroom|class|lab|cafe|canteen|hostel|room|library|ghar)(?:\s+(?:desk|room))?\s+(?:pe|par|mein|me)\s+(?:hi\s+)?(?:hoon|hu|hun|baitha|baithi)\b/i;
-export const NOT_THERE = /\bnot\b|\bno longer\b|\bmeet\b|\bleft\b|\bleaving\b|\bheading\b|\bgoing\b|\bwi-?fi\b|n'?t\b|\bnahi\b|\bwill\b|'ll\b|\bgoing to\b|\bgonna\b/i;
+export const NOT_THERE = /\bnot\b|\bno longer\b|\bmeet\b|\bleft\b|\bleaving\b|\bheading\b|\bgoing\b|\bwi-?fi\b|n'?t\b|\bnahi\b|\bwill\b|'ll\b|\bgoing to\b|\bgonna\b|\bearlier\b|\byesterday\b|\blast\s+night\b/i;
 
 export const FINISH_ASK = /\b(?:done|finished|ready|complete[d]?|sent|submitted)\b/i;
 export const BARE_YES = /^(?:yes|yeah|yep|yup|haan|haa|han|ji)(?:[,.!\s]+(?:sir|ma'?am|madam|mam|ji))?[.!\s]*$/i;
@@ -77,8 +78,8 @@ export function isUnclearInput(text: string): boolean {
   return false;
 }
 
-const DONE = /\b(done|finished|submitted|sent|completed|ready|uploaded|shipped|khatam|(?:is|it's) complete)\b|\b(ho\s*gaya|ho\s*gayi|kar\s*diya|kar\s*liya|bhej\s*diya|ban\s*gaya)\b/i;
-const NOT_REALLY = /n't\b|'ll\b|\b(not|no|never|nothing|almost|nearly|half|havent|didnt|isnt|hasnt|cant|wont|cannot|will|shall|get|gonna|going to|later|soon|tomorrow|tmrw|kal|dunga|doonga|dungi|bhejunga|need|want|should|could|would|can|once|when|until|if|to be|nahi|nahin|got)\b|\bby\s+(?:\d{1,2}(?::\d{2})?\s*(?:a\.?m\.?|p\.?m\.?)?|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|noon|midnight|tonight|tonite|today|tomorrow|tmrw|morning|afternoon|evening|night|shaam|subah|eod|end\s+of\s+(?:day|week|month)|next|the\s+weekend|weekend|mon|monday|tues|tuesday|wed|wednesday|thu|thurs|thursday|fri|friday|sat|saturday|sun|sunday)\b/i;
+const DONE = /\b(done|finished|submitted|sent|completed|ready|uploaded|shipped|khatam(?!\s+(?:(?:kar|kr)(?:na|ne|ni|ta|ti|te|unga|ungi|enge|ega|egi)\b|(?:kar|kr)\s*(?:do\b|dena\b)|(?:kar|kr)\s+(?:dunga|dungi|denge|deg[ae])\b|(?:kar|kr)\s+rah[iae]\b|hone|hona|ho\s+rah[iae]\b))|(?:is|it's) complete)\b|\b(ho\s*gaya|ho\s*gayi|kar\s*diya|kar\s*liya|bhej\s*diya|ban\s*gaya)\b/i;
+const NOT_REALLY = /n't\b|'ll\b|\b(not|no|never|nothing|almost|nearly|half|havent|didnt|isnt|hasnt|cant|wont|cannot|will|shall|get|gonna|going to|later|soon|tomorrow|tmrw|kal|dunga|doonga|dungi|bhejunga|need|want|should|could|would|can|once|when|until|if|to be|nhi|nahi|nahin|got|karna|karne|karni|karunga|karungi|karenge|karega|karegi|hone|hona|(?:kar|ho)\s+rah[iae]|(?:bacha|bachi|baaki|baki)\s+hai)\b|\bby\s+(?:\d{1,2}(?::\d{2})?\s*(?:a\.?m\.?|p\.?m\.?)?|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|noon|midnight|tonight|tonite|today|tomorrow|tmrw|morning|afternoon|evening|night|shaam|subah|eod|end\s+of\s+(?:day|week|month)|next|the\s+weekend|weekend|mon|monday|tues|tuesday|wed|wednesday|thu|thurs|thursday|fri|friday|sat|saturday|sun|sunday)\b/i;
 const NOT_YET = /^\s*(with|by|nothing|you nothing)\b|^[^.!?]*?(\?|\b(nahi|nahin|yet|soon|tomorrow|tmrw|kal|later|half)\b)/i;
 
 const PLACE_VALUE: Record<string, Where> = {
@@ -241,20 +242,21 @@ export function offlineReply(req: ReplyRequest): ReplyResult {
   let saidPlace = false;
   let excuse: ExcuseType | null = null;
 
-  for (const c of sarcastic ? [] : clauses(plain)) {
+  const parsedClauses = sarcastic ? [] : clauses(plain);
+  for (const c of parsedClauses) {
     if (REQUEST.test(c.sentence)) continue;
     const bare = phrase(plain, c);
 
     if (!saidPlace && !c.question) {
       const m = PLACE_HI.exec(bare) ?? PLACE_EN.exec(bare);
-      if (m && !NOT_THERE.test(bare.slice(0, m.index + m[0].length))) {
+      if (m && !NOT_THERE.test(bare)) {
         saidPlace = true;
         claims.push({ type: "place", value: PLACE_VALUE[m[1].toLowerCase()], quote: phrase(text, c) });
       }
     }
 
     const done = !saidDone && !c.question && !partial ? DONE.exec(c.text) : null;
-    if (done && !NOT_REALLY.test(c.text) && !NOT_YET.test(c.text.slice(done.index + done[0].length))) {
+    if (done && !NOT_REALLY.test(c.text) && !NOT_YET.test(c.text.slice(done.index + done[0].length)) && !isHedgedBefore(c.text, done.index)) {
       saidDone = true;
       claims.push({ type: "task_done", value: TASK_WORDS.find(([, re]) => re.test(c.text))?.[0] ?? req.taskId, quote: phrase(text, c) });
     }
@@ -268,14 +270,29 @@ export function offlineReply(req: ReplyRequest): ReplyResult {
     }
   }
 
+  const hasProgressOrDone = sarcastic
+    ? false
+    : detectClaims(plain, req.taskId).some((c) => c.type === "progress" || c.type === "task_done");
+  const honestProgressException = /\b(?:almost|nearly)\s+(?:done|finished|complete[d]?)\s+(?:with|the)\b/i.test(plain);
+  const nonQuestionClauses = parsedClauses.filter((c) => !c.question);
+  const allQuestions = !sarcastic && parsedClauses.length > 0 && nonQuestionClauses.length === 0;
+
   let tag: Tag = "vague";
   let followup = false;
   if (sarcastic) followup = true;
   else if (DECLINE.test(plain) && (!excuse || HARD_DECLINE.test(plain))) tag = "decline";
   else if (excuse || saidDone) tag = "excuse";
-  else if (HONEST.test(plain) || partial) tag = "honest";
-  else if (saidPlace) tag = "excuse";
-  else if (REQUEST.test(plain) || !VAGUE.test(plain)) followup = true;
+  else if (allQuestions) {
+    followup = true;
+    tag = "unclear";
+  } else if (
+    (nonQuestionClauses.some((c) => HONEST.test(c.text)) || partial) &&
+    (!hasProgressOrDone || honestProgressException)
+  ) {
+    tag = "honest";
+  } else if (saidPlace) tag = "excuse";
+  else if (hasProgressOrDone) tag = "vague";
+  else if (REQUEST.test(plain) || !nonQuestionClauses.some((c) => VAGUE.test(c.text))) followup = true;
 
   if (followup && FLAGS.gibberishGuard) tag = "unclear";
 

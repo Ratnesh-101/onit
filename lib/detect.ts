@@ -44,20 +44,53 @@ const NOT_PLACE =
 
 const OTHER_PERSON_VERB = /\b(?:he|she|they|we|you|someone|everybody|everyone)\s+(?:is|are|was|were|'s|'re)\b/i;
 
-const PROGRESS_ALMOST =
-  /\b(almost\s+(?:done|finished|there|complete[d]?)|nearly\s+(?:done|finished|there|complete[d]?)|just\s+(?:formatting|polishing))\b/i;
+const PROGRESS_SUBPART_SRC =
+  "intros?|introductions?|outlines?|setups?|set\\s?-?ups?|drafts?|covers?|first|titles?|pages?|sections?|parts?|chapters?|paragraphs?|slides?";
+
+const PROGRESS_ALMOST = new RegExp(
+  "\\b" +
+    "(?<!\\b(?:" + PROGRESS_SUBPART_SRC + ")\\s+(?:[\\w'-]+\\s+){0,2})" +
+    "((?:almost\\s+(?:done|finished|there|complete[d]?)|nearly\\s+(?:done|finished|there|complete[d]?)|just\\s+(?:formatting|polishing)))\\b" +
+    "(?!\\s+(?:with\\s+)?(?:the\\s+|my\\s+|a\\s+|this\\s+)?(?:" + PROGRESS_SUBPART_SRC + ")\\b)",
+  "i",
+);
+
+const REST_UNDONE_RE =
+  /\b(?:the\s+)?rest\b(?:[^.!?]*?\b(?:is|are|remains?|'s)\s*(?:still\s+|hardly\s+|barely\s+)?(?:empty|blank|untouched|unwritten|pending|unfinished|left|barely\s+started)\b|[^.!?]*?\b(?:isn'?t|aren'?t|not)\s+(?:done|finished|started|begun|touched|complete[d]?)\b|[^.!?]*?\b(?:to\s+(?:do|finish|write|fill)|remaining)\b)/i;
 
 const PROGRESS_STARTED =
   /\b(on\s+it|working\s+on\s+(?:it|this|that|the\s+\w+)|started(?:\s+(?:it|on\s+it|working))?|doing\s+it\s+(?:now|rn))\b/i;
 
 const NOT_PROGRESS =
-  /\b(not|no|never|haven'?t|have\s+not|didn'?t|did\s+not|hasn'?t|has\s+not|isn'?t|is\s+not|aren'?t|are\s+not|nahi|nahin|zero|will|shall|gonna|going\s+to|about\s+to|plan(?:ning)?\s+to|tomorrow|tmrw|kal|later|soon)\b|n't\b|'ll\b/i;
+  /\b(not|no|never|cannot|can'?t|won'?t|don'?t|didn'?t|doesn'?t|isn'?t|hasn'?t|haven'?t|aren'?t|wasn'?t|weren'?t|couldn'?t|shouldn'?t|nhi|nahi|nahin|zero|behind|will|shall|gonna|going\s+to|about\s+to|plan(?:ning)?\s+to|tomorrow|tmrw|kal|later|soon)\b|n't\b|'ll\b/i;
+
+const HEDGED = /\b(barely|hardly|scarcely|only\s+just|not\s+really)\b/i;
+
+const CLAUSE_CONNECTOR_RE =
+  /\b(?:yet|though|although|while|because|since|if|when|unless|until)\b/i;
+
+const hedgeTokens = (text: string): string[] =>
+  (text.match(/\S+/g) ?? []).filter((t) => /[\p{L}\p{N}]/u.test(t));
+
+export function isHedgedBefore(cls: string, matchIndex: number): boolean {
+  const before = cls.slice(0, matchIndex);
+  let hedge: RegExpExecArray | null = null;
+  const hedgeRe = new RegExp(HEDGED.source, "gi");
+  for (let m: RegExpExecArray | null; (m = hedgeRe.exec(before)) !== null; ) {
+    hedge = m;
+  }
+  if (!hedge) return false;
+  const gap = before.slice(hedge.index + hedge[0].length);
+  if (hedgeTokens(gap).length > 2) return false;
+  if (CLAUSE_CONNECTOR_RE.test(gap)) return false;
+  return true;
+}
 
 const DONE_RE =
-  /\b(done|finished|submitted|sent|completed|ready|uploaded|shipped|khatam|(?:is|it's)\s+complete)\b|\b(ho\s*gaya|ho\s*gayi|kar\s*diya|kar\s*liya|bhej\s*diya|ban\s*gaya)\b/i;
+  /\b(done|finished|submitted|sent|completed|ready|uploaded|shipped|khatam(?!\s+(?:(?:kar|kr)(?:na|ne|ni|ta|ti|te|unga|ungi|enge|ega|egi)\b|(?:kar|kr)\s*(?:do\b|dena\b)|(?:kar|kr)\s+(?:dunga|dungi|denge|deg[ae])\b|(?:kar|kr)\s+rah[iae]\b|hone|hona|ho\s+rah[iae]\b))|(?:is|it's)\s+complete)\b|\b(ho\s*gaya|ho\s*gayi|kar\s*diya|kar\s*liya|bhej\s*diya|ban\s*gaya)\b/i;
 
 const NOT_DONE_RE =
-  /n't\b|'ll\b|\b(not|no|never|nothing|almost|nearly|half|havent|didnt|isnt|hasnt|cant|wont|cannot|will|shall|get|gonna|going\s+to|later|soon|tomorrow|tmrw|kal|dunga|doonga|dungi|bhejunga|need|want|should|could|would|can|once|when|until|if|to\s+be|nahi|nahin|got|last\s+night|yesterday)\b|\bby\s+(?:\d{1,2}(?::\d{2})?\s*(?:a\.?m\.?|p\.?m\.?)?|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|noon|midnight|tonight|tonite|today|tomorrow|tmrw|morning|afternoon|evening|night|shaam|subah|eod|end\s+of\s+(?:day|week|month)|next|the\s+weekend|weekend|mon|monday|tues|tuesday|wed|wednesday|thu|thurs|thursday|fri|friday|sat|saturday|sun|sunday)\b/i;
+  /n't\b|'ll\b|\b(not|no|never|nothing|almost|nearly|half|haven'?t|didn'?t|don'?t|doesn'?t|isn'?t|hasn'?t|aren'?t|wasn'?t|weren'?t|couldn'?t|cant|can'?t|cannot|wont|won'?t|will|shall|get|gonna|going\s+to|later|soon|tomorrow|tmrw|kal|dunga|doonga|dungi|bhejunga|need|want|should|could|would|can|once|when|until|if|to\s+be|nhi|nahi|nahin|got|last\s+night|yesterday|karna|karne|karni|karunga|karungi|karenge|karega|karegi|hone|hona|(?:kar|ho)\s+rah[iae]|(?:bacha|bachi|baaki|baki)\s+hai)\b|\bby\s+(?:\d{1,2}(?::\d{2})?\s*(?:a\.?m\.?|p\.?m\.?)?|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|noon|midnight|tonight|tonite|today|tomorrow|tmrw|morning|afternoon|evening|night|shaam|subah|eod|end\s+of\s+(?:day|week|month)|next|the\s+weekend|weekend|mon|monday|tues|tuesday|wed|wednesday|thu|thurs|thursday|fri|friday|sat|saturday|sun|sunday)\b/i;
 
 const TASK_WORDS: [string, RegExp][] = [
   ["report", /\breport\b/i],
@@ -126,13 +159,13 @@ export function detectClaims(text: string, taskId: TaskId): Claim[] {
     }
 
     if (!NOT_PROGRESS.test(cls)) {
-      const almost = PROGRESS_ALMOST.exec(cls);
-      if (almost) {
+      const almost = !REST_UNDONE_RE.test(c.sentence) ? PROGRESS_ALMOST.exec(cls) : null;
+      if (almost && !isHedgedBefore(cls, almost.index)) {
         const quote = text.slice(c.start + almost.index, c.start + almost.index + almost[0].length);
         add({ type: "progress", value: "almost", quote });
       } else {
         const started = PROGRESS_STARTED.exec(cls);
-        if (started) {
+        if (started && !isHedgedBefore(cls, started.index)) {
           const quote = text.slice(c.start + started.index, c.start + started.index + started[0].length);
           add({ type: "progress", value: "started", quote });
         }
@@ -141,7 +174,7 @@ export function detectClaims(text: string, taskId: TaskId): Claim[] {
 
     if (!PARTIAL_PCT.test(cls) && !NOT_DONE_RE.test(cls)) {
       const done = DONE_RE.exec(cls);
-      if (done) {
+      if (done && !isHedgedBefore(cls, done.index)) {
         const value = TASK_WORDS.find(([, re]) => re.test(cls))?.[0] ?? taskId;
         const quote = text.slice(c.start, c.end);
         add({ type: "task_done", value, quote });

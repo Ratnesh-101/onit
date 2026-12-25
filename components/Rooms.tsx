@@ -28,7 +28,7 @@ type Props = {
   pips?: Stats;
   statWork?: Record<keyof Stats, number>;
   // Someone walking over to find the player: their face sits on the room they are in.
-  chaser?: { personId: PersonId; map: MapId } | null;
+  chaser?: { personId: PersonId; map: MapId; phase?: "warned" | "walking" | "arrived"; text?: string } | null;
 };
 
 const ROOM_IDS: RoomId[] = ["classroom", "hostel", "cafe", "gym"];
@@ -169,10 +169,10 @@ export default function Rooms({ tasks, paused, onState, minute, pips, statWork, 
   }, [curPips.food, curPips.strength, curPips.focus]);
 
   useEffect(() => {
-    if (!feedback) return;
+    if (!feedback || paused) return;
     const timer = setTimeout(() => setFeedback(""), 3500);
     return () => clearTimeout(timer);
-  }, [feedback]);
+  }, [feedback, paused]);
 
   const defaultWorkId = roomTasks[0]?.id ?? station?.taskId ?? null;
   const defaultWorkRef = useRef<TaskId | null>(defaultWorkId);
@@ -324,7 +324,7 @@ export default function Rooms({ tasks, paused, onState, minute, pips, statWork, 
                   {roomStation.label} ({curPips[roomStation.stat]}/2)
                 </span>
               )}
-              {chaser?.map === id && (
+              {(chaser?.map === id || (id === "gym" && chaser?.map === "campus" && chaser.phase === "arrived")) && (
                 <span className={styles.chaser} data-testid="chaser">
                   <Avatar who={chaser.personId} size={28} />
                   {PEOPLE[chaser.personId].name} is here
@@ -338,7 +338,9 @@ export default function Rooms({ tasks, paused, onState, minute, pips, statWork, 
 
       {chaser && !ROOM_IDS.includes(chaser.map as RoomId) && (
         <div className={styles.feedback} role="status" data-testid="chaser-outside">
-          {PEOPLE[chaser.personId].name} is crossing campus.
+          {chaser.phase === "arrived"
+            ? (chaser.text ?? `${PEOPLE[chaser.personId].name} is here.`)
+            : `${PEOPLE[chaser.personId].name} is crossing campus.`}
         </div>
       )}
 
