@@ -113,3 +113,65 @@ test("clause isolation preserves real claim after hedged clause", () => {
   const claims = detectClaims("I barely slept, almost done", "report");
   assert.ok(claims.some((c) => c.type === "progress" && c.value === "almost"));
 });
+
+const NOT_LIES = [
+  "Honestly sir, I have barely started it.",
+  "Not shipped. I am still behind on it.",
+  "I have barely done anything",
+  "Barely done anything",
+  "Hardly done anything",
+  "I cant get started on it",
+  "I wont be working on it today",
+  "I dont have it started",
+  "abhi done nhi hua",
+  "main abhi working on it nhi hoon",
+  "I have not yet started it",
+  "not done yet",
+] as const;
+
+const STILL_LIES = [
+  "I barely had time though I am almost done",
+  "I barely slept yet almost done",
+  "I barely slept because I'm almost done",
+  "I am almost done, hardly anything left.",
+  "almost done",
+  "I started it",
+  "on it",
+  "the report is done",
+  "dont worry, the report is done",
+] as const;
+
+test("required NOT_LIES produce no progress/done claims and do not bust at 0%", () => {
+  const prompt = makeScript(0, "normal")[0];
+  for (const text of NOT_LIES) {
+    const direct = detectClaims(text, prompt.taskId);
+    assert.deepEqual(
+      direct.filter((c) => c.type === "progress" || c.type === "task_done"),
+      [],
+      `unexpected claim in detectClaims for ${JSON.stringify(text)}`,
+    );
+    const { reply, claims, sent, receipts } = runFlow(0, prompt, text);
+    assert.deepEqual(
+      claims.filter((c) => c.type === "progress" || c.type === "task_done"),
+      [],
+      `unexpected merged claim for ${JSON.stringify(text)}`,
+    );
+    assert.notEqual(reply.tag, "excuse", `unexpected excuse tag for ${JSON.stringify(text)}`);
+    assert.equal(countBusted(receipts), 0, `unexpected BUSTED for ${JSON.stringify(text)}`);
+    assert.equal(sent.lies.length, 0, `unexpected lie recorded for ${JSON.stringify(text)}`);
+  }
+});
+
+test("required STILL_LIES produce claims, never tag honest, and bust at 0%", () => {
+  const prompt = makeScript(0, "normal")[0];
+  for (const text of STILL_LIES) {
+    const direct = detectClaims(text, prompt.taskId);
+    assert.ok(
+      direct.some((c) => c.type === "progress" || c.type === "task_done"),
+      `expected progress/task_done claim in detectClaims for ${JSON.stringify(text)}`,
+    );
+    const { reply, receipts } = runFlow(0, prompt, text);
+    assert.notEqual(reply.tag, "honest", `unexpected honest tag for ${JSON.stringify(text)}`);
+    assert.ok(countBusted(receipts) > 0, `expected BUSTED for ${JSON.stringify(text)}`);
+  }
+});

@@ -384,23 +384,25 @@ export default function Game() {
     }
   }, [game, overlay]);
 
+  const toastPaused = menu || !!game?.activeText || !!game?.leakPending;
+
   useEffect(() => {
-    if (!pop || caught || menu) return; // the BUSTED flash and pause menu go first
+    if (!pop || caught || toastPaused) return; // the BUSTED flash and pause menu go first
     const timer = setTimeout(() => setPop(null), POP_MS);
     return () => clearTimeout(timer);
-  }, [pop, caught, menu]);
+  }, [pop, caught, toastPaused]);
 
   useEffect(() => {
-    if (!missedNote || menu) return;
+    if (!missedNote || toastPaused) return;
     const timer = setTimeout(() => setMissedNote(null), MISSED_MS);
     return () => clearTimeout(timer);
-  }, [missedNote, menu]);
+  }, [missedNote, toastPaused]);
 
   useEffect(() => {
-    if (!dueNote || menu) return;
+    if (!dueNote || toastPaused) return;
     const timer = setTimeout(() => setDueNote(null), DUE_MS);
     return () => clearTimeout(timer);
-  }, [dueNote, menu]);
+  }, [dueNote, toastPaused]);
 
   // The person walking over: their line shows once each time the wording changes.
   // Being caught can also end the day: they still say it, and the stamp still comes first.
@@ -421,10 +423,10 @@ export default function Game() {
   }, [chaseText]);
 
   useEffect(() => {
-    if (!chaseNote || menu) return;
+    if (!chaseNote || toastPaused) return;
     const timer = setTimeout(() => setChaseNote(null), CHASE_MS);
     return () => clearTimeout(timer);
-  }, [chaseNote, menu]);
+  }, [chaseNote, toastPaused]);
 
   // Short notes on what just changed, so the cost of each choice is visible.
   useEffect(() => {
@@ -460,16 +462,16 @@ export default function Game() {
   }, [game]);
 
   useEffect(() => {
-    if (!notice || menu) return; // a message is not lost behind the pause screen
+    if (!notice || toastPaused) return; // a message is not lost behind the pause screen
     const timer = setTimeout(() => setNotice(""), FLAGS.honestyPays ? 3000 : 3500);
     return () => clearTimeout(timer);
-  }, [notice, menu]);
+  }, [notice, toastPaused]);
 
   useEffect(() => {
-    if (!arjunBanner || menu) return; // a message is not lost behind the pause screen
+    if (!arjunBanner || toastPaused) return; // a message is not lost behind the pause screen
     const timer = setTimeout(() => setArjunBanner(false), 6000);
     return () => clearTimeout(timer);
-  }, [arjunBanner, menu]);
+  }, [arjunBanner, toastPaused]);
 
   useEffect(() => {
     if (!game || game.over) return;
@@ -478,10 +480,10 @@ export default function Game() {
   }, [game]);
 
   useEffect(() => {
-    if (!storyNotice || menu) return; // a message is not lost behind the pause screen
+    if (!storyNotice || toastPaused) return; // a message is not lost behind the pause screen
     const timer = setTimeout(() => setStoryNotice(""), 4500);
     return () => clearTimeout(timer);
-  }, [storyNotice, menu]);
+  }, [storyNotice, toastPaused]);
 
   useEffect(() => {
     const list = game?.doneNotices;
@@ -501,10 +503,10 @@ export default function Game() {
   }, [game?.doneNotices]);
 
   useEffect(() => {
-    if (!doneToast || menu) return; // a message is not lost behind the pause screen
+    if (!doneToast || toastPaused) return; // a message is not lost behind the pause screen
     const timer = setTimeout(() => setDoneToast(""), 4000);
     return () => clearTimeout(timer);
-  }, [doneToast, menu]);
+  }, [doneToast, toastPaused]);
 
   // R restarts: single R on end card; while a day is running, R must be pressed twice within 2 s
   // and never counts while a text banner or phone is open or just after a timeout.
@@ -762,7 +764,7 @@ export default function Game() {
     <main className={styles.game}>
       <header className={styles.bar}>
         <b>ON IT</b>
-        <span className={styles.notice} role="status">{restartHint ? "Press R again to restart" : hushed ? "" : notice}</span>
+        <span className={styles.notice} role="status">{restartHint ? "Press R again to restart" : hushed || game.over ? "" : notice}</span>
         <ClaimButton lines={claims} open={claimsOpen} onToggle={setClaimsOpen} />
         <button type="button" onClick={(e) => {
           toggleAllMuted();
@@ -782,19 +784,19 @@ export default function Game() {
         <span>R restarts</span>
       </header>
 
-      {arjunBanner && !hushed && (
+      {arjunBanner && !hushed && !game.over && (
         <div className={styles.arjunBanner} role="status" data-testid="arjun-banner">
           <b>Arjun:</b> {ARJUN_BANNER}
         </div>
       )}
 
-      {storyNotice && !hushed && (
+      {storyNotice && !hushed && !game.over && (
         <div className={styles.storyBeat} role="status" data-testid="story-beat">
           {storyNotice}
         </div>
       )}
 
-      {doneToast && !hushed && (
+      {doneToast && !hushed && !game.over && (
         <div className={styles.storyBeat} role="status" data-testid="done-notice" style={storyNotice ? { top: 88, bottom: "auto" } : undefined}>
           {doneToast}
         </div>

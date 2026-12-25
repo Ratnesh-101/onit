@@ -170,3 +170,50 @@ test("place-only lie: caught in person, leakPending never fires, single receipt,
   assert.equal(ctx.sawLeakPending, false, "leakPending must never become true");
   assert.equal(ctx.receiptsFromReckon.length, 0);
 });
+
+test("many ticks with only punished lies give the same leaks as before", () => {
+  const ctx = freshCtx();
+  const initialIyerTrust = ctx.s.trust.iyer;
+
+  ctx.s = sendLie(ctx.s, "I am at the cafe.");
+  drive(ctx, (st) => st.receipts.length > 0, 60);
+  assert.equal(ctx.s.receipts.length, 1);
+  assert.equal(ctx.s.lies[0]!.punished, true);
+  assert.equal(ctx.s.trust.iyer, initialIyerTrust - 30);
+
+  // Many 0.5s ticks through 14:00, 18:00, and day end (21:00).
+  drive(ctx, (st) => st.minute >= 840 || Boolean(st.over), 600);
+  drive(ctx, (st) => st.minute >= 1080 || Boolean(st.over), 600);
+  assert.equal(ctx.s.trust.iyer, initialIyerTrust - 30);
+
+  drive(ctx, (st) => Boolean(st.over), 600);
+
+  assert.equal(ctx.sawLeakPending, false);
+  assert.equal(ctx.receiptsFromReckon.length, 0);
+  assert.equal(ctx.s.receipts.length, 1);
+  assert.equal(ctx.s.over, "won");
+});
+
+test("a caught lie with other false claims leaks exactly once", () => {
+  const ctx = freshCtx();
+  const initialIyerTrust = ctx.s.trust.iyer;
+
+  ctx.s = sendLie(ctx.s, "The report is done, sir. I am at the cafe.");
+  drive(ctx, (st) => st.receipts.length > 0, 60);
+  assert.equal(ctx.leakBeforeCaught, false);
+  assert.equal(ctx.s.lies[0]!.punished, true);
+  assert.equal(ctx.s.trust.iyer, initialIyerTrust - 30);
+
+  drive(ctx, (st) => st.minute >= 840 || Boolean(st.over), 600);
+  drive(ctx, (st) => st.minute >= 1080 || Boolean(st.over), 600);
+  assert.equal(ctx.s.trust.iyer, initialIyerTrust - 30);
+
+  drive(ctx, (st) => Boolean(st.over), 600);
+
+  assert.equal(ctx.sawLeakPending, true);
+  assert.equal(ctx.receiptsFromReckon.length, 1);
+  assert.equal(ctx.receiptsFromReckon[0]!.claim, REPORT_CLAIM);
+  assert.equal(ctx.receiptsFromReckon[0]!.trustChange, 0);
+  assert.equal(ctx.s.receipts.length, 2);
+  assert.equal(ctx.s.over, "won");
+});

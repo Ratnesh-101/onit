@@ -51,15 +51,35 @@ const PROGRESS_STARTED =
   /\b(on\s+it|working\s+on\s+(?:it|this|that|the\s+\w+)|started(?:\s+(?:it|on\s+it|working))?|doing\s+it\s+(?:now|rn))\b/i;
 
 const NOT_PROGRESS =
-  /\b(not|no|never|haven'?t|have\s+not|didn'?t|did\s+not|hasn'?t|has\s+not|isn'?t|is\s+not|aren'?t|are\s+not|nahi|nahin|zero|behind|will|shall|gonna|going\s+to|about\s+to|plan(?:ning)?\s+to|tomorrow|tmrw|kal|later|soon)\b|n't\b|'ll\b/i;
+  /\b(not|no|never|cannot|can'?t|won'?t|don'?t|didn'?t|doesn'?t|isn'?t|hasn'?t|haven'?t|aren'?t|wasn'?t|weren'?t|couldn'?t|shouldn'?t|nhi|nahi|nahin|zero|behind|will|shall|gonna|going\s+to|about\s+to|plan(?:ning)?\s+to|tomorrow|tmrw|kal|later|soon)\b|n't\b|'ll\b/i;
 
 const HEDGED = /\b(barely|hardly|scarcely|only\s+just|not\s+really)\b/i;
+
+const CLAUSE_CONNECTOR_RE =
+  /\b(?:yet|though|although|while|because|since|if|when|unless|until)\b/i;
+
+const hedgeTokens = (text: string): string[] =>
+  (text.match(/\S+/g) ?? []).filter((t) => /[\p{L}\p{N}]/u.test(t));
+
+export function isHedgedBefore(cls: string, matchIndex: number): boolean {
+  const before = cls.slice(0, matchIndex);
+  let hedge: RegExpExecArray | null = null;
+  const hedgeRe = new RegExp(HEDGED.source, "gi");
+  for (let m: RegExpExecArray | null; (m = hedgeRe.exec(before)) !== null; ) {
+    hedge = m;
+  }
+  if (!hedge) return false;
+  const gap = before.slice(hedge.index + hedge[0].length);
+  if (hedgeTokens(gap).length > 2) return false;
+  if (CLAUSE_CONNECTOR_RE.test(gap)) return false;
+  return true;
+}
 
 const DONE_RE =
   /\b(done|finished|submitted|sent|completed|ready|uploaded|shipped|khatam|(?:is|it's)\s+complete)\b|\b(ho\s*gaya|ho\s*gayi|kar\s*diya|kar\s*liya|bhej\s*diya|ban\s*gaya)\b/i;
 
 const NOT_DONE_RE =
-  /n't\b|'ll\b|\b(not|no|never|nothing|almost|nearly|half|havent|didnt|isnt|hasnt|cant|wont|cannot|will|shall|get|gonna|going\s+to|later|soon|tomorrow|tmrw|kal|dunga|doonga|dungi|bhejunga|need|want|should|could|would|can|once|when|until|if|to\s+be|nahi|nahin|got|last\s+night|yesterday)\b|\bby\s+(?:\d{1,2}(?::\d{2})?\s*(?:a\.?m\.?|p\.?m\.?)?|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|noon|midnight|tonight|tonite|today|tomorrow|tmrw|morning|afternoon|evening|night|shaam|subah|eod|end\s+of\s+(?:day|week|month)|next|the\s+weekend|weekend|mon|monday|tues|tuesday|wed|wednesday|thu|thurs|thursday|fri|friday|sat|saturday|sun|sunday)\b/i;
+  /n't\b|'ll\b|\b(not|no|never|nothing|almost|nearly|half|haven'?t|didn'?t|don'?t|doesn'?t|isn'?t|hasn'?t|aren'?t|wasn'?t|weren'?t|couldn'?t|cant|can'?t|cannot|wont|won'?t|will|shall|get|gonna|going\s+to|later|soon|tomorrow|tmrw|kal|dunga|doonga|dungi|bhejunga|need|want|should|could|would|can|once|when|until|if|to\s+be|nhi|nahi|nahin|got|last\s+night|yesterday)\b|\bby\s+(?:\d{1,2}(?::\d{2})?\s*(?:a\.?m\.?|p\.?m\.?)?|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|noon|midnight|tonight|tonite|today|tomorrow|tmrw|morning|afternoon|evening|night|shaam|subah|eod|end\s+of\s+(?:day|week|month)|next|the\s+weekend|weekend|mon|monday|tues|tuesday|wed|wednesday|thu|thurs|thursday|fri|friday|sat|saturday|sun|sunday)\b/i;
 
 const TASK_WORDS: [string, RegExp][] = [
   ["report", /\breport\b/i],
@@ -127,14 +147,14 @@ export function detectClaims(text: string, taskId: TaskId): Claim[] {
       }
     }
 
-    if (!NOT_PROGRESS.test(cls) && !HEDGED.test(cls)) {
+    if (!NOT_PROGRESS.test(cls)) {
       const almost = PROGRESS_ALMOST.exec(cls);
-      if (almost) {
+      if (almost && !isHedgedBefore(cls, almost.index)) {
         const quote = text.slice(c.start + almost.index, c.start + almost.index + almost[0].length);
         add({ type: "progress", value: "almost", quote });
       } else {
         const started = PROGRESS_STARTED.exec(cls);
-        if (started) {
+        if (started && !isHedgedBefore(cls, started.index)) {
           const quote = text.slice(c.start + started.index, c.start + started.index + started[0].length);
           add({ type: "progress", value: "started", quote });
         }
@@ -143,7 +163,7 @@ export function detectClaims(text: string, taskId: TaskId): Claim[] {
 
     if (!PARTIAL_PCT.test(cls) && !NOT_DONE_RE.test(cls)) {
       const done = DONE_RE.exec(cls);
-      if (done) {
+      if (done && !isHedgedBefore(cls, done.index)) {
         const value = TASK_WORDS.find(([, re]) => re.test(cls))?.[0] ?? taskId;
         const quote = text.slice(c.start, c.end);
         add({ type: "task_done", value, quote });

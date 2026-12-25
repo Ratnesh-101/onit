@@ -410,8 +410,8 @@ export default function OverGame({ game, paused, onFrame, runId, yesman, propSta
       last = now;
 
       const { game: g, paused: p, onFrame: cb, dialogue: dlg } = latestRef.current;
-      // messages wait out a pause instead of expiring behind it
-      if (p) {
+      // messages wait out a pause or an open dialogue instead of expiring behind them
+      if (p || dlg) {
         const { npcShout: shout, stationMsg: note } = latestRef.current;
         if (shout) shout.untilMs += dtMs;
         if (note) note.untilMs += dtMs;
