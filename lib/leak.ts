@@ -22,6 +22,10 @@ const lowerFirst = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
 
 // A further false claim from a message that has already paid for its first one.
 const isExtra = (r: Receipt) => r.verdict === "BUSTED" && r.trustChange === 0;
+// In a leak, the first receipt of each message leads. After being caught in person the paid one is
+// already spent, so a free one has to lead or his words would never reach the chat.
+const followsUp = (r: Receipt, all: Receipt[]) =>
+  isExtra(r) && r !== (all.find((x) => x.lieId === r.lieId && !isExtra(x)) ?? all.find((x) => x.lieId === r.lieId));
 
 // The wording judge() uses for a progress fact.
 const PROGRESS_FACT = /^(.+?) was at (\d+%) when you said this \(.*?\)(?:, now (\d+%))?$/i;
@@ -214,7 +218,7 @@ export function cleanBanter(raw: unknown, receipts?: Receipt[]): string[] | null
 /** What the model is told: one fact per message, already worded about him and never to him. */
 export function banterFacts(receipts: Receipt[]) {
   return receipts
-    .filter((r) => !isExtra(r))
+    .filter((r) => !followsUp(r, receipts))
     .map(({ personId, quote, claim, fact, verdict }) => ({
       told: personId, his_words: quote, he_claimed: claim.replace(/\bthey were\b/i, "he was"), the_truth: clause(fact), verdict,
     }));
@@ -529,7 +533,7 @@ export function buildLeak(receipts: Receipt[], lies: Lie[], banter?: string[], n
   };
 
   [...receipts].sort((a, b) => b.trustChange - a.trustChange).forEach((r, k) => {
-    if (covered.has(r) || isExtra(r)) return;
+    if (covered.has(r) || followsUp(r, receipts)) return;
     const i = n + k;
     const lie = lies.find((l) => l.id === r.lieId);
     const { kind, told, words } = parse(r);
@@ -580,7 +584,7 @@ export function buildLeak(receipts: Receipt[], lies: Lie[], banter?: string[], n
       say(reactor, REACTION[kind], i, {}, 3);
     }
     // The other false claims in that message. His words are already on screen.
-    receipts.filter((x) => isExtra(x) && x.lieId === r.lieId).forEach((x, j) => {
+    receipts.filter((x) => x !== r && followsUp(x, receipts) && x.lieId === r.lieId).forEach((x, j) => {
       const more = parse(x);
       say(witness, REVEAL[more.kind === "story" ? "other" : more.kind], i + j + 1, more.words, 1); // may drop from a crowded chat: the receipt still shows it
     });

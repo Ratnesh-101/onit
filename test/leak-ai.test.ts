@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { banterFacts, misreads } from "../lib/leak.ts";
-import type { Receipt } from "../lib/types.ts";
+import { banterFacts, buildLeak, misreads } from "../lib/leak.ts";
+import type { Lie, Receipt } from "../lib/types.ts";
 
 const base = { lieId: "lie-1", personId: "iyer", verdict: "BUSTED" } as const;
 const done: Receipt = { ...base, quote: "The report is done", claim: "Said the project report was done", fact: "Project report was at 0% when you said this (9:18 AM)", trustChange: -30 };
@@ -38,4 +38,18 @@ test("the model gets one fact per message, worded about him", () => {
   assert.equal(facts.length, 1);
   assert.equal(facts[0].the_truth, "the project report was at 0% when he sent that");
   assert.doesNotMatch(JSON.stringify(facts), /\b(you|they were)\b/i);
+});
+
+test("after being caught in person, the lies left in that message still reach the chat and the AI", () => {
+  const left: Receipt = { ...done, trustChange: 0 };
+  const also: Receipt = { ...place, trustChange: 0 };
+  const lie = { id: "lie-1", personId: "iyer", text: "The report is done, sir. I am in the classroom." } as Lie;
+  for (const receipts of [[left], [left, also]]) {
+    assert.equal(banterFacts(receipts).length, 1);
+    for (let n = 0; n < 12; n++) {
+      const chat = buildLeak(receipts, [lie], undefined, n);
+      assert.equal(chat.filter((l) => l.quote).length, 1);
+      assert.ok(chat.some((l) => /project report was (?:at 0%|not done)/i.test(l.text)));
+    }
+  }
 });

@@ -41,7 +41,7 @@ Status: the day, the typed replies, the leak, the receipts, and the Yes-Man boss
 
 **25 December 2026**
 
-- Campus update (not live yet): the first day waits until you have started work before the first text, trust changes show on the person's face, and someone may walk over to check where you said you were.
+- Campus update (live): the first text waits until you have started work on the first day, trust changes show on the person's face, someone may walk over to check where you said you were, and the group chat still shows your words after you are caught in person.
 
 ## 90-second story
 
