@@ -51,7 +51,9 @@ const PROGRESS_STARTED =
   /\b(on\s+it|working\s+on\s+(?:it|this|that|the\s+\w+)|started(?:\s+(?:it|on\s+it|working))?|doing\s+it\s+(?:now|rn))\b/i;
 
 const NOT_PROGRESS =
-  /\b(not|no|never|haven'?t|have\s+not|didn'?t|did\s+not|hasn'?t|has\s+not|isn'?t|is\s+not|aren'?t|are\s+not|nahi|nahin|zero|will|shall|gonna|going\s+to|about\s+to|plan(?:ning)?\s+to|tomorrow|tmrw|kal|later|soon)\b|n't\b|'ll\b/i;
+  /\b(not|no|never|haven'?t|have\s+not|didn'?t|did\s+not|hasn'?t|has\s+not|isn'?t|is\s+not|aren'?t|are\s+not|nahi|nahin|zero|behind|will|shall|gonna|going\s+to|about\s+to|plan(?:ning)?\s+to|tomorrow|tmrw|kal|later|soon)\b|n't\b|'ll\b/i;
+
+const HEDGED = /\b(barely|hardly|scarcely|only\s+just|not\s+really)\b/i;
 
 const DONE_RE =
   /\b(done|finished|submitted|sent|completed|ready|uploaded|shipped|khatam|(?:is|it's)\s+complete)\b|\b(ho\s*gaya|ho\s*gayi|kar\s*diya|kar\s*liya|bhej\s*diya|ban\s*gaya)\b/i;
@@ -125,7 +127,7 @@ export function detectClaims(text: string, taskId: TaskId): Claim[] {
       }
     }
 
-    if (!NOT_PROGRESS.test(cls)) {
+    if (!NOT_PROGRESS.test(cls) && !HEDGED.test(cls)) {
       const almost = PROGRESS_ALMOST.exec(cls);
       if (almost) {
         const quote = text.slice(c.start + almost.index, c.start + almost.index + almost[0].length);
