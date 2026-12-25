@@ -43,6 +43,7 @@ type Props = {
   onMessage: (person: PersonId, msg: Msg) => void;
   onAnswer: (text: string, result: ReplyResult) => void;
   onExpire: () => void;
+  seconds?: number; // the reply fuse for this text
 };
 
 type Stage = "enter" | "compose" | "waiting" | "resolve";
@@ -56,7 +57,8 @@ function Lie({ text, slot, flying }: { text: string; slot: number; flying?: bool
   );
 }
 
-export default function Battle({ game, prompt, followupUsed, minute, chats, onMessage, onAnswer, onExpire }: Props) {
+export default function Battle({ game, prompt, followupUsed, minute, chats, onMessage, onAnswer, onExpire, seconds }: Props) {
+  const fuseMs = seconds ? seconds * 1000 : FUSE_MS;
   const person = prompt.personId;
   const { name, color } = PEOPLE[person];
   const [stage, setStage] = useState<Stage>("enter");
@@ -65,7 +67,7 @@ export default function Battle({ game, prompt, followupUsed, minute, chats, onMe
   const [line, setLine] = useState(prompt.ask);
   const [again, setAgain] = useState(false);
   const [move, setMove] = useState<Resolve | null>(null);
-  const [left, setLeft] = useState(FUSE_MS);
+  const [left, setLeft] = useState(fuseMs);
   const finish = useRef<(() => void) | null>(null);
   const alive = useRef(true);
   const now = useRef(game);
@@ -106,9 +108,9 @@ export default function Battle({ game, prompt, followupUsed, minute, chats, onMe
   // The fuse.
   useEffect(() => {
     if (stage !== "compose") return;
-    setLeft(FUSE_MS);
+    setLeft(fuseMs);
     inputRef.current?.focus();
-    const end = performance.now() + FUSE_MS;
+    const end = performance.now() + fuseMs;
     const timer = setInterval(() => {
       const remaining = end - performance.now();
       setLeft(Math.max(0, remaining));
@@ -233,7 +235,7 @@ export default function Battle({ game, prompt, followupUsed, minute, chats, onMe
 
         <div className={urgent ? `${styles.fuse} ${styles.urgent}` : styles.fuse}>
           <div className={styles.track}>
-            {stage === "compose" && <i style={{ width: `${(left / FUSE_MS) * 100}%` }} />}
+            {stage === "compose" && <i style={{ width: `${(left / fuseMs) * 100}%` }} />}
           </div>
           <span role="timer">{stage === "compose" ? `${Math.ceil(left / 1000)}s` : "paused"}</span>
         </div>

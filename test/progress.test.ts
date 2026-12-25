@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { FLAGS } from "../lib/flags.ts";
 import { MAPS } from "../lib/over/maps.ts";
 import { createSession, frame } from "../lib/over/session.ts";
 import type { Dir } from "../lib/over/types.ts";
@@ -76,7 +77,10 @@ test("95% + 'it's done' is false and shows 95% in receipt", () => {
   assert.match(receipts[0].fact, /^Party playlist was at 95% when you said this \(2:10 PM\)$/);
 });
 
-test("0% at send, 95% at leak shows 0% with time plus ', now 95%' and chat uses snapshot", () => {
+test("0% at send, 95% at leak shows 0% with time plus ', now 95%' and chat uses snapshot (claimBoard off)", (t) => {
+  // The pre-campus rule. With claimBoard on, work finished before the leak counts (test/campus.test.ts).
+  FLAGS.claimBoard = false;
+  t.after(() => { FLAGS.claimBoard = true; });
   const base = { ...newGame("normal", 1), minute: 850 }; // 2:10 PM, playlist at 0%
   const sent = answer(
     open(base, "playlist"),
@@ -264,4 +268,29 @@ test("true, negated or retracted percentages are not false claims", () => {
     const s = answer(open(base, "report"), text, reply({ tag: "honest" }));
     assert.equal(s.lies.length, 0, text);
   }
+});
+
+test("a true 'almost done' says so and counts as honest: finishing keeps their word", () => {
+  const base = withProgress(newGame("normal", 1), "playlist", 0.95);
+  const s = answer(open(base, "playlist"), "playlist is almost done",
+    reply({ tag: "excuse", claims: [{ type: "progress", value: "almost", quote: "almost done" }] }));
+  assert.equal(s.lastFeedback?.kind, "honest");
+  assert.deepEqual(s.honestTasks, ["playlist"]);
+  const where = task(s, "playlist").place;
+  const done = tick(s, 5, { place: where, working: true, taskId: "playlist" });
+  assert.equal(task(done, "playlist").status, "done");
+  assert.equal(done.trust.kavya, Math.min(100, s.trust.kavya + 10));
+});
+
+test("fast-forward speeds the day but not the 15 second leak timer", () => {
+  const base: GameState = { ...newGame("normal", 1), firstLieAtSeconds: 0, script: [] };
+  const run = (speed: number, realSeconds: number) => {
+    let s = base;
+    for (let i = 0; i < realSeconds * 10; i++) s = tick(s, 0.1 * speed, { place: "hostel", working: false, speed });
+    return s;
+  };
+  assert.deepEqual(run(3, 14).leaksDone, []);
+  assert.ok(Math.abs(run(3, 14).realSeconds - 14) < 1e-6);
+  assert.ok(Math.abs((run(3, 14).minute - base.minute) - 3 * (run(1, 14).minute - base.minute)) < 1e-6);
+  assert.deepEqual(run(3, 15).leaksDone, [0]);
 });

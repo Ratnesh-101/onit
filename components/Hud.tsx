@@ -1,12 +1,16 @@
 "use client";
 
 import { WEAPONS } from "../lib/boss/contract.ts";
+import { claimBoard } from "../lib/campus/api.ts";
 import { rarityFor, statsFrom } from "../lib/boss/rarity.ts";
 import { classLine } from "../lib/classline.ts";
 import { PEOPLE, PLACES, STAT_EFFECTS, STAT_NAMES } from "../lib/content.ts";
+import type { MapId, Tile } from "../lib/over/types.ts";
 import { pct } from "../lib/progress.ts";
 import type { GameState, PersonId, Task } from "../lib/types.ts";
 import Avatar from "./Avatar.tsx";
+import { ClaimList } from "./campus/Campus.tsx";
+import { routeTo } from "./campus/route.ts";
 import styles from "./Hud.module.css";
 
 const IDS: PersonId[] = ["iyer", "kavya", "arjun"];
@@ -39,7 +43,18 @@ function note(t: Task, minute: number): string {
   return `Due ${clock(Math.min(t.deadline, 1260))}${t.deadline - minute <= 60 ? " soon" : ""}`;
 }
 
-export default function Hud({ game, offline, yesman }: { game: GameState; offline: boolean; yesman: boolean }) {
+type Props = {
+  game: GameState;
+  offline: boolean;
+  yesman: boolean;
+  shakeId?: string | null; // a task that was just missed
+  dueId?: string | null; // a task about to be due: pulses once and shows the way
+  map?: MapId | null; // the player's map; null in the rooms view
+  tile?: Tile;
+};
+
+export default function Hud({ game, offline, yesman, shakeId = null, dueId = null, map = null, tile }: Props) {
+  const claims = claimBoard(game);
   const tasks = [...game.tasks].sort(
     (a, b) => Number(a.status !== "open") - Number(b.status !== "open") || a.deadline - b.deadline,
   );
@@ -116,10 +131,11 @@ export default function Hud({ game, offline, yesman }: { game: GameState; offlin
         })()}
       </section>}
 
-      <section className={styles.box}>
+      <section className={`${styles.box} ${styles.tasks}`}>
         <h2>Tasks</h2>
         {tasks.map((t) => (
-          <div key={t.id} className={`${styles.task} ${t.status === "open" ? "" : styles.closed}`}>
+          <div key={t.id} data-testid={`task-${t.id}`}
+            className={[styles.task, t.id === shakeId ? styles.shake : t.status === "open" ? (t.id === dueId ? styles.pulse : "") : styles.closed].join(" ")}>
             <div className={styles.line}>
               <b>{t.title}{t.optional ? " (optional)" : ""}</b>
               <span className={t.status === "open" && t.deadline - game.minute <= 60 ? styles.soon : t.status === "done" ? styles.done : ""}>
@@ -133,9 +149,19 @@ export default function Hud({ game, offline, yesman }: { game: GameState; offlin
             <div className={styles.meter}>
               <i style={{ width: `${pct(t)}%` }} />
             </div>
+            {t.id === dueId && t.status === "open" && (
+              <small className={styles.route}>{routeTo(t, map, game.place, tile)}</small>
+            )}
           </div>
         ))}
       </section>
+
+      {claims.length > 0 && (
+        <section className={`${styles.box} ${styles.told}`} data-testid="claim-board">
+          <h2>What you told them</h2>
+          <ClaimList lines={claims} />
+        </section>
+      )}
     </aside>
   );
 }

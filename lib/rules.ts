@@ -3,6 +3,11 @@ import {
   STAT_TASK_PREFIX, doneAsk, makeScript, makeTasks,
 } from "./content.ts";
 import { FLAGS } from "./flags.ts";
+import { CHASE_FROM_MINUTE, MAX_CHASES, WARN_AFTER, advance, chaseText } from "./campus/chase.ts";
+import { isCloseCall, isFalse, madeTrue } from "./campus/claims.ts";
+import type { PctClaim } from "./campus/claims.ts";
+import { MAPS } from "./over/maps.ts";
+import type { MapId, Tile } from "./over/types.ts";
 import { PIP_COST } from "./boss/contract.ts";
 import type { Pips, Stats } from "./boss/contract.ts";
 import type { PropEffect } from "./over/props.ts";
@@ -69,8 +74,13 @@ export function withStatTasks(s: GameState): GameState {
   return { ...s, tasks: [...s.tasks, ...extra] };
 }
 
-export function newGame(mode: Mode, seed: number): GameState {
+export function newGame(mode: Mode, seed: number, opts: { firstRun?: boolean } = {}): GameState {
   return {
+    reaction: null,
+    missedNotice: null,
+    chase: null,
+    chases: 0,
+    tutorial: opts.firstRun && FLAGS.firstMinute ? { worked: 0, atDesk: false, released: false } : null,
     pips: NO_PIPS(),
     statWork: NO_STAT_WORK(),
     mode,
@@ -137,6 +147,19 @@ export function applyNpcHelp(s: GameState, npcId: NpcId): GameState {
 
 function addTrust(trust: Record<PersonId, number>, person: PersonId, change: number): Record<PersonId, number> {
   return { ...trust, [person]: Math.min(100, Math.max(0, trust[person] + change)) };
+}
+
+const SHORT_NAMES: Record<string, string> = { report: "report", poster: "poster", playlist: "playlist", lab: "lab record", deck: "deck" };
+const TUTORIAL_WORK_SECONDS = 5;
+const TUTORIAL_MAX_MINUTES = 60; // then the texts start anyway
+
+const missedLine = (t: Task) =>
+  `${PEOPLE[t.owner].name}'s ${SHORT_NAMES[t.id] ?? t.title.toLowerCase()}: missed.${t.optional ? "" : " -35 trust"}`;
+
+// Standing next to a desk. With no tile (the rooms view) being in a room is enough.
+function atDesk(place: Where, map?: MapId, tile?: Tile): boolean {
+  if (!map || !tile) return place !== "outside";
+  return MAPS[map].stations.some((st) => Math.abs(st.at.x - tile.x) + Math.abs(st.at.y - tile.y) === 1);
 }
 
 const anyZero = (trust: Record<PersonId, number>) => Object.values(trust).some((t) => t <= 0);
@@ -221,7 +244,7 @@ function applyDoneNotice(next: GameState, owner: PersonId, taskId: TaskId, id: s
 export function tick(
   s: GameState,
   dt: number,
-  input: { place: Where; working: boolean; taskId?: TaskId | null; deferTexts?: boolean },
+  input: { place: Where; working: boolean; taskId?: TaskId | null; deferTexts?: boolean; map?: MapId; tile?: Tile; speed?: number },
 ): GameState {
   if (s.activeText || s.leakPending || s.over || !(dt > 0)) return s;
 
@@ -233,6 +256,8 @@ export function tick(
     }
   }
 
+  // dt arrives already multiplied by a fast-forward; real-time timers must not speed up with it.
+  const speed = input.speed ?? 1;
   // A long step stops at the next event so that nothing is skipped over.
   const stops = [END_MINUTE];
   if (cur.nextText < cur.script.length) stops.push(cur.script[cur.nextText].at);
@@ -246,14 +271,17 @@ export function tick(
   for (const at of FIXED_LEAKS) if (!cur.leaksDone.includes(at)) stops.push(at);
   for (const t of cur.tasks) if (t.status === "open") stops.push(due(t));
   if (cur.firstLieAtSeconds !== null && !cur.leaksDone.includes(0)) {
-    stops.push(cur.minute + (cur.firstLieAtSeconds + FIRST_LEAK_SECONDS - cur.realSeconds) * MINUTES_PER_SECOND);
+    stops.push(cur.minute + (cur.firstLieAtSeconds + FIRST_LEAK_SECONDS - cur.realSeconds) * MINUTES_PER_SECOND * speed);
   }
+  const chaseAt = cur.chase?.stage === "pending" ? cur.chase.warnAt
+    : cur.chase?.stage === "coming" ? cur.chase.arriveAt : cur.chase?.until;
+  if (chaseAt !== undefined) stops.push(cur.minute + (chaseAt - cur.realSeconds) * MINUTES_PER_SECOND * speed);
   const ahead = stops.map((at) => at - cur.minute).filter((d) => d > EPS);
   const step = Math.min(dt * MINUTES_PER_SECOND, ...ahead);
 
   let minute = clean(cur.minute + step);
   if (Math.abs(minute - Math.round(minute)) < EPS) minute = Math.round(minute);
-  const realDt = step / MINUTES_PER_SECOND;
+  const realDt = step / MINUTES_PER_SECOND / speed;
   const realSeconds = clean(cur.realSeconds + realDt);
 
   // Day stats: game minutes spent at a stat station (same clock as tasks) fill the next pip.
@@ -296,9 +324,11 @@ export function tick(
       }
     }
   }
+  const justMissed: Task[] = [];
   tasks = tasks.map((t): Task => {
     if (t.status !== "open" || minute < due(t) - EPS) return t;
     if (!t.optional) trust = addTrust(trust, t.owner, -35);
+    justMissed.push(t);
     return { ...t, status: "missed" };
   });
 
@@ -316,13 +346,35 @@ export function tick(
     keptWordTasks,
     lastFeedback,
   };
-  if (anyZero(trust)) return { ...next, over: "lost" };
+  if (justMissed.length && FLAGS.loudReactions) {
+    next.missedNotice = {
+      id: `missed-${justMissed.map((t) => t.id).join("-")}`,
+      taskId: (justMissed.find((t) => !t.optional) ?? justMissed[0]).id,
+      text: justMissed.map(missedLine).join(" "),
+    };
+  }
+  if (anyZero(trust)) return { ...next, over: "lost", chase: null };
 
-  const unpunished = cur.lies.some((l) => !l.punished);
+  const dayDone = minute >= END_MINUTE - EPS;
+  if (next.chase) walk(next, dayDone, input);
+  if (next.over) return next;
+
+  if (next.tutorial && !next.tutorial.released) {
+    const worksDesk = input.working && !stat && worked.tasks.some((t, i) => t.progress > cur.tasks[i].progress);
+    const seconds = clean(next.tutorial.worked + (worksDesk ? realDt : 0));
+    const released = seconds >= TUTORIAL_WORK_SECONDS - EPS || minute >= START_MINUTE + TUTORIAL_MAX_MINUTES - EPS;
+    next.tutorial = { worked: seconds, atDesk: atDesk(input.place, input.map, input.tile), released };
+    // The first text arrives now; a slow start pushes the later ones back so they do not pile up.
+    if (released) next.script = cur.script.map((p, i) => ({ ...p, at: i === 0 ? minute : Math.max(p.at, minute + 45 * i) }));
+  }
+
+  const unpunished = next.lies.some((l) => !l.punished);
   const fired: number[] = [];
-  if (cur.firstLieAtSeconds !== null && !cur.leaksDone.includes(0)
-    && realSeconds >= cur.firstLieAtSeconds + FIRST_LEAK_SECONDS - EPS) fired.push(0);
-  for (const at of FIXED_LEAKS) if (!cur.leaksDone.includes(at) && minute >= at - EPS) fired.push(at);
+  // While somebody is on the way over, no leak starts. It comes right after.
+  const waiting = next.chase?.stage === "coming" && !dayDone;
+  if (!waiting && cur.firstLieAtSeconds !== null && !cur.leaksDone.includes(0)
+    && realSeconds >= next.firstLieAtSeconds! + FIRST_LEAK_SECONDS - EPS) fired.push(0);
+  for (const at of FIXED_LEAKS) if (!waiting && !cur.leaksDone.includes(at) && minute >= at - EPS) fired.push(at);
   if (fired.length) {
     next.leaksDone = [...cur.leaksDone, ...fired];
     next.leakPending = unpunished;
@@ -355,11 +407,13 @@ export function tick(
     }
   }
 
-  if (!next.leakPending && !next.activeText && cur.nextText < cur.script.length && minute >= cur.script[cur.nextText].at - EPS) {
-    const prompt = cur.script[cur.nextText];
+  const holding = next.tutorial && !next.tutorial.released;
+  if (!holding && !next.leakPending && !next.activeText && cur.nextText < next.script.length && minute >= next.script[cur.nextText].at - EPS) {
+    const prompt = next.script[cur.nextText];
     const res = promptAction(prompt, tasks);
     if (res.action === "done") {
       applyDoneNotice(next, res.owner, prompt.taskId, prompt.id, minute);
+      next.tutorial = null;
     } else if (res.action === "open") {
       if (input.deferTexts && cur.nextText > 0) {
         next.banner = prompt;
@@ -374,7 +428,40 @@ export function tick(
   return next;
 }
 
-type Truth = { actualPlace: Where; doneTaskIds: string[]; taskProgress?: number };
+// Moves the person on their way over, and judges the lie when they get there. Mutates the fresh state `next`.
+function walk(next: GameState, dayDone: boolean, input: { place: Where; map?: MapId; tile?: Tile }): void {
+  const chase = next.chase!;
+  const lie = next.lies.find((l) => l.id === chase.lieId);
+  // The day has ended, or the leak got there first: nobody comes.
+  if (chase.stage !== "arrived" && (dayDone || !lie || lie.punished)) {
+    next.chase = null;
+    return;
+  }
+  const res = advance(chase, next.realSeconds, next.minute, input);
+  next.chase = res.chase;
+  if (res.event === "warned") next.chases = (next.chases ?? 0) + 1;
+  // The lie held: the first leak, if still to come, starts its 15 seconds again.
+  if (res.event === "held" && !next.leaksDone.includes(0)) next.firstLieAtSeconds = next.realSeconds;
+  if (res.event !== "caught" || !lie) return;
+
+  const claim = lie.claims.find((c) => c.type === "place" && c.value === chase.claimed)!;
+  const receipt: Receipt = {
+    lieId: lie.id, personId: lie.personId, quote: claim.quote,
+    claim: `Said they were ${whereWords(chase.claimed)}`,
+    fact: `Was ${whereWords(lie.actualPlace)}`,
+    verdict: "BUSTED", trustChange: -30,
+  };
+  next.trust = addTrust(next.trust, lie.personId, receipt.trustChange);
+  next.lies = next.lies.map((l) => (l.id === lie.id ? { ...l, punished: true, madeTrue: heldClaims(l, next.tasks) } : l));
+  next.receipts = [...next.receipts, receipt];
+  next.lastFeedback = { text: `BUSTED. ${receipt.trustChange} trust.`, kind: "lie", at: next.minute };
+  if (FLAGS.loudReactions) {
+    next.reaction = { id: `caught-${next.seed}-${lie.id}`, personId: lie.personId, delta: receipt.trustChange, reason: chaseText(res.chase!) };
+  }
+  if (anyZero(next.trust)) next.over = "lost";
+}
+
+const heldClaims = (lie: Lie, tasks: Task[]) => (FLAGS.claimBoard ? madeTrue(lie, tasks) : []);
 
 const TASK_PATTERNS: [TaskId, RegExp][] = [
   ["report", /\breport\b/i],
@@ -408,9 +495,6 @@ function resolveProgressTask(text: string, quote: string, askedTaskId: TaskId): 
 const PCT_DONE = /\b(\d{1,3})\s*(?:%|percent\b)\s*(?:done|complete[d]?|finished|ready)\b/i;
 const PCT_NOT_CLAIMED = /\b(not|no|never|nahi|nahin|will|shall|gonna|going to|once|when|if|until)\b|n['\u2019]t\b|['\u2019]ll\b/i;
 const PCT_RETRACTED = /\b(lied|i\s+(?:said|told))\b/i;
-const PCT_SLACK = 10;
-
-type PctClaim = Claim & { said?: number };
 
 function pctClaims(text: string, askedTaskId: TaskId): { taskId: TaskId; said: number; quote: string }[] {
   if (PCT_RETRACTED.test(text)) return [];
@@ -440,27 +524,41 @@ function makeSnapshot(task: Task, place: Where, minute: number): ClaimSnapshot {
   };
 }
 
-function isFalse(claim: Claim, lie: Truth): boolean {
-  if (claim.type === "place") return claim.value !== lie.actualPlace;
-  if (claim.type === "task_done") {
-    return claim.snapshot ? claim.snapshot.pct < 100 : !lie.doneTaskIds.includes(claim.value);
-  }
-  if (claim.type === "progress") {
-    const said = (claim as PctClaim).said;
-    const pPct = claim.snapshot ? claim.snapshot.pct : Math.round((lie.taskProgress ?? 0) * 100);
-    if (said != null) return pPct + PCT_SLACK < said;
-    return claim.value === "almost" ? pPct < 40 : pPct <= 0;
-  }
-  return false;
-}
-
-function isCloseCall(claim: Claim, lie: Truth): boolean {
-  if (claim.type !== "progress" || claim.value !== "almost" || (claim as PctClaim).said != null) return false;
-  const pPct = claim.snapshot ? claim.snapshot.pct : Math.round((lie.taskProgress ?? 0) * 100);
-  return pPct >= 40 && pPct < 70;
-}
-
+// The face pop-up, and whether they come to check in person.
 export function answer(s: GameState, text: string, result: ReplyResult): GameState {
+  const prompt = s.activeText;
+  let next = settle(s, text, result);
+  // Unchanged, or they are only asking again.
+  if (!prompt || next === s || next.activeText) return next;
+  if (next.tutorial && prompt.id === s.script[0]?.id) next = { ...next, tutorial: null };
+  const lie = next.lies.length > s.lies.length ? next.lies[next.lies.length - 1] : null;
+
+  if (FLAGS.loudReactions) {
+    const delta = next.trust[prompt.personId] - s.trust[prompt.personId];
+    const kind = next.lastFeedback !== s.lastFeedback ? next.lastFeedback?.kind : undefined;
+    const reason = lie ? (s.mode === "nolies" ? "Caught lying." : "They believed you.")
+      : kind === "honest" ? (next.lastFeedback!.text.includes("+1 hour") ? "Honest. +1 hour." : "Honest. No extra time.")
+      : kind === "decline" ? "You said no."
+      : kind === "ignored" ? "Left on read."
+      : kind === "vague" ? "That told them nothing."
+      : delta < 0 ? "Not what they wanted." : "That checks out.";
+    next = { ...next, reaction: { id: `reply-${s.seed}-${prompt.id}`, personId: prompt.personId, delta, reason } };
+  }
+
+  if (FLAGS.caughtInPerson && lie && s.mode !== "nolies" && !next.over && !next.chase
+    && (next.chases ?? 0) < MAX_CHASES && s.minute >= CHASE_FROM_MINUTE) {
+    const claim = lie.claims.find((c) => c.type === "place" && c.value !== "outside" && c.value !== lie.actualPlace);
+    if (claim?.type === "place") {
+      next = {
+        ...next,
+        chase: { stage: "pending", lieId: lie.id, personId: lie.personId, claimed: claim.value as PlaceId, warnAt: next.realSeconds + WARN_AFTER },
+      };
+    }
+  }
+  return next;
+}
+
+function settle(s: GameState, text: string, result: ReplyResult): GameState {
   const prompt = s.activeText;
   if (!prompt || s.over) return s;
 
@@ -524,7 +622,16 @@ export function answer(s: GameState, text: string, result: ReplyResult): GameSta
     (c) => c.type === "progress" && c.value === "almost" && !isFalse(c, truth) && !isCloseCall(c, truth),
   );
   if (hasTrueAlmost && !hasReason && !hasFalse && !hasCloseCall) {
-    return { ...s, activeText: null, followupUsed: false };
+    // No cost and no extra hour, but it counts as a straight answer: finishing keeps their word.
+    const said = claims.flatMap((c) => (c.type === "progress" && c.value === "almost" ? [c] : []))[0]?.snapshot?.taskId ?? prompt.taskId;
+    const honestTasks = s.honestTasks ?? [];
+    return {
+      ...s,
+      activeText: null,
+      followupUsed: false,
+      honestTasks: honestTasks.includes(said) ? honestTasks : [...honestTasks, said],
+      lastFeedback: FLAGS.honestyPays ? { text: "True. They believe you.", kind: "honest", at: s.minute } : s.lastFeedback,
+    };
   }
   // Only true, checkable statements and no reason given: not an excuse, so no lie.
   const allTrue = result.tag === "excuse" && (result.excuse_type ?? "other") === "other" && claims.length > 0
@@ -622,9 +729,10 @@ export function expire(s: GameState): GameState {
   const next = answer(s, "", {
     tag: "vague", excuse_type: null, claims: [], reply: "", followup: false, offline: true,
   });
+  const reaction = next.reaction && next.reaction !== s.reaction ? { ...next.reaction, reason: "Left on read." } : next.reaction;
   return FLAGS.honestyPays
-    ? { ...next, lastFeedback: { text: "Left on read. -10 trust.", kind: "ignored", at: s.minute } }
-    : next;
+    ? { ...next, reaction, lastFeedback: { text: "Left on read. -10 trust.", kind: "ignored", at: s.minute } }
+    : { ...next, reaction };
 }
 
 const EXCUSE_WORDS: Record<ExcuseType, string> = {
@@ -640,7 +748,7 @@ const EXCUSE_WORDS: Record<ExcuseType, string> = {
 const whereWords = (w: Where) => (w === "outside" ? "outside" : `at the ${PLACES[w].name.toLowerCase()}`);
 
 // One receipt per lie, plus one for every further false claim in the same message.
-function judge(lie: Lie, all: Lie[], tasks: Task[]): Receipt[] {
+function judge(lie: Lie, all: Lie[], tasks: Task[], doneClaims?: ReadonlySet<string>): Receipt[] {
   const receipt = (verdict: Verdict, trustChange: number, claim: string, fact: string, quote?: string): Receipt => ({
     lieId: lie.id, personId: lie.personId, quote: quote || lie.text, claim, fact, verdict, trustChange,
   });
@@ -663,31 +771,40 @@ function judge(lie: Lie, all: Lie[], tasks: Task[]): Receipt[] {
     return `${name} was at ${atPct}% when you said this (${atTime})${diff >= 10 ? `, now ${nowPct}%` : ""}`;
   };
 
-  // A message costs trust once: only the first false claim carries the penalty, the rest are shown at 0.
+  // A claim made true before the leak reached it is not held against the player.
+  // A message costs trust once: if walk() already punished it in person, remaining false claims are 0-trust.
+  const held = heldClaims(lie, tasks);
   const busted: Receipt[] = [];
   const subjects = new Set<string>();
-  for (const c of lie.claims) {
-    if (c.type === "reason" || !isFalse(c, lie)) continue;
+  for (let i = 0; i < lie.claims.length; i++) {
+    const c = lie.claims[i];
+    if (c.type === "reason" || held.includes(i) || !isFalse(c, lie)) continue;
     const subject = c.type === "place"
       ? `place:${c.value}`
       : `task:${c.snapshot?.taskId ?? (c.type === "task_done" ? c.value : lie.taskId)}`;
     if (subjects.has(subject)) continue;
-    subjects.add(subject);
-    const cost = busted.length ? 0 : -30;
+    let claimText: string;
+    let factText: string;
     if (c.type === "place") {
-      busted.push(receipt("BUSTED", cost, `Said they were ${whereWords(c.value)}`,
-        `Was ${whereWords(lie.actualPlace)}`, c.quote));
+      claimText = `Said they were ${whereWords(c.value)}`;
+      factText = `Was ${whereWords(lie.actualPlace)}`;
     } else if (c.type === "task_done") {
-      busted.push(receipt("BUSTED", cost, `Said the ${title(c.snapshot?.taskId ?? c.value)} was done`,
-        progressFact(c.snapshot, c.value, lie.doneTaskIds.includes(c.value) ? 100 : 0, lie.at), c.quote));
+      claimText = `Said the ${title(c.snapshot?.taskId ?? c.value)} was done`;
+      factText = progressFact(c.snapshot, c.value, lie.doneTaskIds.includes(c.value) ? 100 : 0, lie.at);
     } else {
       const said = (c as PctClaim).said;
-      busted.push(receipt("BUSTED", cost,
-        said != null ? `Said the ${title(c.snapshot?.taskId ?? lie.taskId)} was ${said}% done` : progressClaim(c.value),
-        progressFact(c.snapshot, lie.taskId, Math.round((lie.taskProgress ?? 0) * 100), lie.at), c.quote));
+      claimText = said != null
+        ? `Said the ${title(c.snapshot?.taskId ?? lie.taskId)} was ${said}% done`
+        : progressClaim(c.value);
+      factText = progressFact(c.snapshot, lie.taskId, Math.round((lie.taskProgress ?? 0) * 100), lie.at);
     }
+    if (doneClaims?.has(claimText)) continue;
+    subjects.add(subject);
+    const cost = !lie.punished && busted.length === 0 ? -30 : 0;
+    busted.push(receipt("BUSTED", cost, claimText, factText, c.quote));
   }
   if (busted.length) return busted;
+  if (lie.punished) return [];
 
   const quote = (lie.claims.find((c) => c.type === "reason") ?? lie.claims[0])?.quote;
   const type = lie.excuseType;
@@ -710,18 +827,27 @@ function judge(lie: Lie, all: Lie[], tasks: Task[]): Receipt[] {
         `Told ${PEOPLE[others[0].personId].name} the same thing`, quote)];
     }
   }
-  const close = lie.claims.find((c) => isCloseCall(c, lie));
+  const close = lie.claims.find((c, i) => !held.includes(i) && isCloseCall(c, lie));
   if (close?.type === "progress") {
     return [receipt("CLOSE_CALL", 0, progressClaim(close.value),
       progressFact(close.snapshot, lie.taskId, Math.round((lie.taskProgress ?? 0) * 100), lie.at),
       close.quote)];
   }
+  const made = lie.claims[held[0]];
+  if (made?.type === "progress" || made?.type === "task_done") {
+    const snap = made.snapshot!;
+    return [receipt("CLOSE_CALL", 0, made.type === "task_done" ? `Said the ${title(snap.taskId)} was done` : progressClaim(made.value),
+      `${snap.taskName} was at ${snap.pct}% when you said this (${formatTime(snap.minute)}). You made it true`, made.quote)];
+  }
   return [receipt("CLOSE_CALL", 0, said, "Nobody can prove otherwise", quote)];
 }
 
-// Judges every lie not judged yet. A verdict is final, including a close call.
+// Judges every lie not judged yet, and any remaining unreceipted false claims on lies caught in person.
 export function reckon(s: GameState): { state: GameState; receipts: Receipt[] } {
-  const receipts = s.lies.filter((l) => !l.punished).flatMap((l) => judge(l, s.lies, s.tasks));
+  const receipts = s.lies.flatMap((l) => {
+    const done = new Set(s.receipts.filter((r) => r.lieId === l.id).map((r) => r.claim));
+    return judge(l, s.lies, s.tasks, done);
+  });
   const trust = receipts.reduce((t, r) => addTrust(t, r.personId, r.trustChange), s.trust);
   let over = s.over;
   if (!over && anyZero(trust)) over = "lost";
@@ -730,7 +856,8 @@ export function reckon(s: GameState): { state: GameState; receipts: Receipt[] } 
     state: {
       ...s,
       trust,
-      lies: s.lies.map((l) => (l.punished ? l : { ...l, punished: true })),
+      lies: s.lies.map((l) => (l.punished ? l : { ...l, punished: true, madeTrue: heldClaims(l, s.tasks) })),
+      chase: s.chase?.stage === "arrived" || s.minute < END_MINUTE - EPS ? s.chase : null,
       receipts: [...s.receipts, ...receipts],
       leakPending: false,
       over,

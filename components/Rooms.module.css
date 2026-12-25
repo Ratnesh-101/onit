@@ -20,3 +20,4 @@
   .row b { font-size: 15px; }
   .work { padding: 14px 10px; font-size: 15px; box-shadow: 3px 3px 0 var(--line); }
 }
+.row .chaser { display: flex; flex-direction: column; align-items: center; gap: 2px; color: var(--gold); font-weight: bold; }
