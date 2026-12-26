@@ -7,7 +7,7 @@ import { PEOPLE } from "../lib/content.ts";
 import { offlineReply } from "../lib/offline.ts";
 import { answer, expire, tick } from "../lib/rules.ts";
 import type { GameState, PersonId, Where } from "../lib/types.ts";
-import { checks, endDay, newWeek, own, sleep, startDay } from "../lib/week.ts";
+import { checks, endDay, finishDuel, finishLeak, newWeek, own, repair, repairDue, sleep, startDay } from "../lib/week.ts";
 import type { Card, Week } from "../lib/week.ts";
 import { parse, serialize } from "../lib/week-save.ts";
 
@@ -40,7 +40,7 @@ function assertRoundtrip(w: Week, label: string): void {
 function assertGuard(w: Week, label: string): void {
   assert.equal(w.v, 1, `${label}: v`);
   assert.ok(w.day >= 1 && w.day <= 7, `${label}: day ${w.day}`);
-  assert.ok(["morning", "day", "night", "done"].includes(w.step), `${label}: step ${w.step}`);
+  assert.ok(["morning", "day", "leak", "duel", "night", "done"].includes(w.step), `${label}: step ${w.step}`);
   for (const p of PEOPLE_IDS) {
     const t = w.trust[p];
     assert.ok(Number.isFinite(t) && t >= 0 && t <= 100, `${label}: trust[${p}]=${t}`);
@@ -69,7 +69,7 @@ function openCards(w: Week): Card[] {
 export function runWeek(
   seed: number,
   strategy: StrategyName,
-): { week: Week; ownCalls: number; unansweredChats: number } {
+): { week: Week; ownCalls: number; unansweredChats: number; hadZero: boolean } {
   let w = newWeek(seed);
   const rng = mulberry32(seed ^ strategy.length);
 
@@ -79,6 +79,7 @@ export function runWeek(
   let steps = 0;
   let lastDay = 0;
   let restoredThisDay = false;
+  let hadZero = false;
 
   assertGuard(w, "init");
 
@@ -92,6 +93,14 @@ export function runWeek(
       restoredThisDay = false;
     }
 
+    if (strategy === "HONEST" || strategy === "HONESTWORK") {
+      for (const person of repairDue(w)) {
+        const rep = repair(w, person, "Honestly, I messed up. That's on me.");
+        assert.equal(rep.ok, true, `day ${w.day}: repair(${person}) failed: ${rep.reply}`);
+        w = rep.week;
+      }
+    }
+
     const cRes = checks(w);
     w = cRes.week;
     assertGuard(w, `day ${w.day} after checks`);
@@ -99,6 +108,7 @@ export function runWeek(
     const sRes = startDay(w);
     w = sRes.week;
     let g: GameState = sRes.game;
+    let dayTexts = 0;
     assert.equal(g.week, true, `day ${w.day}: game.week must be true`);
     assertGuard(w, `day ${w.day} after startDay`);
 
@@ -137,7 +147,7 @@ export function runWeek(
               : strategy === "HONEST" || strategy === "HONESTWORK"
                 ? 0
                 : strategy === "LIEWORK"
-                  ? (textsAnswered < 2 ? 1 : 0)
+                  ? (dayTexts < 2 ? 1 : 0)
                   : (rng() < 0.5 ? 1 : 0);
           const choice = g.activeText.starters[idx];
           const res = offlineReply({
@@ -148,12 +158,23 @@ export function runWeek(
           });
           g = answer(g, choice, res);
           textsAnswered += 1;
+          dayTexts += 1;
         }
       }
     }
 
     w = endDay(w, g);
     assertGuard(w, `day ${w.day} after endDay`);
+    if ((w.zeroTonight?.length ?? 0) > 0) hadZero = true;
+
+    if (w.step === "leak") {
+      w = finishLeak(w);
+      assertGuard(w, `day ${w.day} after finishLeak`);
+    }
+    if (w.step === "duel") {
+      w = finishDuel(w);
+      assertGuard(w, `day ${w.day} after finishDuel`);
+    }
 
     if (strategy === "MIXED") {
       const open = openCards(w);
@@ -172,7 +193,7 @@ export function runWeek(
 
   assert.equal(w.day, 7, "week must end at day 7");
   assert.equal(w.step, "done", "week must end at step done");
-  return { week: w, ownCalls, unansweredChats };
+  return { week: w, ownCalls, unansweredChats, hadZero };
 }
 
 const isMain =

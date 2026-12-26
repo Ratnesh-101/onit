@@ -7,9 +7,11 @@ import { describe, test } from "node:test";
 import { PEOPLE, START_TRUST } from "../lib/content.ts";
 import { answer, newGame, reckon, tick } from "../lib/rules.ts";
 import type { GameState, PersonId, ReplyResult } from "../lib/types.ts";
-import { checks, endDay, newWeek, own, sleep, startDay } from "../lib/week.ts";
+import { checks, endDay, finishDuel, finishLeak, newWeek, own, repair, repairDue, sleep, sourceKey, startDay } from "../lib/week.ts";
 import type { Week } from "../lib/week.ts";
 import { parse, serialize } from "../lib/week-save.ts";
+import { createSession, frame } from "../lib/over/session.ts";
+import { MAPS } from "../lib/over/maps.ts";
 import { runWeek } from "../scripts/week-bot.ts";
 
 const PEOPLE_IDS = Object.keys(PEOPLE) as PersonId[];
@@ -198,7 +200,7 @@ describe("lib/week.ts — core transitions", () => {
   });
 
   test("endDay() is idempotent, marks caught-in-person BUSTED, and 6th OPEN card breaks oldest", () => {
-    const start = startDay(newWeek(9));
+    const start = startDay({ ...newWeek(9), day: 2 });
     let w = start.week;
     let g = start.game;
 
@@ -379,4 +381,177 @@ test("a player who only tells the truth is never busted, charged or told they li
     w = endDay(startDay(morning.week).week, startDay(morning.week).game);
   }
   assert.ok(w.cards.every((c) => c.state === "TRUE_NOW" && c.knownBy.length === 0));
+});
+
+describe("W3a — source dedup, Monday leak/duel, repair, favour, session", () => {
+  test("two false claims from one lie message are charged at most once by checks()", () => {
+    let w = newWeek(15);
+    const src = sourceKey("lie-1", 1);
+    w = {
+      ...w,
+      day: 2,
+      step: "morning",
+      cards: [
+        {
+          id: "d1-lie-1",
+          day: 1,
+          quote: "at the cafe",
+          heardBy: "iyer",
+          kind: "place",
+          truth: "Was outside",
+          checkBy: "kavya",
+          checkDay: 2,
+          state: "OPEN",
+          knownBy: [],
+          wasTrue: false,
+          source: src,
+        },
+        {
+          id: "d1-lie-2",
+          day: 1,
+          quote: "report is done",
+          heardBy: "iyer",
+          kind: "done",
+          truth: "Not done",
+          checkBy: "kavya",
+          checkDay: 2,
+          state: "OPEN",
+          knownBy: [],
+          wasTrue: false,
+          source: src,
+        },
+      ],
+    };
+    const { week, results } = checks(w);
+    assert.equal(results.length, 2);
+    assert.equal(results[0].trustChange, -30);
+    assert.equal(results[1].trustChange, 0);
+    assert.equal(week.trust.kavya, START_TRUST - 30);
+    assert.deepEqual(week.paid, [src]);
+  });
+
+  test("day 1 endDay -> leak (reckon + 0-cost in-person catches, madeTrue uncharged) -> duel -> night", () => {
+    const start = startDay(newWeek(21));
+    let w = start.week;
+    let g = start.game;
+
+    const reportTask = g.tasks.find((t) => t.id === "report")!;
+    g = {
+      ...g,
+      tasks: g.tasks.map((t) => (t.id === "report" ? { ...t, progress: t.workMinutes, status: "done" } : t)),
+      receipts: [
+        {
+          lieId: "lie-1",
+          personId: "iyer",
+          quote: "at the cafe",
+          claim: "Said they were at the cafe",
+          fact: "Was outside",
+          verdict: "BUSTED",
+          trustChange: -30,
+        },
+      ],
+      lies: [
+        {
+          id: "lie-1",
+          at: 600,
+          personId: "iyer",
+          taskId: "poster",
+          text: "at the cafe",
+          excuseType: "wifi",
+          claims: [{ type: "place", value: "cafe", quote: "at the cafe" }],
+          actualPlace: "outside",
+          doneTaskIds: [],
+          punished: true,
+        },
+        {
+          id: "lie-2",
+          at: 630,
+          personId: "kavya",
+          taskId: "report",
+          text: "report is done",
+          excuseType: null,
+          claims: [
+            {
+              type: "task_done",
+              value: "report",
+              quote: "report is done",
+              snapshot: { taskId: "report", taskName: reportTask.title, pct: 0, progress: 0, place: "outside", minute: 630 },
+            },
+          ],
+          actualPlace: "outside",
+          doneTaskIds: [],
+          punished: false,
+        },
+      ],
+    };
+
+    const leakWeek = endDay(w, g);
+    assert.equal(leakWeek.step, "leak");
+    assert.ok(leakWeek.leak);
+    assert.equal(leakWeek.leak.receipts[0].trustChange, 0); // in-person catch shown at 0 cost
+    // lie-2 was madeTrue before evening -> TRUE_NOW and not charged
+    assert.equal(leakWeek.cards[1].state, "TRUE_NOW");
+    assert.equal(leakWeek.trust.kavya, START_TRUST);
+    // Idempotent endDay on leak
+    assert.deepEqual(endDay(leakWeek, g), leakWeek);
+
+    const duelWeek = finishLeak(leakWeek);
+    assert.equal(duelWeek.step, "duel");
+    const nightWeek = finishDuel(duelWeek);
+    assert.equal(nightWeek.step, "night");
+    assert.equal(nightWeek.duel, undefined);
+  });
+
+  test("repairDue and repair: day >= 2, trust 0, honest admission restores 30, empty does not record", () => {
+    let w = newWeek(8);
+    w = { ...w, day: 1, trust: { ...w.trust, iyer: 0 } };
+    assert.deepEqual(repairDue(w), []); // day 1: not due yet
+
+    w = { ...w, day: 2, step: "morning" };
+    assert.deepEqual(repairDue(w), ["iyer"]);
+
+    const empty = repair(w, "iyer", "   ");
+    assert.equal(empty.ok, false);
+    assert.equal(empty.week.repairs, undefined);
+
+    const bad = repair(w, "iyer", "maybe later");
+    assert.equal(bad.ok, false);
+    assert.equal(bad.week.trust.iyer, 0);
+    assert.equal(bad.week.repairs?.iyer, 2);
+    assert.deepEqual(repairDue(bad.week), []);
+
+    const good = repair(w, "iyer", "Honestly, I messed up. That's on me.");
+    assert.equal(good.ok, true);
+    assert.equal(good.week.trust.iyer, 30);
+    assert.equal(good.week.repairs?.iyer, 2);
+    assert.deepEqual(repairDue(good.week), []);
+  });
+
+  test("week mode disables 3x fast-forward in lib/over/session.ts", () => {
+    const start = startDay(newWeek(12));
+    const g = start.game;
+    const baseSession = createSession(MAPS, { map: "hostel", tile: { x: 4, y: 4 }, facing: "up" });
+    const workingSession = { ...baseSession, work: "report" };
+    const weekRes = frame(workingSession, MAPS, g, 1000, { held: [], ePressed: false, space: true, frozen: false });
+    assert.equal(weekRes.dt, 1);
+
+    const singleGame = { ...g, week: false };
+    const singleRes = frame(workingSession, MAPS, singleGame, 1000, { held: [], ePressed: false, space: true, frozen: false });
+    assert.equal(singleRes.dt, 3);
+  });
+
+  test("week-only honesty favour grants +3 goodwill once per day without affecting single-day", () => {
+    const single = newGame("normal", 3);
+    const weekG = { ...newGame("normal", 3), week: true };
+    const prompt = single.script[0];
+    const honestRes = mkReply({ tag: "honest" });
+
+    const sAfter = answer({ ...single, activeText: prompt }, "Honestly I haven't started", honestRes);
+    const wAfter = answer({ ...weekG, activeText: prompt }, "Honestly I haven't started", honestRes);
+
+    assert.equal(sAfter.favourUsed, undefined);
+    assert.equal(wAfter.favourUsed, true);
+    assert.equal(wAfter.trust[prompt.personId], sAfter.trust[prompt.personId] + 3);
+    assert.match(wAfter.lastFeedback?.text ?? "", /^Favour — /);
+  });
 });

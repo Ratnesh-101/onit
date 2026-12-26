@@ -22,6 +22,14 @@ const FIXED_LEAKS = [840, 1080];
 const HONEST_LIMIT = 2;
 const MAX_PIPS: Pips = 2;
 
+export const WEEK = {
+  FAVOURS_PER_DAY: 1,
+  GOODWILL: 3,
+  COVER_SHARE: 0.5,
+  DEADLINE_SHIFT: 60,
+  REPAIR_TRUST: 30,
+};
+
 const clean = (x: number) => Math.round(x * 1e9) / 1e9;
 
 const NO_PIPS = (): Stats => ({ food: 0, strength: 0, focus: 0 });
@@ -460,7 +468,7 @@ function walk(next: GameState, dayDone: boolean, input: { place: Where; map?: Ma
     verdict: "BUSTED", trustChange: -30,
   };
   next.trust = addTrust(next.trust, lie.personId, receipt.trustChange);
-  next.lies = next.lies.map((l) => (l.id === lie.id ? { ...l, punished: true, madeTrue: heldClaims(l, next.tasks) } : l));
+  next.lies = next.lies.map((l) => (l.id === lie.id ? { ...l, punished: true, madeTrue: heldClaims(l, next.tasks, next.week) } : l));
   next.receipts = [...next.receipts, receipt];
   next.lastFeedback = { text: `BUSTED. ${receipt.trustChange} trust.`, kind: "lie", at: next.minute };
   if (FLAGS.loudReactions) {
@@ -469,7 +477,7 @@ function walk(next: GameState, dayDone: boolean, input: { place: Where; map?: Ma
   if (isLost(next.trust, next.week)) next.over = "lost";
 }
 
-const heldClaims = (lie: Lie, tasks: Task[]) => (FLAGS.claimBoard ? madeTrue(lie, tasks) : []);
+const heldClaims = (lie: Lie, tasks: Task[], week?: boolean) => (FLAGS.claimBoard || week ? madeTrue(lie, tasks) : []);
 
 const TASK_PATTERNS: [TaskId, RegExp][] = [
   ["report", /\breport\b/i],
@@ -659,6 +667,8 @@ function settle(s: GameState, text: string, result: ReplyResult): GameState {
   let drop = false;
   let honestTasks = s.honestTasks ?? [];
   let lastFeedback = s.lastFeedback ?? null;
+  let favourUsed = s.favourUsed ?? false;
+  let coverBoost = 0;
 
   if (tag === "honest") {
     if (!honestTasks.includes(prompt.taskId)) {
@@ -679,6 +689,21 @@ function settle(s: GameState, text: string, result: ReplyResult): GameState {
       if (honestUsed < HONEST_LIMIT && task?.status === "open") {
         honestUsed += 1;
         extend = 60;
+      }
+    }
+    if (s.week && !favourUsed && task?.status === "open") {
+      favourUsed = true;
+      trust = addTrust(trust, prompt.personId, WEEK.GOODWILL);
+      if (
+        task.deadline + extend + WEEK.DEADLINE_SHIFT <= END_MINUTE &&
+        (task.deadline - s.minute <= 120 || task.workMinutes - task.progress <= 30)
+      ) {
+        extend += WEEK.DEADLINE_SHIFT;
+        lastFeedback = { text: `Favour — ${PEOPLE[prompt.personId].name} moved ${task.title} back an hour.`, kind: "honest", at: s.minute };
+      } else {
+        const remaining = task.workMinutes - task.progress;
+        coverBoost = remaining > 1 ? Math.min(remaining - 1, Math.round(remaining * WEEK.COVER_SHARE)) : 0;
+        lastFeedback = { text: `Favour — ${PEOPLE[prompt.personId].name} covered half of ${task.title}.`, kind: "honest", at: s.minute };
       }
     }
   } else if (tag === "excuse") {
@@ -702,7 +727,11 @@ function settle(s: GameState, text: string, result: ReplyResult): GameState {
   const tasks = s.tasks.map((t): Task => {
     if (t.id !== prompt.taskId || t.status !== "open") return t;
     if (drop && t.optional) return { ...t, status: "dropped" };
-    return extend ? { ...t, deadline: t.deadline + extend } : t;
+    return {
+      ...t,
+      ...(extend ? { deadline: t.deadline + extend } : {}),
+      ...(coverBoost ? { progress: t.progress + coverBoost } : {}),
+    };
   });
 
   const lied = tag === "excuse" || hasFalse || hasCloseCall;
@@ -710,7 +739,17 @@ function settle(s: GameState, text: string, result: ReplyResult): GameState {
     lastFeedback = { text: "+1h 30m. They believed you.", kind: "lie", at: s.minute };
   }
 
-  let next: GameState = { ...s, trust, honestUsed, tasks, activeText: null, followupUsed: false, honestTasks, lastFeedback };
+  let next: GameState = {
+    ...s,
+    trust,
+    honestUsed,
+    tasks,
+    activeText: null,
+    followupUsed: false,
+    honestTasks,
+    lastFeedback,
+    ...(favourUsed ? { favourUsed: true } : {}),
+  };
   if (lied) {
     const reason = claims.find((c) => c.type === "reason");
     const lie: Lie = {
@@ -772,7 +811,7 @@ const EXCUSE_WORDS: Record<ExcuseType, string> = {
 const whereWords = (w: Where) => (w === "outside" ? "outside" : `at the ${PLACES[w].name.toLowerCase()}`);
 
 // One receipt per lie, plus one for every further false claim in the same message.
-function judge(lie: Lie, all: Lie[], tasks: Task[], doneClaims?: ReadonlySet<string>): Receipt[] {
+function judge(lie: Lie, all: Lie[], tasks: Task[], doneClaims?: ReadonlySet<string>, week?: boolean): Receipt[] {
   const receipt = (verdict: Verdict, trustChange: number, claim: string, fact: string, quote?: string): Receipt => ({
     lieId: lie.id, personId: lie.personId, quote: quote || lie.text, claim, fact, verdict, trustChange,
   });
@@ -797,7 +836,7 @@ function judge(lie: Lie, all: Lie[], tasks: Task[], doneClaims?: ReadonlySet<str
 
   // A claim made true before the leak reached it is not held against the player.
   // A message costs trust once: if walk() already punished it in person, remaining false claims are 0-trust.
-  const held = heldClaims(lie, tasks);
+  const held = heldClaims(lie, tasks, week);
   const busted: Receipt[] = [];
   const subjects = new Set<string>();
   for (let i = 0; i < lie.claims.length; i++) {
@@ -870,7 +909,7 @@ function judge(lie: Lie, all: Lie[], tasks: Task[], doneClaims?: ReadonlySet<str
 export function reckon(s: GameState): { state: GameState; receipts: Receipt[] } {
   const receipts = s.lies.flatMap((l) => {
     const done = new Set(s.receipts.filter((r) => r.lieId === l.id).map((r) => r.claim));
-    return judge(l, s.lies, s.tasks, done);
+    return judge(l, s.lies, s.tasks, done, s.week);
   });
   const trust = receipts.reduce((t, r) => addTrust(t, r.personId, r.trustChange), s.trust);
   let over = s.over;
@@ -880,7 +919,7 @@ export function reckon(s: GameState): { state: GameState; receipts: Receipt[] } 
     state: {
       ...s,
       trust,
-      lies: s.lies.map((l) => (l.punished ? l : { ...l, punished: true, madeTrue: heldClaims(l, s.tasks) })),
+      lies: s.lies.map((l) => (l.punished ? l : { ...l, punished: true, madeTrue: heldClaims(l, s.tasks, s.week) })),
       chase: s.chase?.stage === "arrived" || s.minute < END_MINUTE - EPS ? s.chase : null,
       receipts: [...s.receipts, ...receipts],
       leakPending: false,

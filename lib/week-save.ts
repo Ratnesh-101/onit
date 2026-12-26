@@ -14,7 +14,7 @@ export interface StorageLike {
 }
 
 const TRUST_KEYS: readonly string[] = Object.keys(PEOPLE);
-const STEPS: readonly string[] = ["morning", "day", "night", "done"];
+const STEPS: readonly string[] = ["morning", "day", "leak", "duel", "night", "done"];
 const CARD_KINDS: readonly string[] = ["place", "done", "progress"];
 const CARD_STATES: readonly string[] = ["OPEN", "TRUE_NOW", "OWNED", "BUSTED"];
 const CURRENT_GAME_KEYS: readonly string[] = [
@@ -143,6 +143,48 @@ function isValidCard(value: unknown): value is Card {
   if (wasTrue !== undefined && typeof wasTrue !== "boolean") return false;
   const becameTrue = value["becameTrue"];
   if (becameTrue !== undefined && typeof becameTrue !== "boolean") return false;
+  const source = value["source"];
+  if (source !== undefined && (typeof source !== "string" || source.length === 0)) return false;
+  return true;
+}
+
+const RECEIPT_STRING_KEYS = ["lieId", "quote", "claim", "fact", "verdict"] as const;
+
+function isValidReceipt(value: unknown): boolean {
+  if (!isPlainObject(value)) return false;
+  for (const key of RECEIPT_STRING_KEYS) {
+    if (typeof value[key] !== "string") return false;
+  }
+  return isPersonId(value["personId"]) && typeof value["trustChange"] === "number" && Number.isFinite(value["trustChange"]);
+}
+
+function isValidLeak(value: unknown): boolean {
+  if (!isPlainObject(value)) return false;
+  const receipts = value["receipts"];
+  const lies = value["lies"];
+  if (!Array.isArray(receipts) || !receipts.every(isValidReceipt)) return false;
+  if (!Array.isArray(lies) || !lies.every(isPlainObject)) return false;
+  return true;
+}
+
+function isValidDuel(value: unknown): boolean {
+  if (!isPlainObject(value)) return false;
+  const keys = Object.getOwnPropertyNames(value);
+  if (keys.length !== 2) return false;
+  const left = value["left"];
+  const hp = value["hp"];
+  return (
+    typeof left === "number" && Number.isFinite(left) && left >= 0 &&
+    typeof hp === "number" && Number.isFinite(hp) && hp >= 0
+  );
+}
+
+function isValidRepairs(value: unknown): boolean {
+  if (!isPlainObject(value)) return false;
+  for (const key of Object.getOwnPropertyNames(value)) {
+    if (!isPersonId(key)) return false;
+    if (!isDayNumber(value[key])) return false;
+  }
   return true;
 }
 
@@ -225,6 +267,47 @@ export function parse(raw: string): { ok: true; week: Week } | { ok: false; reas
 
     const current = asDaySnapshot(root["current"]);
     if (current === undefined) return { ok: false, reason: "invalid-current" };
+
+    const leak = root["leak"];
+    if (root["step"] === "leak") {
+      if (!isValidLeak(leak)) return { ok: false, reason: "invalid-leak" };
+    } else if (leak !== undefined && leak !== null && !isValidLeak(leak)) {
+      return { ok: false, reason: "invalid-leak" };
+    }
+
+    const duel = root["duel"];
+    if (duel !== undefined && !isValidDuel(duel)) return { ok: false, reason: "invalid-duel" };
+
+    const report = root["report"];
+    if (report !== undefined && report !== null && !isPlainObject(report)) {
+      return { ok: false, reason: "invalid-report" };
+    }
+
+    const plays = root["plays"];
+    if (plays !== undefined && (!isFiniteInt(plays) || plays < 0 || plays > 5)) {
+      return { ok: false, reason: "invalid-plays" };
+    }
+
+    const paid = root["paid"];
+    if (
+      paid !== undefined &&
+      (!Array.isArray(paid) || paid.length > 500 || !paid.every((s) => typeof s === "string" && s.length > 0))
+    ) {
+      return { ok: false, reason: "invalid-paid" };
+    }
+
+    const repairs = root["repairs"];
+    if (repairs !== undefined && !isValidRepairs(repairs)) {
+      return { ok: false, reason: "invalid-repairs" };
+    }
+
+    const zeroTonight = root["zeroTonight"];
+    if (
+      zeroTonight !== undefined &&
+      (!Array.isArray(zeroTonight) || zeroTonight.length > TRUST_KEYS.length || !zeroTonight.every(isPersonId))
+    ) {
+      return { ok: false, reason: "invalid-zero-tonight" };
+    }
 
     return { ok: true, week: root as unknown as Week };
   } catch {

@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 
-import { newWeek, startDay } from "../lib/week.ts";
+import { endDay, finishLeak, newWeek, startDay } from "../lib/week.ts";
 import type { Week } from "../lib/week.ts";
 import { SAVE_KEY, clear, load, parse, save, serialize } from "../lib/week-save.ts";
 import type { StorageLike } from "../lib/week-save.ts";
@@ -69,11 +69,48 @@ describe("parse(raw) — untrusted save", () => {
     assert.deepEqual(mid, started);
   });
 
-  test("accepts all four steps", () => {
+  test("accepts all six steps including leak and duel", () => {
     for (const step of ["morning", "day", "night", "done"]) {
       const out = accepts(serialize(week({ step })), `step ${step}`);
       assert.equal(out.step, step);
     }
+    const leak = accepts(serialize(week({ step: "leak", leak: { receipts: [], lies: [] } })), "step leak");
+    assert.equal(leak.step, "leak");
+    const duel = accepts(serialize(week({ step: "duel", duel: { left: 42.5, hp: 100 } })), "step duel");
+    assert.equal(duel.step, "duel");
+  });
+
+  test("roundtrips W3a fields (leak, duel, report, plays, paid, repairs, zeroTonight, source)", () => {
+    const start = startDay(newWeek(SEED));
+    const leaked = endDay(start.week, start.game);
+    const leakParsed = accepts(serialize(leaked), "roundtrip leak");
+    assert.deepEqual(leakParsed, leaked);
+
+    const dueled = { ...finishLeak(leaked), duel: { left: 30, hp: 80 } };
+    const duelParsed = accepts(serialize(dueled), "roundtrip duel");
+    assert.deepEqual(duelParsed, dueled);
+
+    const full = week({
+      day: 3,
+      plays: 2,
+      paid: ["1:lie-1"],
+      repairs: { [people[0]]: 2 },
+      zeroTonight: [people[1]],
+      report: { play: 1, seconds: 10 },
+      cards: [{ ...goodCard, source: "1:lie-1" }],
+    });
+    assert.deepEqual(accepts(serialize(full), "roundtrip full W3a"), full);
+  });
+
+  test("rejects corrupt W3a fields", () => {
+    rejects(craft((r) => { r.step = "leak"; }), "step leak missing leak");
+    rejects(craft((r) => { r.step = "leak"; r.leak = { receipts: "bad", lies: [] }; }), "corrupt leak");
+    rejects(craft((r) => { r.duel = { left: -1, hp: 5 }; }), "negative duel left");
+    rejects(craft((r) => { r.plays = 6; }), "plays > 5");
+    rejects(craft((r) => { r.paid = [""]; }), "empty paid source");
+    rejects(craft((r) => { r.repairs = { stranger: 2 }; }), "repairs unknown person");
+    rejects(craft((r) => { r.zeroTonight = ["stranger"]; }), "zeroTonight unknown person");
+    rejects(craft((r) => { r.cards = [{ ...goodCard, source: "" }]; }), "empty card source");
   });
 
   test("accepts a week carrying cards", () => {

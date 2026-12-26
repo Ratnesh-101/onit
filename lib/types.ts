@@ -148,6 +148,7 @@ export type GameState = {
   chases?: number; // people who have set off today (max 2)
   tutorial?: { worked: number; atDesk: boolean; released: boolean } | null; // first run only
   week?: boolean; // Finals Week W2 flag
+  favourUsed?: boolean; // Week mode only: today's honesty favour consumed
   trueClaims?: Lie[]; // checkable claims that were true all along (ledger parity without revealing lies)
 };
 

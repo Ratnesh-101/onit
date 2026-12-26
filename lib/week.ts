@@ -2,12 +2,15 @@
 // TS rules: explicit ".ts" import extensions, erasable syntax only.
 
 import { PEOPLE, PLACES, START_TRUST } from "./content.ts";
-import { newGame } from "./rules.ts";
+import { WEEK, newGame, reckon } from "./rules.ts";
 import { isCloseCall, isFalse, madeTrue } from "./campus/claims.ts";
 import { offlineReply } from "./offline.ts";
-import type { Claim, GameState, Lie, PersonId, Task, Where } from "./types.ts";
+import type { Claim, GameState, Lie, PersonId, Receipt, Task, Where } from "./types.ts";
 
-export type Step = "morning" | "day" | "night" | "done";
+// Until ./report.ts exists (then replace with: import type { ReportState } from "./report.ts";)
+export type ReportState = Record<string, unknown>;
+
+export type Step = "morning" | "day" | "leak" | "duel" | "night" | "done";
 export type CardKind = "place" | "done" | "progress";
 export type CardState = "OPEN" | "TRUE_NOW" | "OWNED" | "BUSTED";
 
@@ -24,6 +27,7 @@ export type Card = {
   knownBy: PersonId[];
   wasTrue: boolean;
   becameTrue?: boolean;
+  source?: string;
   claim?: Claim;
   snapshotTruth?: { actualPlace: Where; doneTaskIds: string[]; taskProgress?: number };
 };
@@ -45,7 +49,18 @@ export type Week = {
   morning: { trust: Record<PersonId, number>; cards: Card[] };
   current: DaySnapshot | null;
   retries?: number; // how often today was lost and replayed
+  leak?: { receipts: Receipt[]; lies: Lie[] } | null;
+  duel?: { left: number; hp: number };
+  report?: ReportState | null;
+  plays?: number;
+  paid?: string[];
+  repairs?: Partial<Record<PersonId, number>>;
+  zeroTonight?: PersonId[];
 };
+
+export function sourceKey(lieId: string, day: number): string {
+  return `${day}:${lieId}`;
+}
 
 export type CheckResult = {
   cardId: string;
@@ -207,6 +222,7 @@ export function checks(w: Week): { week: Week; results: CheckResult[] } {
   const next = deepClone(w);
   const tasks: Task[] = next.current?.game.tasks ?? [];
   const preTrust: Record<PersonId, number> = { ...next.trust };
+  const paid = new Set(next.paid ?? []);
 
   for (const card of next.cards) {
     if (card.state !== "OPEN" || card.checkDay !== next.day) continue;
@@ -226,15 +242,27 @@ export function checks(w: Week): { week: Week; results: CheckResult[] } {
       });
     } else {
       card.state = "BUSTED";
-      next.trust[card.checkBy] = clamp100((next.trust[card.checkBy] ?? 0) - 30);
-      results.push({
-        cardId: card.id,
-        state: card.state,
-        trustChange: -30,
-        text: `${PEOPLE[card.checkBy].name} checked. It didn't hold up. -30 trust.`,
-      });
+      if (card.source && paid.has(card.source)) {
+        results.push({
+          cardId: card.id,
+          state: card.state,
+          trustChange: 0,
+          text: `${PEOPLE[card.checkBy].name} checked. Already settled.`,
+        });
+      } else {
+        next.trust[card.checkBy] = clamp100((next.trust[card.checkBy] ?? 0) - 30);
+        if (card.source) paid.add(card.source);
+        results.push({
+          cardId: card.id,
+          state: card.state,
+          trustChange: -30,
+          text: `${PEOPLE[card.checkBy].name} checked. It didn't hold up. -30 trust.`,
+        });
+      }
     }
   }
+
+  if (paid.size > 0) next.paid = [...paid];
 
   // If this morning's check charges wiped everyone out, refund them (keeping card states)
   // so the day can still be played without an unrecoverable loop.
@@ -277,21 +305,50 @@ export function own(
   const cost = diff <= 0 ? 5 : diff === 1 ? 10 : 20;
   next.trust[target.heardBy] = clamp100((next.trust[target.heardBy] ?? 0) - cost);
   target.state = "OWNED";
+  if (target.source) {
+    const paid = new Set(next.paid ?? []);
+    paid.add(target.source);
+    next.paid = [...paid];
+  }
   return { week: next, ok: true, cost, reply: OWN_REPLIES[target.heardBy] ?? r.reply };
 }
 
-/** Fold the played game back into the week: trust, new cards, cap 5, step "night". */
+/** Fold the played game back into the week: trust, new cards, cap 5, step "leak" (day 1) or "night". */
 export function endDay(w: Week, game: GameState): Week {
+  if ((w.step === "leak" && w.leak) || w.step === "night") return w;
+
   const next = deepClone(w);
+  const paid = new Set(next.paid ?? []);
+  const isMonday = next.day === 1;
+
+  let finalGame = game;
+  const exposedLieIds = new Set<string>();
+  const inPersonReceipts = (game.receipts ?? []).map((r) => ({ ...r, trustChange: 0 }));
+  for (const r of inPersonReceipts) {
+    paid.add(sourceKey(r.lieId, next.day));
+  }
+
+  if (isMonday) {
+    const reckoned = reckon({ ...game, week: true });
+    finalGame = reckoned.state;
+    const leakReceipts: Receipt[] = [...inPersonReceipts, ...reckoned.receipts];
+    next.leak = { receipts: leakReceipts, lies: deepClone(reckoned.state.lies) };
+    for (const r of leakReceipts) {
+      if (r.trustChange < 0 || r.verdict === "BUSTED" || r.verdict === "WIFI_AGAIN") {
+        exposedLieIds.add(r.lieId);
+        paid.add(sourceKey(r.lieId, next.day));
+      }
+    }
+  }
 
   for (const p of PEOPLE_IDS) {
-    const t = game.trust[p];
+    const t = finalGame.trust[p];
     if (typeof t === "number" && Number.isFinite(t)) {
       next.trust[p] = clamp100(t);
     }
   }
 
-  const receipts = game.receipts ?? [];
+  const receipts = finalGame.receipts ?? [];
   const bustedLieIds = new Set(receipts.filter((r) => r.verdict === "BUSTED").map((r) => r.lieId));
   const seen = new Set(next.cards.map((c) => cardKey(c.day, c.quote)));
 
@@ -306,12 +363,18 @@ export function endDay(w: Week, game: GameState): Week {
   const ingest = (entries: readonly Lie[], allTrueSource: boolean): void => {
     for (const lie of entries) {
       const caught = !allTrueSource && (lie.punished === true || bustedLieIds.has(lie.id));
-      for (const claim of lie.claims) {
+      if (caught) paid.add(sourceKey(lie.id, next.day));
+      const madeTrueIdx = new Set(lie.madeTrue ?? []);
+      const src = sourceKey(lie.id, next.day);
+      for (let i = 0; i < lie.claims.length; i++) {
+        const claim = lie.claims[i];
         if (claim.type !== "place" && claim.type !== "task_done" && claim.type !== "progress") continue;
         const quote = claim.quote || lie.text;
         const key = cardKey(next.day, quote);
+        const becameTrueNow = !allTrueSource && madeTrueIdx.has(i);
+        const wasExposed = !allTrueSource && (exposedLieIds.has(lie.id) || (!isMonday && caught));
         if (seen.has(key)) {
-          if (caught) {
+          if (wasExposed && !becameTrueNow) {
             const existing = next.cards.find((c) => c.day === next.day && c.quote === quote);
             if (existing && existing.state === "OPEN") existing.state = "BUSTED";
           }
@@ -323,6 +386,11 @@ export function endDay(w: Week, game: GameState): Week {
         const checkDay = Math.min(7, next.day + ((hash(next.seed, id) & 1) ? 2 : 1));
         const checkBy = PEOPLE_IDS[hash(next.seed, `${id}:by`) % PEOPLE_IDS.length];
         const wasTrue = allTrueSource || (!isFalse(claim, lie) && !isCloseCall(claim, lie));
+        const state: CardState = becameTrueNow
+          ? "TRUE_NOW"
+          : wasExposed && !wasTrue
+            ? "BUSTED"
+            : "OPEN";
         next.cards.push({
           id,
           day: next.day,
@@ -332,9 +400,11 @@ export function endDay(w: Week, game: GameState): Week {
           truth: truthSnapshotText(claim, lie),
           checkBy,
           checkDay,
-          state: caught ? "BUSTED" : "OPEN",
+          state,
           knownBy: [],
           wasTrue,
+          ...(becameTrueNow ? { becameTrue: true } : {}),
+          source: src,
           claim: deepClone(claim),
           snapshotTruth: {
             actualPlace: lie.actualPlace,
@@ -346,22 +416,77 @@ export function endDay(w: Week, game: GameState): Week {
     }
   };
 
-  ingest(game.lies ?? [], false);
-  ingest(game.trueClaims ?? [], true);
+  ingest(finalGame.lies ?? [], false);
+  ingest(finalGame.trueClaims ?? [], true);
 
   // Update becameTrue for all OPEN non-place cards against today's final tasks.
   for (const card of next.cards) {
     if (card.state === "OPEN" && !card.wasTrue && card.kind !== "place") {
-      if (isClaimMadeTrueNow(card, game.tasks)) {
+      if (isClaimMadeTrueNow(card, finalGame.tasks)) {
         card.becameTrue = true;
       }
     }
   }
 
+  if (paid.size > 0) next.paid = [...paid];
   capOpenCards(next);
-  next.step = "night";
+  next.step = isMonday ? "leak" : "night";
   next.current = null;
+  next.zeroTonight = PEOPLE_IDS.filter((p) => (next.trust[p] ?? 0) <= 0);
   return next;
+}
+
+/** Advance from Monday leak to the duel step. */
+export function finishLeak(w: Week): Week {
+  if (w.step !== "leak") return w;
+  return { ...deepClone(w), step: "duel" };
+}
+
+/** Advance from Monday duel to the night step (a lost duel costs nothing). */
+export function finishDuel(w: Week): Week {
+  if (w.step !== "duel") return w;
+  const next = deepClone(w);
+  delete next.duel;
+  next.step = "night";
+  return next;
+}
+
+/** People at 0 trust who have not had their one repair scene yet (day >= 2). */
+export function repairDue(w: Week): PersonId[] {
+  return PEOPLE_IDS.filter(
+    (p) => w.day >= 2 && (w.trust[p] ?? 0) <= 0 && w.repairs?.[p] === undefined,
+  );
+}
+
+/** One-time morning repair scene for someone at 0 trust. */
+export function repair(
+  w: Week,
+  person: PersonId,
+  text: string,
+): { week: Week; ok: boolean; reply: string } {
+  if (
+    w.step !== "morning" ||
+    w.day < 2 ||
+    (w.trust[person] ?? 0) > 0 ||
+    w.repairs?.[person] !== undefined
+  ) {
+    return { week: w, ok: false, reply: "Nothing to repair right now." };
+  }
+
+  if (text.trim().length === 0) {
+    return { week: w, ok: false, reply: "Say it out loud if you mean it." };
+  }
+
+  const r = offlineReply({ personId: person, taskId: "report", text, ask: "Say what happened." });
+  const next = deepClone(w);
+  next.repairs = { ...(next.repairs ?? {}), [person]: next.day };
+
+  if (r.tag === "honest") {
+    next.trust[person] = WEEK.REPAIR_TRUST;
+    next.morning = deepClone({ trust: next.trust, cards: next.cards });
+    return { week: next, ok: true, reply: OWN_REPLIES[person] ?? r.reply };
+  }
+  return { week: next, ok: false, reply: r.reply };
 }
 
 const MAX_RETRIES = 2;
@@ -387,6 +512,11 @@ export function sleep(w: Week): Week {
       next.retries = retries;
       next.trust = lift(next.morning.trust, RETRY_FLOOR);
       next.cards = deepClone(next.morning.cards);
+      if (next.paid) {
+        const prefix = `${next.day}:`;
+        next.paid = next.paid.filter((s) => !s.startsWith(prefix));
+      }
+      delete next.leak;
       next.morning = deepClone({ trust: next.trust, cards: next.cards });
       next.current = null;
       next.step = "morning";
@@ -419,6 +549,8 @@ export function sleep(w: Week): Week {
   } else {
     next.day += 1;
     next.step = "morning";
+    delete next.plays;
+    delete next.report;
     next.morning = deepClone({ trust: next.trust, cards: next.cards });
   }
   return next;

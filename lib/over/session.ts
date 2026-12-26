@@ -149,7 +149,8 @@ export function frame(
     && game.chase?.stage !== "coming"
     && !(game.tutorial && !game.tutorial.released)
     && !game.banner
-    && !hasUrgentDeadline(game);
+    && !hasUrgentDeadline(game)
+    && !game.week;
   const dt = (dtClamped / 1000) * (fast ? FAST_FORWARD : 1);
 
   return {

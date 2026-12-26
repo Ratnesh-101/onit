@@ -30,6 +30,10 @@ type Props = {
   tour?: TourProps;
   onQuit?: () => void;
   tasks?: { done: number; total: number };
+  duelHp?: number;
+  onHp?: (hp: number) => void;
+  onDuelEnd?: () => void;
+  onPauseChange?: (paused: boolean) => void;
 };
 type Verdict = { ok: boolean; quote: string; reason: string; offline: boolean };
 type Overlay = "none" | "truth" | "dead" | "win" | "card";
@@ -139,14 +143,26 @@ async function askJudge(answer: string, lie: LieCase | null): Promise<Verdict> {
   }
 }
 
-export default function BossFight({ setup, onDone, tour, onQuit, tasks }: Props) {
+export default function BossFight({ setup, onDone, tour, onQuit, tasks, duelHp, onHp, onDuelEnd, onPauseChange }: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const fightRef = useRef<Fight | null>(null);
-  if (fightRef.current === null) fightRef.current = createFight(setup);
+  if (fightRef.current === null) {
+    fightRef.current = createFight(setup);
+    if (setup.duel && duelHp != null) {
+      fightRef.current.boss.hp = Math.max(0, Math.min(fightRef.current.boss.maxHp, duelHp));
+    }
+  }
 
   const setupRef = useRef(setup);
   const onDoneRef = useRef(onDone);
   onDoneRef.current = onDone;
+  const onHpRef = useRef(onHp);
+  onHpRef.current = onHp;
+  const onDuelEndRef = useRef(onDuelEnd);
+  onDuelEndRef.current = onDuelEnd;
+  const onPauseChangeRef = useRef(onPauseChange);
+  onPauseChangeRef.current = onPauseChange;
+  const duelEndedRef = useRef(false);
   const tourRef = useRef(tour);
   tourRef.current = tour;
   const submittedRef = useRef(""); // what the person actually sent in this truth break
@@ -240,6 +256,7 @@ export default function BossFight({ setup, onDone, tour, onQuit, tasks }: Props)
     edges.current = { jump: false, slash: false, dash: false, chai: false };
     pausedRef.current = on;
     setPaused(on);
+    onPauseChangeRef.current?.(on);
   }
 
   // never during a truth break, a death, the kneel, the win card or loading
@@ -332,6 +349,14 @@ export default function BossFight({ setup, onDone, tour, onQuit, tasks }: Props)
     };
 
     const onMode = (f: Fight, now: number) => {
+      if (setupRef.current.duel && (f.mode === "dead" || f.mode === "won")) {
+        setOverlay("none");
+        if (!duelEndedRef.current) {
+          duelEndedRef.current = true;
+          onDuelEndRef.current?.();
+        }
+        return;
+      }
       setMood(fightMood(f.mode)); // the song plays on through a death, a retry and a truth break
       if (f.mode === "truth") {
         keys.current = { left: false, right: false, down: false, jumpHeld: false };
@@ -553,7 +578,11 @@ export default function BossFight({ setup, onDone, tour, onQuit, tasks }: Props)
         );
       }
 
-      if (f.mode === "dead" && now >= retryAt.current) {
+      if (setupRef.current.duel) {
+        onHpRef.current?.(f.boss.hp);
+      }
+
+      if (!setupRef.current.duel && f.mode === "dead" && now >= retryAt.current) {
         const b = bonusFor(deaths.current);
         resetFightFx();
         const nextSetup = withCheckpoint(setupRef.current, f.boss);

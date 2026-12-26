@@ -4,8 +4,8 @@
 
 import { BOSS_FLAGS } from "./flags.ts";
 import { ARENA, BOSS, CHAI_BY_FOOD, DAMAGE_BY_STRENGTH, HEARTS_BY_FOOD, HZ, P, WEAPONS } from "./contract.ts";
-import type { Boss, Fight, FightSetup, Hazard, Input, Player, Rect } from "./contract.ts";
-import { bossStep } from "./ai.ts";
+import type { Attack, Boss, Fight, FightSetup, Hazard, Input, Player, Rect } from "./contract.ts";
+import { bossStep, startAttack } from "./ai.ts";
 
 const WAVE_SPEED = 520; // px/s
 const WAVE_LIFE = 1.5; // s
@@ -81,13 +81,28 @@ export function withCheckpoint(setup: FightSetup, prev: Boss): FightSetup {
   return { ...setup, restartTruthDone: Math.max(setup.restartTruthDone ?? 0, prev.truthDone) };
 }
 
+function duelRand(f: Fight): number {
+  f.rng = (f.rng + 0x6d2b79f5) | 0;
+  let t = Math.imul(f.rng ^ (f.rng >>> 15), 1 | f.rng);
+  t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+}
+
+function pickDuelAttack(f: Fight, attacks: Attack[]): Attack {
+  const h = f.boss.history;
+  const banned = h.length >= 2 && h[h.length - 1] === h[h.length - 2] ? h[h.length - 1] : null;
+  const filtered = attacks.length > 1 && banned ? attacks.filter((a) => a !== banned) : attacks;
+  const pool = filtered.length > 0 ? filtered : attacks;
+  return pool[Math.min(pool.length - 1, Math.floor(duelRand(f) * pool.length))];
+}
+
 export function createFight(setup: FightSetup): Fight {
   const food = setup.stats.food;
   const maxHearts = HEARTS_BY_FOOD[food] + Math.min(2, Math.max(0, setup.chaiBonus));
   const lieCount = Math.min(setup.lies.length, BOSS.maxLies);
   const maxHp = setup.bossHp ?? BOSS.baseHp + BOSS.hpPerLie * lieCount;
-  const truthDone = BOSS_FLAGS.checkpoints ? Math.max(0, Math.min(BOSS.truthAt.length, setup.restartTruthDone ?? 0)) : 0;
-  const hp = checkpointHp(maxHp, truthDone);
+  const truthDone = setup.duel ? BOSS.truthAt.length : (BOSS_FLAGS.checkpoints ? Math.max(0, Math.min(BOSS.truthAt.length, setup.restartTruthDone ?? 0)) : 0);
+  const hp = setup.duel ? maxHp : checkpointHp(maxHp, truthDone);
   const player: Player = {
     x: 200, y: ARENA.floorY, vx: 0, vy: 0, face: 1, grounded: true, duck: false, coyote: 0, buffer: 0,
     dash: 0, dashCd: 0, slash: 0, slashCd: 0, slashId: 0, iframes: 0, chaiT: 0,
@@ -321,6 +336,9 @@ export function step(f: Fight, input: Input, dt: number = 1 / HZ): void {
   }
 
   // boss brain: attacks, warnings, truth breaks
+  if (f.setup.duel && b.phase === "idle" && b.t > 0 && b.t <= dt && !f.coach?.hold && !f.coach?.next && f.setup.duel.attacks.length > 0) {
+    startAttack(f, pickDuelAttack(f, f.setup.duel.attacks));
+  }
   bossStep(f, dt);
   if (f.mode !== "fight") return;
 
