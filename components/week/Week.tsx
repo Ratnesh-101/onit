@@ -424,6 +424,8 @@ export default function WeekScreen() {
       current: null,
       trust: w.morning.trust,
       cards: w.morning.cards,
+      report: null,
+      plays: 0,
     });
   }, [enterDay]);
 

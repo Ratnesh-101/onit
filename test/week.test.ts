@@ -10,6 +10,7 @@ import type { GameState, PersonId, ReplyResult } from "../lib/types.ts";
 import { checks, endDay, finishDuel, finishLeak, newWeek, own, repair, repairDue, sleep, sourceKey, startDay } from "../lib/week.ts";
 import type { Week } from "../lib/week.ts";
 import { parse, serialize } from "../lib/week-save.ts";
+import { newReport } from "../lib/report.ts";
 import { createSession, frame } from "../lib/over/session.ts";
 import { MAPS } from "../lib/over/maps.ts";
 import { runWeek } from "../scripts/week-bot.ts";
@@ -553,5 +554,84 @@ describe("W3a — source dedup, Monday leak/duel, repair, favour, session", () =
     assert.equal(wAfter.favourUsed, true);
     assert.equal(wAfter.trust[prompt.personId], sAfter.trust[prompt.personId] + 3);
     assert.match(wAfter.lastFeedback?.text ?? "", /^Favour — /);
+  });
+
+  test("endDay() does not bust a wasTrue card on same-day quote collision", () => {
+    const start = startDay({ ...newWeek(7), day: 2 });
+    const trueLie = {
+      id: "lie-true",
+      at: 600,
+      personId: "iyer" as const,
+      taskId: "report" as const,
+      text: "at the hostel",
+      excuseType: null,
+      claims: [{ type: "place" as const, value: "hostel" as const, quote: "at the hostel" }],
+      actualPlace: "hostel" as const,
+      doneTaskIds: [],
+      punished: false,
+    };
+    const caughtFalseLie = {
+      id: "lie-false",
+      at: 610,
+      personId: "iyer" as const,
+      taskId: "report" as const,
+      text: "at the hostel",
+      excuseType: null,
+      claims: [{ type: "place" as const, value: "hostel" as const, quote: "at the hostel" }],
+      actualPlace: "outside" as const,
+      doneTaskIds: [],
+      punished: true,
+    };
+    const after = endDay(start.week, { ...start.game, lies: [trueLie, caughtFalseLie] });
+    const card = after.cards.find((c) => c.quote === "at the hostel");
+    assert.ok(card);
+    assert.equal(card.wasTrue, true);
+    assert.equal(card.state, "OPEN");
+  });
+
+  test("sleep() retry clears plays and report", () => {
+    const base = startDay(newWeek(9));
+    const ended = endDay(base.week, base.game);
+    const lost: Week = {
+      ...ended,
+      trust: { iyer: 0, kavya: 0, arjun: 0 },
+      plays: 5,
+      report: newReport(9, 0, false),
+    };
+    const retried = sleep(lost);
+    assert.equal(retried.step, "morning");
+    assert.equal(retried.retries, 1);
+    assert.equal(retried.plays, undefined);
+    assert.equal(retried.report, undefined);
+  });
+
+  test("own() rejects becameTrue cards and sleep() does not spread them", () => {
+    const w: Week = {
+      ...newWeek(11),
+      day: 1,
+      step: "night",
+      cards: [
+        {
+          id: "d1-lie-1",
+          day: 1,
+          quote: "report is done",
+          heardBy: "iyer",
+          kind: "done",
+          truth: "Not done",
+          checkBy: "kavya",
+          checkDay: 3,
+          state: "OPEN",
+          knownBy: [],
+          wasTrue: false,
+          becameTrue: true,
+        },
+      ],
+    };
+    const owned = own(w, "d1-lie-1", "Honestly I had not finished it");
+    assert.deepEqual([owned.ok, owned.cost], [false, 0]);
+    assert.equal(owned.week.trust.iyer, w.trust.iyer);
+
+    const slept = sleep(w);
+    assert.deepEqual(slept.cards[0].knownBy, []);
   });
 });

@@ -925,11 +925,15 @@ export default function Game({ week }: { week?: WeekDayProps }) {
     ? Math.round((reportTask.progress / reportTask.workMinutes) * 100)
     : 0;
 
+  const reportStateRef = useRef<ReportState | null>(reportState);
+  reportStateRef.current = reportState;
+
   const openReport = (rushed: boolean) => {
-    if (!week || !reportTask || reportTask.status !== "open" || reportState || game.over || plays >= 5) return;
+    if (!week || !reportTask || reportTask.status !== "open" || reportState || reportStateRef.current || game.over || plays >= 5) return;
     const next = newReport(game.seed + plays, plays, rushed);
     const nextPlays = plays + 1;
     setPlays(nextPlays);
+    reportStateRef.current = next;
     setReportState(next);
     week.onReportChange?.(next, nextPlays);
   };
@@ -940,7 +944,12 @@ export default function Game({ week }: { week?: WeekDayProps }) {
   };
 
   const handleReportReply = (text: string) => {
-    const res = offlineReply({ personId: "iyer", taskId: "report", text, ask: "How far?" });
+    const raw = offlineReply({ personId: "iyer", taskId: "report", text, ask: "How far?" });
+    const res = {
+      ...raw,
+      followup: false,
+      tag: raw.tag === "unclear" ? ("vague" as const) : raw.tag,
+    };
     said.current.push(text);
     setGame((g) =>
       g
@@ -965,6 +974,8 @@ export default function Game({ week }: { week?: WeekDayProps }) {
   };
 
   const handleReportDone = (finalState: ReportState) => {
+    if (!reportStateRef.current) return;
+    reportStateRef.current = null;
     const res = reportResult(finalState);
     setGame((g) => {
       if (!g) return g;

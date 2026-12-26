@@ -56,6 +56,8 @@ export default function Report({
 
   const inputRef = useRef<HTMLInputElement | null>(null);
   const fxTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const doneRef = useRef(false);
+  const repliedRef = useRef(false);
 
   const pct = clamp(Math.round(Number.isFinite(percent) ? percent : 0), 0, 100);
 
@@ -135,8 +137,10 @@ export default function Report({
   }, [promptOpen]);
 
   const send = (raw: string) => {
+    if (repliedRef.current || stateRef.current.replied) return;
     const text = raw.trim();
     if (text === "") return;
+    repliedRef.current = true;
     onReply(text);
     onChange(markReplied(state));
     setDraft("");
@@ -170,7 +174,7 @@ export default function Report({
             type="button"
             className={styles.sentence}
             style={{
-              left: `${clamp(sn.x * 100, 22, 78)}%`,
+              left: `${clamp(sn.x * 100, 28, 72)}%`,
               top: `${clamp(sn.y * 84 + 8, 8, 92)}%`,
             }}
             onClick={() => doSlash(state, sn.id)}
@@ -206,7 +210,15 @@ export default function Report({
               <p className={styles.doneLine}>
                 time: <b>{Math.round(res.seconds)}s</b>
               </p>
-              <button type="button" className={styles.continue} onClick={() => onDone(state)}>
+              <button
+                type="button"
+                className={styles.continue}
+                onClick={() => {
+                  if (doneRef.current) return;
+                  doneRef.current = true;
+                  onDone(state);
+                }}
+              >
                 Continue
               </button>
             </div>

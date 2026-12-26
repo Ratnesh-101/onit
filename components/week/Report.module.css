@@ -117,7 +117,7 @@
 .sentence {
   position: absolute;
   transform: translate(-50%, -50%);
-  max-width: 78%;
+  max-width: 56%;
   min-height: 44px;
   min-width: 44px;
   padding: 8px 12px;

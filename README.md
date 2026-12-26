@@ -48,6 +48,7 @@ Status: the day, the typed replies, the leak, the receipts, and the Yes-Man boss
 
 - NORMAL now always opens with the intro. Esc skips it.
 - Finals week, first stage (not live yet, behind `?week=1`): a ledger of what you told them, trust that carries over between days, and a saved week.
+- Finals week, Monday (not live yet, behind `?week=1`): the group chat leak in the evening, the report as playable work, a 60-second duel at night, one favour a day for an honest reply, and a repair scene for someone who stopped replying.
 
 
 ## 90-second story

@@ -285,7 +285,7 @@ export function own(
     return { week: w, ok: false, cost: 0, reply: "You can't own that right now." };
   }
 
-  if (card.wasTrue) {
+  if (card.wasTrue || card.becameTrue) {
     return { week: w, ok: false, cost: 0, reply: "That one was true. There is nothing to own." };
   }
 
@@ -376,7 +376,7 @@ export function endDay(w: Week, game: GameState): Week {
         if (seen.has(key)) {
           if (wasExposed && !becameTrueNow) {
             const existing = next.cards.find((c) => c.day === next.day && c.quote === quote);
-            if (existing && existing.state === "OPEN") existing.state = "BUSTED";
+            if (existing && existing.state === "OPEN" && !existing.wasTrue && !existing.becameTrue) existing.state = "BUSTED";
           }
           continue;
         }
@@ -517,6 +517,8 @@ export function sleep(w: Week): Week {
         next.paid = next.paid.filter((s) => !s.startsWith(prefix));
       }
       delete next.leak;
+      delete next.plays;
+      delete next.report;
       next.morning = deepClone({ trust: next.trust, cards: next.cards });
       next.current = null;
       next.step = "morning";
@@ -528,7 +530,11 @@ export function sleep(w: Week): Week {
   delete next.retries;
 
   const spread = next.cards.find(
-    (c) => c.state === "OPEN" && !c.wasTrue && PEOPLE_IDS.some((p) => p !== c.heardBy && !c.knownBy.includes(p)),
+    (c) =>
+      c.state === "OPEN" &&
+      !c.wasTrue &&
+      !c.becameTrue &&
+      PEOPLE_IDS.some((p) => p !== c.heardBy && !c.knownBy.includes(p)),
   );
   if (spread) {
     const fresh = PEOPLE_IDS.filter((p) => p !== spread.heardBy && !spread.knownBy.includes(p));
