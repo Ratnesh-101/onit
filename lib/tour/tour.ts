@@ -82,5 +82,6 @@ export function tourSetup(lie: LieCase): FightSetup {
     chaiBonus: 0,
     seed: SEED,
     bossHp: 50,
+    basic: true, // the story keeps the basic attacks only
   };
 }

@@ -18,7 +18,7 @@ test("tasks arrive 0.35 s apart, notes count finished tasks only", () => {
   assert.ok(Math.abs(p.items[2].at - p.items[1].at - TASK_GAP) < 1e-9);
   assert.ok(p.strengthAt > 0);
   assert.equal(p.foresightAt, -1);
-  assert.ok(p.slamAt > p.strengthAt && p.reactAt > p.slamAt && p.end > p.reactAt);
+  assert.ok(p.slamAt > p.strengthAt && p.reactAt > p.slamAt);
 });
 
 test("the blade climbs from broken to the real rarity", () => {

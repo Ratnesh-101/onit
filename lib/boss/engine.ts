@@ -3,9 +3,23 @@
 // Boss position convention: boss.x = centre x, boss.y = feet y (same as the player).
 
 import { BOSS_FLAGS } from "./flags.ts";
-import { ARENA, BOSS, CHAI_BY_FOOD, DAMAGE_BY_STRENGTH, HEARTS_BY_FOOD, HZ, P, WEAPONS } from "./contract.ts";
+import { FLAGS } from "../flags.ts";
+import { ARENA, BOSS, CHAI_BY_FOOD, DAMAGE_BY_STRENGTH, HEARTS_BY_FOOD, HZ, P, TWO, WEAPONS } from "./contract.ts";
 import type { Boss, Fight, FightSetup, Hazard, Input, Player, Rect } from "./contract.ts";
-import { bossStep } from "./ai.ts";
+import { bossStep, twoBars } from "./ai.ts";
+import { startUlt, stepUlt } from "./ult.ts";
+import {
+  isFacingHazard,
+  isParryable,
+  judge,
+  PARRY,
+  PARRY_SIGNAL_AT,
+  pickParryTarget,
+  reverseHazard,
+  timeToHit,
+} from "./parry.ts";
+import { addSmile, createSmile, isSmileActive, smileDamageMultiplier, stepSmile } from "./smile.ts";
+import type { SmileEvent } from "./smile.ts";
 
 const WAVE_SPEED = 520; // px/s
 const WAVE_LIFE = 1.5; // s
@@ -78,6 +92,16 @@ export function checkpointHp(maxHp: number, truthDone: number): number {
 /** Returns a setup that preserves the highest truth-break checkpoint reached. */
 export function withCheckpoint(setup: FightSetup, prev: Boss): FightSetup {
   if (!BOSS_FLAGS.checkpoints) return setup;
+  // two bars: die in bar 2 and it restarts at the health it had when it began (40% after truth break 2)
+  if (prev.bar === 2) {
+    // die during the final attack and it restarts there: never back to bar 2
+    const atUltimate = prev.phase === "ult" || setup.atUltimate === true;
+    return {
+      ...setup, startHp: undefined, bar: 2, bar2Frac: prev.refill ?? 1, restartTruthDone: prev.truthDone, seenBreak: true,
+      atUltimate, ultMisses: prev.ultMisses ?? 0,
+    };
+  }
+  if (setup.startHp !== undefined) setup = { ...setup, startHp: undefined };
   return { ...setup, restartTruthDone: Math.max(setup.restartTruthDone ?? 0, prev.truthDone) };
 }
 
@@ -85,22 +109,41 @@ export function createFight(setup: FightSetup): Fight {
   const food = setup.stats.food;
   const maxHearts = HEARTS_BY_FOOD[food] + Math.min(2, Math.max(0, setup.chaiBonus));
   const lieCount = Math.min(setup.lies.length, BOSS.maxLies);
-  const maxHp = setup.bossHp ?? BOSS.baseHp + BOSS.hpPerLie * lieCount;
-  const truthDone = BOSS_FLAGS.checkpoints ? Math.max(0, Math.min(BOSS.truthAt.length, setup.restartTruthDone ?? 0)) : 0;
-  const hp = checkpointHp(maxHp, truthDone);
+  let total = setup.bossHp ?? BOSS.baseHp + BOSS.hpPerLie * lieCount + (BOSS.hpByWeapon[setup.weapon] ?? 0);
+  let maxHp = total;
+  let truthDone = BOSS_FLAGS.checkpoints ? Math.max(0, Math.min(BOSS.truthAt.length, setup.restartTruthDone ?? 0)) : 0;
+  let hp = checkpointHp(maxHp, truthDone);
+  const two = twoBars({ setup } as Fight);
+  const toUlt = two && BOSS_FLAGS.ULTIMATE && setup.atUltimate === true;
+  const bar: 1 | 2 = two && (setup.bar === 2 || toUlt) ? 2 : 1;
+  const refill = setup.bar2Frac ?? 1;
+  if (two) {
+    total = setup.bossHp ?? Math.round(total * TWO.hp);
+    const first = Math.round(total * TWO.bar1);
+    maxHp = bar === 1 ? first : total - first;
+    truthDone = bar === 1 ? 0 : Math.max(1, truthDone);
+    hp = bar === 1 ? maxHp : Math.ceil(maxHp * (truthDone >= 2 ? TWO.break2At : refill));
+    if (setup.startHp !== undefined) hp = Math.max(1, Math.min(maxHp, setup.startHp));
+  }
   const player: Player = {
     x: 200, y: ARENA.floorY, vx: 0, vy: 0, face: 1, grounded: true, duck: false, coyote: 0, buffer: 0,
-    dash: 0, dashCd: 0, slash: 0, slashCd: 0, slashId: 0, iframes: 0, chaiT: 0,
+    dash: 0, dashCd: 0, slash: 0, slashCd: 0, slashId: 0, iframes: 0, chaiT: 0, parrySafe: 0,
     hearts: maxHearts, maxHearts, chai: CHAI_BY_FOOD[food], hits: 0,
   };
   const boss: Boss = {
     x: 760, y: ARENA.floorY, face: -1, hp, maxHp, attack: null, phase: "idle",
-    t: 0, history: [], truthDone, hitBy: -1,
+    t: 0, history: [], truthDone, hitBy: -1, bar, total, refill, ultMisses: setup.ultMisses ?? 0,
   };
-  return {
+  const f: Fight = {
     setup, mode: "fight", time: 0, freeze: 0, rng: (setup.seed >>> 0) || 1, nextId: 1,
     player, boss, hazards: [], waves: [], events: [], truthIndex: -1,
+    smile: createSmile(), lastJAt: -Infinity, parryStreak: 0, cornerTime: 0, cornerSide: 0,
   };
+  if (toUlt) {
+    boss.truthDone = 2;
+    startUlt(f, true);
+  }
+  return f;
 }
 
 function onSupport(p: Player): boolean {
@@ -111,13 +154,25 @@ function onSupport(p: Player): boolean {
   return false;
 }
 
+function applySmile(f: Fight, event: SmileEvent, active: boolean): void {
+  if (!active || f.boss.phase === "down" || f.boss.phase === "ult") return;
+  const sm = addSmile(f.smile ?? createSmile(), event, active);
+  f.smile = sm.state;
+  if (sm.cracked) f.events.push({ type: "smileCrack" });
+}
+
 // Returns true when the hit landed. One call = at most one heart; iframes block the rest.
-function hurtPlayer(f: Fight): boolean {
+function hurtPlayer(f: Fight, h?: Hazard): boolean {
   const p = f.player;
+  if (FLAGS.PARRY_ON && (p.parrySafe ?? 0) > 0) return false;
   if (p.iframes > 0 || p.dash > 0 || f.mode !== "fight") return false;
   p.hearts -= 1;
   p.iframes = P.iframes;
   p.chaiT = 0; // a hit spills the chai
+  if (FLAGS.PARRY_ON) {
+    f.parryStreak = 0;
+    if (h) f.lastHurt = { at: f.time, hazard: { ...h, rect: { ...h.rect } }, x: p.x, face: p.face };
+  }
   f.events.push({ type: "hurt" });
   if (p.hearts <= 0) {
     p.hearts = 0;
@@ -128,22 +183,59 @@ function hurtPlayer(f: Fight): boolean {
 }
 
 // Boss takes damage once per id (slashId). id null = no per-slash guard (waves, reflected excuses).
-function applyBossDamage(f: Fight, dmg: number, id: number | null): boolean {
+function applyBossDamage(f: Fight, rawDmg: number, id: number | null): boolean {
   const b = f.boss;
+  if (b.phase === "down" || b.phase === "ult") {
+    // nothing hurts him now: one dull sound per slash or dash
+    if (id === null || b.hitBy !== id) f.events.push({ type: "dull" });
+    if (id !== null) b.hitBy = id;
+    return false;
+  }
   if (b.phase === "kneel" || b.hp <= 0) return false;
   if (id !== null) {
     if (b.hitBy === id) return false;
     b.hitBy = id;
   }
+  const dmg = FLAGS.PARRY_ON && !f.setup.basic
+    ? rawDmg * smileDamageMultiplier(f.smile ?? createSmile(), isSmileActive(f.mode, b.phase))
+    : rawDmg;
   b.hp = Math.max(0, b.hp - dmg);
   f.events.push({ type: "hit" });
   if (b.hp <= 0) {
     b.hp = 0;
-    b.phase = "kneel";
-    b.attack = null;
-    b.t = 0;
+    if (twoBars(f) && b.bar === 1) startBreak(f);
+    else if (twoBars(f) && BOSS_FLAGS.ULTIMATE) startUlt(f);
+    else {
+      b.phase = "kneel";
+      b.attack = null;
+      b.t = 0;
+    }
   }
   return true;
+}
+
+// Bar 1 is gone: every attack, wave and timer of it goes with it, so nothing carries into bar 2.
+function startBreak(f: Fight): void {
+  const b = f.boss;
+  clearAttacks(f);
+  b.phase = "down";
+  f.down = { stage: "slow", t: 0, len: f.setup.seenBreak ? TWO.retryS : TWO.beats.resume, beat: 0 };
+  f.events.push({ type: "break" });
+}
+
+function clearAttacks(f: Fight): void {
+  const b = f.boss;
+  f.hazards.length = 0;
+  f.waves.length = 0;
+  b.attack = null;
+  b.t = 0;
+  b.pending = [];
+  b.chain = false;
+  f.clone = undefined;
+  f.lastHurt = undefined;
+  f.parryStreak = 0;
+  f.cornerTime = 0;
+  f.smile = createSmile();
 }
 
 function waveEvery(weapon: FightSetup["weapon"]): number {
@@ -155,7 +247,7 @@ function waveEvery(weapon: FightSetup["weapon"]): number {
 function maybeFireWave(f: Fight): void {
   const every = waveEvery(f.setup.weapon);
   const p = f.player;
-  if (every === 0 || p.hits % every !== 0) return;
+  if (every === 0 || p.hits % every !== 0 || f.boss.phase === "down" || f.boss.phase === "ult") return;
   const cy = p.y - P.h * 0.6 - WAVE_H / 2;
   f.waves.push({
     rect: { x: p.x + p.face * 18 - WAVE_W / 2, y: cy, w: WAVE_W, h: WAVE_H },
@@ -171,13 +263,25 @@ export function step(f: Fight, input: Input, dt: number = 1 / HZ): void {
   const p = f.player;
   const b = f.boss;
 
-  f.events.length = 0; // events hold what happened during this step
+  f.events.length = 0; // events hold what happened during this step, and at a verdict just before it
+  if (f.carry) {
+    f.events.push(...f.carry);
+    f.carry = undefined;
+  }
   if (input.jump) p.buffer = P.buffer;
   if (f.freeze > 0) {
     f.freeze = tick(f.freeze, dt);
     return;
   }
   f.time += dt;
+  const realDt = dt;
+  if (f.down?.stage === "slow" && !f.setup.reducedMotion) dt *= TWO.slowScale; // the player is in slow motion too
+
+  // final attack: the player only stands (or is walked) and presses J
+  if (b.phase === "ult") {
+    stepUlt(f, input, dt);
+    return;
+  }
 
   // timers
   p.buffer = tick(p.buffer, dt);
@@ -187,6 +291,19 @@ export function step(f: Fight, input: Input, dt: number = 1 / HZ): void {
   p.slash = tick(p.slash, dt);
   p.slashCd = tick(p.slashCd, dt);
   p.iframes = tick(p.iframes, dt);
+  if (FLAGS.PARRY_ON) p.parrySafe = tick(p.parrySafe ?? 0, dt);
+
+  const smileActive = FLAGS.PARRY_ON && !f.setup.basic && isSmileActive(f.mode, b.phase);
+  f.smile = stepSmile(f.smile ?? createSmile(), dt, smileActive);
+
+  if (FLAGS.PARRY_ON && b.phase !== "recover" && b.phase !== "kneel" && b.phase !== "down") {
+    const side: -1 | 0 | 1 = p.x <= 80 ? -1 : p.x >= 880 ? 1 : 0;
+    if (side !== 0 && side === f.cornerSide) f.cornerTime = (f.cornerTime ?? 0) + dt;
+    else {
+      f.cornerTime = 0;
+      f.cornerSide = side;
+    }
+  }
 
   const ducking = input.down && p.grounded && p.dash <= 0 && p.chaiT <= 0;
 
@@ -280,11 +397,61 @@ export function step(f: Fight, input: Input, dt: number = 1 / HZ): void {
     f.events.push({ type: "win" });
     return;
   }
-  if (input.slash && p.slashCd <= 0 && p.dash <= 0 && !channeling) {
-    p.slash = P.slashActive;
-    p.slashCd = P.slashEvery;
-    p.slashId += 1;
-    f.events.push({ type: "slash" });
+  if (input.slash && !channeling) {
+    if (FLAGS.PARRY_ON) {
+      const secondsSinceLastJ = f.time - (f.lastJAt ?? -Infinity);
+      f.lastJAt = f.time;
+      const target = pickParryTarget(playerRect(p), p.x, p.face, f.hazards, dt);
+      let hazard: Hazard | null = target ? target.hazard : null;
+      let t: number | null = target ? target.timeToHit : null;
+
+      if (
+        f.lastHurt !== undefined &&
+        (target === null || target.timeToHit > PARRY.good || target.hazard.id === f.lastHurt.hazard.id)
+      ) {
+        const lh = f.lastHurt;
+        const since = f.time - lh.at;
+        if (since <= PARRY.late + 1e-9 && isParryable(lh.hazard) && isFacingHazard(p.x, p.face, lh.hazard)) {
+          hazard = target && target.hazard.id === lh.hazard.id ? target.hazard : lh.hazard;
+          t = -since;
+        }
+      }
+
+      const outcome = judge(t, secondsSinceLastJ, true, p.dash > 0);
+      if (hazard !== null && (outcome === "parry" || outcome === "perfect")) {
+        const late = t !== null && t < 0;
+        const rev = reverseHazard(hazard, outcome, b, f.mode);
+        rev.hazard.parryDamage = rev.damage;
+        const idx = f.hazards.indexOf(hazard);
+        if (idx >= 0) f.hazards[idx] = rev.hazard;
+        else f.hazards.push(rev.hazard);
+
+        p.parrySafe = PARRY.safe;
+        f.freeze = f.setup.reducedMotion ? 0 : (outcome === "perfect" ? 0.10 : 0.05);
+        p.slash = P.slashActive;
+        p.slashId += 1;
+        b.hitBy = p.slashId; // visual-only slash on parry does not double-hit the boss
+        f.parryStreak = (f.parryStreak ?? 0) + 1;
+        applySmile(f, outcome, smileActive);
+        f.events.push({ type: "parry", outcome, x: p.x + p.face * 20, y: p.y - 40, late });
+
+        if (late) {
+          p.hearts = Math.min(p.maxHearts, p.hearts + 1);
+          p.iframes = 0;
+          f.lastHurt = undefined;
+        }
+      } else if (p.slashCd <= 0 && p.dash <= 0) {
+        p.slash = P.slashActive;
+        p.slashCd = P.slashEvery;
+        p.slashId += 1;
+        f.events.push({ type: "slash" });
+      }
+    } else if (p.slashCd <= 0 && p.dash <= 0) {
+      p.slash = P.slashActive;
+      p.slashCd = P.slashEvery;
+      p.slashId += 1;
+      f.events.push({ type: "slash" });
+    }
   }
 
   const weapon = f.setup.weapon;
@@ -308,7 +475,8 @@ export function step(f: Fight, input: Input, dt: number = 1 / HZ): void {
     }
     if (b.hitBy !== p.slashId && overlaps(sr, bossRect(b)) && applyBossDamage(f, dmg, p.slashId)) {
       p.hits += 1;
-      f.freeze = P.hitStop;
+      applySmile(f, "slash", smileActive);
+      f.freeze = f.setup.reducedMotion ? 0 : P.hitStop;
       maybeFireWave(f);
       sweep(f.hazards, (h) => h.life > 0);
       return; // hit-stop: the world waits one frame-set
@@ -321,7 +489,7 @@ export function step(f: Fight, input: Input, dt: number = 1 / HZ): void {
   }
 
   // boss brain: attacks, warnings, truth breaks
-  bossStep(f, dt);
+  bossStep(f, realDt);
   if (f.mode !== "fight") return;
 
   // motion: hazards are moved and aged by bossStep; only the blade's waves move here
@@ -339,19 +507,40 @@ export function step(f: Fight, input: Input, dt: number = 1 / HZ): void {
     }
   }
 
-  // reflected excuses hit the boss once, then are spent
+  // reflected excuses/hazards hit the boss once, then are spent
   for (const h of f.hazards) {
     if (h.reflected && h.life > 0 && overlaps(h.rect, bossRect(b))) {
-      applyBossDamage(f, P.reflectDamage, null);
+      const rDmg = h.parryDamage !== undefined ? h.parryDamage : P.reflectDamage;
+      applyBossDamage(f, rDmg, null);
+      if (h.parryDamage !== undefined) applySmile(f, "reversedHit", smileActive);
+      if (h.kind === "excuse" && h.text) f.events.push({ type: "shatter", quote: h.text });
       h.life = 0;
     }
   }
 
   // hazard contact (harmless while warning; reflected ones are harmless to the player)
   const pr = playerRect(p);
+  const parryShield = FLAGS.PARRY_ON && (p.parrySafe ?? 0) > 0;
   for (const h of f.hazards) {
     if (h.warn > 0 || h.reflected || h.life <= 0 || h.soft) continue;
-    if (!dashingAtStart && p.dash <= 0 && overlaps(pr, h.rect) && hurtPlayer(f)) break;
+    if (!parryShield && !dashingAtStart && p.dash <= 0 && overlaps(pr, h.rect) && hurtPlayer(f, h)) break;
+  }
+
+  if (FLAGS.PARRY_ON) {
+    for (const h of f.hazards) {
+      if (h.reflected || h.life <= 0 || h.soft) continue;
+      if (isParryable(h)) {
+        if (h.signalEmitted) continue;
+        const t = timeToHit(pr, h, dt);
+        if (t !== null && t <= PARRY_SIGNAL_AT) {
+          h.signalEmitted = true;
+          f.events.push({ type: "parrySignal", x: h.rect.x + h.rect.w / 2, y: h.rect.y + h.rect.h / 2 });
+        }
+      } else if (h.warn > 0 && !h.redWarnEmitted) {
+        h.redWarnEmitted = true;
+        f.events.push({ type: "redWarn", x: h.rect.x + h.rect.w / 2, y: h.rect.y + h.rect.h / 2 });
+      }
+    }
   }
 
   // boss body: solid, never hurts (see pushOutOfBoss). Every hurt comes from a hazard that can be seen coming.
@@ -363,10 +552,27 @@ export function step(f: Fight, input: Input, dt: number = 1 / HZ): void {
 // Called by ai.ts at truth thresholds (mode "truth") once the person has typed an answer.
 // ok: boss takes 8 and the quote shatters. Not ok: boss heals 4.
 // If the boss is at 0 HP after this, the fight ends with "won" (contract).
+// It runs between two steps, so its events are handed to the next step: otherwise that step would drop them.
 export function resolveTruth(f: Fight, ok: boolean): void {
   if (f.mode !== "truth") return;
+  const before = f.events.length;
+  settleTruth(f, ok);
+  // after a win nothing is stepped, so nothing would be dropped
+  if ((f.mode as Fight["mode"]) === "fight" && f.events.length > before) f.carry = f.events.slice(before);
+}
+
+function settleTruth(f: Fight, ok: boolean): void {
   const b = f.boss;
   const lie = f.truthIndex >= 0 ? f.setup.lies[f.truthIndex] : undefined;
+  if (f.down) {
+    // truth break 1 (bar 1 is gone): the answer only decides how full bar 2 comes back
+    b.refill = ok ? TWO.accepted : 1;
+    if (ok) f.events.push({ type: "shatter", quote: lie ? lie.quote : "" });
+    f.truthIndex = -1;
+    f.down = { ...f.down, stage: "beats", t: 0, beat: 0 };
+    f.mode = "fight";
+    return;
+  }
   if (ok) {
     b.hp = Math.max(0, b.hp - BOSS.truthDamage);
     f.events.push({ type: "shatter", quote: lie ? lie.quote : "" });
@@ -376,7 +582,10 @@ export function resolveTruth(f: Fight, ok: boolean): void {
   f.truthIndex = -1;
   b.attack = null;
   b.t = 0;
-  if (b.hp <= 0) {
+  if (b.hp <= 0 && twoBars(f) && BOSS_FLAGS.ULTIMATE) {
+    f.mode = "fight";
+    startUlt(f);
+  } else if (b.hp <= 0) {
     b.hp = 0;
     b.phase = "kneel";
     f.mode = "won";

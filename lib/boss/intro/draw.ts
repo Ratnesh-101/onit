@@ -1,8 +1,8 @@
 // Draws the film subtitles and the forging scene on the 960x540 canvas over the video.
 import { WEAPONS, type Rarity } from "../contract.ts";
-import { drawBlade } from "../art.ts";
-import { backOut, clamp01, easeIn, easeOut, lerp, reactionFor, slamText, span } from "./timeline.ts";
-import { CURSOR, FLY, bladeAt, type ForgePlan } from "./film.ts";
+import { drawBlade, drawBoss } from "../art.ts";
+import { backOut, clamp01, easeIn, easeOut, lerp, slamText, span } from "./timeline.ts";
+import { CURSOR, FLY, LAUGH, bladeAt, type ForgePlan } from "./film.ts";
 
 type Ctx = CanvasRenderingContext2D;
 
@@ -64,7 +64,31 @@ function sparks(c: Ctx, age: number, color: string, label: string, side: -1 | 1)
   c.restore();
 }
 
-export function drawForge(c: Ctx, t: number, plan: ForgePlan, weapon: Rarity, calm: boolean) {
+const BOSS_AT = { x: 780, y: 420, scale: 0.72 };
+const BOUNCE = 0.25; // seconds per shoulder bounce
+
+/** One "HA" per hit so far, each bigger than the last, in one centred row (960 wide). */
+export function laughWords(weapon: Rarity, since: number): { x: number; size: number }[] {
+  const hits = LAUGH[weapon]?.hits ?? [];
+  return hits
+    .map((at, i) => ({ at, x: 480 + (i - (hits.length - 1) / 2) * 120, size: 34 + i * 7 }))
+    .filter((w) => since >= w.at)
+    .map(({ x, size }) => ({ x, size }));
+}
+
+/** Pixels his shoulders are up: one bounce per hit. */
+export function laughBounce(weapon: Rarity, since: number): number {
+  let up = 0;
+  for (const at of LAUGH[weapon]?.hits ?? []) {
+    const u = (since - at) / BOUNCE;
+    if (u > 0 && u < 1) up = Math.max(up, Math.sin(u * Math.PI) * 14);
+  }
+  return up;
+}
+
+export type Reaction = { lineAt: number; caption: string };
+
+export function drawForge(c: Ctx, t: number, plan: ForgePlan, weapon: Rarity, calm: boolean, reaction?: Reaction) {
   c.fillStyle = "#000";
   c.fillRect(0, 0, 960, 540);
   const done = plan.items.filter((i) => i.done);
@@ -115,6 +139,11 @@ export function drawForge(c: Ctx, t: number, plan: ForgePlan, weapon: Rarity, ca
   if (plan.strengthAt >= 0) sparks(c, t - plan.strengthAt, "#ff9a3c", "STRENGTH", -1);
   if (plan.foresightAt >= 0) sparks(c, t - plan.foresightAt, "#5cc8ff", "FORESIGHT", 1);
 
+  // behind the weapon name, which reaches him when it is long
+  const since = t - plan.reactAt;
+  if (since >= 0 && reaction)
+    drawBoss(c, "idle", t, BOSS_AT.x, BOSS_AT.y - (calm ? 0 : laughBounce(weapon, since)), -1, false, 0, BOSS_AT.scale);
+
   const slam = t - plan.slamAt;
   if (slam >= 0) {
     const color = WEAPONS[weapon].color;
@@ -137,5 +166,19 @@ export function drawForge(c: Ctx, t: number, plan: ForgePlan, weapon: Rarity, ca
     c.fillText(slamText(weapon), 0, 0, 880);
     c.restore();
   }
-  if (t >= plan.reactAt) drawSubtitle(c, reactionFor(weapon).line);
+  if (since < 0 || !reaction) return;
+  if (t >= reaction.lineAt) return void drawSubtitle(c, reaction.caption);
+  c.save();
+  c.textAlign = "center";
+  c.textBaseline = "alphabetic";
+  c.lineJoin = "round";
+  c.strokeStyle = "rgba(0,0,0,.9)";
+  c.fillStyle = "#ffe08a";
+  for (const w of laughWords(weapon, since)) {
+    c.font = `900 ${w.size}px 'JetBrains Mono', monospace`;
+    c.lineWidth = w.size * 0.2;
+    c.strokeText("HA", w.x, 510);
+    c.fillText("HA", w.x, 510);
+  }
+  c.restore();
 }

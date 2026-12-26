@@ -1,11 +1,12 @@
 // The fight tutorial: "slow down, show one key". No DOM in here; BossFight draws what view() says.
 // Each lesson is taught once per player. Time scale is for the caller: step the fight with dt * scale.
+import { FLAGS } from "../flags.ts";
 import { ARENA, P } from "./contract.ts";
 import type { Fight, Hazard, LessonAttack, Rect } from "./contract.ts";
 
 export type Lesson = "move" | "hit" | LessonAttack;
 export type Action = "left" | "right" | "down" | "jump" | "slash" | "dash" | "chai" | "other";
-export const ATTACK_LESSONS: LessonAttack[] = ["text", "duck", "away", "jump"];
+export const ATTACK_LESSONS: LessonAttack[] = ["text", "duck", "away", "jump", "parry"];
 
 export const SLOW = 0.15;
 export const WAIT_SECONDS = 4; // no key: the lesson lets go, real time
@@ -15,8 +16,8 @@ export const TICK_SECONDS = 0.6;
 const MOVED = 24; // px
 const IN_REACH = 130; // px from the boss centre: any closer to him than this and a slash lands
 // seconds to impact: when the lesson starts, and where the world stops so the right key still works
-const START: Record<LessonAttack, number> = { text: 0.2, duck: 0.5, away: 0.45, jump: 0.2 };
-const STOP: Record<LessonAttack, number> = { text: 0.05, duck: 0.15, away: 0.25, jump: 0.12 };
+const START: Record<LessonAttack, number> = { text: 0.2, duck: 0.5, away: 0.45, jump: 0.2, parry: 0.2 };
+const STOP: Record<LessonAttack, number> = { text: 0.05, duck: 0.15, away: 0.25, jump: 0.12, parry: 0.08 };
 const EARLY = 1.5; // no slow-mo (autopilot, reduced motion): the keycap comes this early
 
 export type Memory = { done: Partial<Record<Lesson, boolean>>; shown: Partial<Record<Lesson, number>> };
@@ -131,7 +132,7 @@ export function timeToHit(h: Hazard, f: Fight): number {
 }
 
 function wants(f: Fight, lesson: LessonAttack): Action {
-  if (lesson === "text") return "slash";
+  if (lesson === "text" || lesson === "parry") return "slash";
   if (lesson === "duck") return "down";
   if (lesson === "jump") return "jump";
   return f.player.x - 100 >= 40 ? "left" : "right"; // away from the slam, and never into the boss or a wall
@@ -140,7 +141,12 @@ function wants(f: Fight, lesson: LessonAttack): Action {
 /** Call before each step: tells the boss to wait, or which lesson to set up next. */
 export function before(c: Coach, f: Fight): void {
   const done = c.mem.done;
-  const next = (c.story ? ["text" as const] : ATTACK_LESSONS).find((l) => !done[l]) ?? null;
+  const lessons: LessonAttack[] = c.story
+    ? ["text"]
+    : FLAGS.PARRY_ON
+      ? ATTACK_LESSONS
+      : ATTACK_LESSONS.filter((l) => l !== "parry");
+  const next = lessons.find((l) => !done[l]) ?? null;
   const hold = (!done.move || !done.hit) && !(c.moved && c.hit) && f.time < FIRST_ATTACK_BY;
   f.coach = hold || next ? { hold, next } : undefined;
 }
@@ -171,7 +177,8 @@ export function after(c: Coach, f: Fight, real: number): void {
 
   // until a lesson is taught, its attack cannot hurt
   if (slows(c)) for (const h of f.hazards) {
-    const l = lessonOf(h);
+    let l = lessonOf(h);
+    if (l === "text" && c.mem.done.text && !c.story && FLAGS.PARRY_ON && !c.mem.done.parry) l = "parry";
     if (l && !c.mem.done[l]) h.soft = true;
   }
 
@@ -185,6 +192,7 @@ export function after(c: Coach, f: Fight, real: number): void {
       end(c);
     } else if (slows(c)) {
       if (a.t >= WAIT_SECONDS) {
+        h.soft = true; // becomes harmless after 4s
         miss(c, a.lesson);
         end(c);
       } else if (tth <= STOP[a.lesson]) c.scale = 0;
@@ -196,7 +204,8 @@ export function after(c: Coach, f: Fight, real: number): void {
 
   let best: { h: Hazard; lesson: LessonAttack; tth: number } | null = null;
   for (const h of f.hazards) {
-    const lesson = lessonOf(h);
+    let lesson = lessonOf(h);
+    if (lesson === "text" && c.mem.done.text && !c.story && FLAGS.PARRY_ON && !c.mem.done.parry) lesson = "parry";
     if (!lesson || c.mem.done[lesson] || c.handled.has(h.id) || h.reflected || h.life <= 0) continue;
     // only the slam is taught while it is still a warning: it lands the moment the warning ends
     if (slows(c) && h.warn > 0 && lesson !== "away") continue;
@@ -234,6 +243,7 @@ export function press(c: Coach, f: Fight, act: Action): boolean {
     const p = f.player;
     if (act === "slash") {
       p.slashCd = 0;
+      if (a.lesson === "parry") f.lastJAt = undefined; // tutorial parry never fails due to calm cooldown
       if (h) p.face = h.rect.x + h.rect.w / 2 >= p.x ? 1 : -1;
     }
     const span = act === "down" ? 0.7 : act === "jump" ? 0.35 : 0.3;
@@ -247,7 +257,7 @@ export function press(c: Coach, f: Fight, act: Action): boolean {
 }
 
 export type View = { ok: boolean; lesson: Lesson | null; acts: Action[]; label: string };
-const LABEL: Record<LessonAttack, string> = { text: "SLASH", duck: "DUCK", away: "STEP", jump: "JUMP" };
+const LABEL: Record<LessonAttack, string> = { text: "SLASH", duck: "DUCK", away: "STEP", jump: "JUMP", parry: "PARRY" };
 
 /** The one prompt to show now, or null. */
 export function view(c: Coach, f: Fight): View | null {

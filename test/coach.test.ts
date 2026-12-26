@@ -87,7 +87,7 @@ test("correct key: in order text, duck, away, jump; the move happens and nothing
     assert.equal(c.scale, 1);
     assert.equal(view(c, f)!.ok, true);
     for (let i = 0; i < 12; i++) frame(c, f);
-    if (lesson === "text") assert.equal(f.hazards.filter((h) => h.kind === "excuse").length, texts - 1, "the text was cut");
+    if (lesson === "text" || lesson === "parry") assert.equal(f.hazards.filter((h) => h.kind === "excuse" && !h.reflected).length, texts - 1, "the text was cut or parried");
     if (lesson === "duck") assert.equal(f.player.duck, true);
     if (lesson === "away") assert.ok(Math.abs(f.player.x - x) > 40, "stepped away");
     if (lesson === "jump") assert.equal(f.player.grounded, false);
@@ -136,7 +136,7 @@ test("a death or a truth break drops the lesson without counting it", () => {
 });
 
 test("learned lessons never return and the fight is exactly the untaught one", () => {
-  const mem: Memory = { done: { move: true, hit: true, text: true, duck: true, away: true, jump: true }, shown: {} };
+  const mem: Memory = { done: { move: true, hit: true, text: true, duck: true, away: true, jump: true, parry: true }, shown: {} };
   const { f, c } = make({ mem });
   const plain = createFight(full);
   for (let i = 0; i < 1200; i++) {

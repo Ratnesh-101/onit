@@ -6,10 +6,11 @@
 // Safe to import and call on the server: nothing touches window or
 // AudioContext at module load, and nothing here throws.
 
-import type { Attack, FightEvent } from "./contract.ts";
+import type { BossAttack, FightEvent } from "./contract.ts";
 import { isMuted } from "../sound.ts";
 import { isMusicMuted, stopMusic } from "../music.ts";
 import { mixer, resume } from "../score.ts";
+import { parryCue } from "./parrysound.ts";
 
 type ActivePhase = 1 | 2 | 3;
 
@@ -85,6 +86,7 @@ function getContext(): any {
   }
 }
 
+// The shared context is managed by lib/score.ts (mixer()).
 // One tone with a short attack and release, so nothing clicks.
 function tone(c: any, dest: any, at: number, freq: number, dur: number, wave: any, peak: number, glideTo?: number): void {
   const o = c.createOscillator();
@@ -119,20 +121,20 @@ function noiseBurst(c: any, dest: any, at: number, dur: number, peak: number, fi
 }
 
 // Warning sounds: each attack has its own shape, so the player can tell them apart by ear.
-function warnSound(c: any, dest: any, t: number, attack: Attack): void {
+function warnSound(c: any, dest: any, t: number, attack: BossAttack): void {
   switch (attack) {
-    case "thumb": // deep thud
+    case "thumb": case "reschedule": // deep thud
       tone(c, dest, t, 110, 0.5, "sine", 0.35, 40);
       noiseBurst(c, dest, t, 0.12, 0.2, "lowpass", 400);
       break;
-    case "excuses": // two quick chirps
+    case "excuses": case "copy": // two quick chirps
       tone(c, dest, t, 1400, 0.07, "triangle", 0.12);
       tone(c, dest, t + 0.12, 1400, 0.07, "triangle", 0.12);
       break;
-    case "deadline": // ticking clock
+    case "deadline": case "calendar": // ticking clock
       for (let k = 0; k < 6; k++) tone(c, dest, t + k * 0.09, 2200, 0.02, "square", 0.05);
       break;
-    case "notify": // falling bell pair
+    case "notify": case "typing": // falling bell pair
       tone(c, dest, t, 1318.5, 0.18, "triangle", 0.14);
       tone(c, dest, t + 0.16, 987.8, 0.3, "triangle", 0.14);
       break;
@@ -350,6 +352,72 @@ export function sfx(e: FightEvent): void {
       case "shatter":
         noiseBurst(c, d, t, 0.2, SFX_PEAK, "highpass", 4000);
         tone(c, d, t, 2000, 0.15, "triangle", SFX_PEAK * 0.7, 800);
+        break;
+      case "break": // the floor drops out
+        tone(c, d, t, 220, 0.9, "sine", SFX_PEAK * 2, 40);
+        noiseBurst(c, d, t, 0.5, SFX_PEAK, "lowpass", 900);
+        break;
+      case "beat":
+        if (e.beat === "phone") {
+          for (const at of [0, 0.22]) tone(c, d, t + at, 150, 0.16, "square", SFX_PEAK);
+        } else if (e.beat === "typed") {
+          for (let k = 0; k < 4; k++) tone(c, d, t + k * 0.06, 1700 + k * 60, 0.025, "square", SFX_PEAK * 0.6);
+        } else if (e.beat === "refill") {
+          tone(c, d, t, 180, 0.8, "sawtooth", SFX_PEAK, 1100);
+          tone(c, d, t, 360, 0.8, "triangle", SFX_PEAK, 2200);
+        }
+        break;
+      case "dull":
+        tone(c, d, t, 110, 0.07, "sine", SFX_PEAK * 1.5, 70);
+        break;
+      case "clone":
+        if (e.what === "in") tone(c, d, t, 90, 0.5, "sawtooth", SFX_PEAK, 260);
+        else if (e.what === "out") tone(c, d, t, 260, 0.35, "triangle", SFX_PEAK, 60);
+        else noiseBurst(c, d, t, 0.15, SFX_PEAK, "bandpass", 900);
+        break;
+      case "ult":
+        switch (e.beat) {
+          case "stop":
+            tone(c, d, t, 70, 1.2, "sine", SFX_PEAK * 2, 35);
+            break;
+          case "charge":
+            tone(c, d, t, 80, 2.4, "sawtooth", SFX_PEAK, 640);
+            break;
+          case "throw":
+            noiseBurst(c, d, t, 0.3, SFX_PEAK, "bandpass", 1400);
+            break;
+          case "thud":
+            tone(c, d, t, 130, 0.18, "sine", 0.3, 45);
+            break;
+          case "flash":
+            tone(c, d, t, 1760, 0.12, "square", SFX_PEAK * 1.4);
+            break;
+          case "receipt":
+            for (const f of [523.25, 659.25, 783.99, 1046.5]) tone(c, d, t, f, 0.9, "triangle", SFX_PEAK);
+            parryCue("perfect");
+            break;
+          case "normal":
+            parryCue("ting");
+            break;
+          case "miss":
+            tone(c, d, t, 260, 0.4, "sawtooth", SFX_PEAK * 1.3, 60);
+            break;
+          case "shatter":
+            noiseBurst(c, d, t, 0.6, SFX_PEAK * 1.5, "highpass", 3000);
+            tone(c, d, t, 2200, 0.3, "triangle", SFX_PEAK, 500);
+            break;
+          default:
+            break;
+        }
+        break;
+      case "parrySignal":
+        parryCue("chime");
+        break;
+      case "redWarn":
+        parryCue("thud");
+        break;
+      case "parry":
+        parryCue(e.outcome === "perfect" ? "perfect" : "ting");
         break;
       default:
         break;

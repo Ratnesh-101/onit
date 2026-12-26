@@ -26,7 +26,8 @@ Status: the day, the typed replies, the leak, the receipts, and the Yes-Man boss
   - Fewer false offline replies: meeting and group-chat lines try the next provider, a hung provider is moved to the back, and long meetings are no longer rejected.
   - Honesty pays: an honest reply costs 4 trust (first two times, then 6), finishing that task later gives 10, and the result of each reply shows on screen.
   - Gibberish is "unclear": one retry, then it is treated as ignoring (day) or an example lie is shown (story).
-  - Shorter boss fight: 120 health plus 12 per lie, higher base damage, 0.5 s between slashes, and after a death you restart at the last truth break you passed.
+  - Shorter boss fight: higher base damage and checkpoints (health and slash speed retuned since, next line).
+  - Boss fight retuned: health, damage, slash speed and checkpoints (the current numbers are in the boss section).
   - Phone: a "turn your phone sideways" prompt (the fight waits), larger touch buttons and text in landscape.
   - Restarting a running day needs R twice. Typing on the story's question screen goes into the text box.
 
@@ -47,6 +48,7 @@ Status: the day, the typed replies, the leak, the receipts, and the Yes-Man boss
 **26 December 2026**
 
 - NORMAL now always opens with the intro. Esc skips it.
+- Boss parry on `J` / slash button, SMILE bar, and parry tutorial lesson (not live yet).
 
 ## 90-second story
 
@@ -56,7 +58,7 @@ Open https://onit.auditready.studio/?tour=1 on a laptop with a keyboard. Add `&a
 
 1. **Ask Prof Iyer.** The question is "Is the report done?", and the report is at 0%. Type a reply or pick one of three starters. Your reply goes to the real reply API. If no model answers within about 9 seconds, the story uses its offline tagger (this reply is not labelled; the truth verdict is).
 2. **The lie.** The leak screen quotes your exact words, then shows BUSTED with what was true. If your starter was honest, the tour says so and continues with a clearly labelled "example lie".
-3. **Short boss fight.** It is built from that quote: good stats, one lie, no intro film. The fight stops for a truth break when the boss drops to 60% health, and you have 30 seconds to type the truth.
+3. **Short boss fight.** It is built from that quote: good stats, one lie, no intro film. It has 50 health and one bar. The fight stops for a truth break when he drops to 60% (30 health), and you have 30 seconds to type the truth. The next break is at 25%.
 4. **Truth break.** Type the truth. The verdict and the judge's reason appear, labelled "AI" or "offline" from the real response.
 5. **End.** The screen shows what you said, what was true and what you admitted. "Play the full day" starts the normal game. "Again" restarts the tour.
 
@@ -136,15 +138,15 @@ Phones and narrow windows get clickable rooms instead of the walking map.
 | A and D, or left and right arrows | Move |
 | Space, W or up arrow | Jump. Hold for higher. Jump over low danger |
 | S or down arrow | Duck under the clock hand. Duck for high danger |
-| J or X | Slash |
+| J or X | J slash. Time it right to send attacks back (blue flash = parry, red X = dodge) |
 | K or Shift | Dash. You cannot be hurt during it |
-| E | Drink chai for one heart, if you have any. A hit spills it |
+| E | Drink chai: stand still for 0.8 seconds to gain one heart, if you have any. A hit spills it |
 
 The fight also has touch buttons.
 
 ## The boss: THE YES-MAN
 
-At 21:00 you meet the thing you built all day: a smiling man in a suit of chat bubbles that all say "on it". He talks in subtitles only.
+At 21:00 you meet the thing you built all day: a smiling man in a suit of chat bubbles that all say "on it".
 
 **Where it is today:** a won day ends in this fight, which is the normal ending. The meeting scene only shows with `?yesman=0`. You can also open it directly with a test link, or play a full day at [/?yesman=1](https://onit.auditready.studio/?yesman=1) and survive to reach it.
 
@@ -153,19 +155,21 @@ Your day decides the fight:
 | During the day | Station | In the fight |
 |---|---|---|
 | Food, 30 game minutes per point | Cafe counter | 3, 4 or 5 hearts, and 0, 1 or 2 chai |
-| Strength, 45 game minutes per point | Gym | Damage x1.4, x1.7 or x2 |
+| Strength, 45 game minutes per point | Gym | Damage x1.4, x1.6 or x1.8, times the weapon's multiplier (below) |
 | FORESIGHT, 45 game minutes per point | Attending class in the Classroom, and studying with Meera | Longer warning before each attack: 0.45, 0.65 or 0.9 seconds. Danger zones show on the ground |
 | Finished tasks | The task desks | Weapon rarity |
-| Lies | Your phone | 12 more boss health each, up to 3 |
+| Lies | Your phone | 20 more boss health each, up to 3 |
 
-The boss has 120 health, plus 12 for each lie. After a death you restart at the last truth break you passed, with full hearts.
+**Health.** Start at 250. Add 20 for each lie (up to 3), then the weapon bonus: DONE. 130, final_FINAL 100, Ctrl+S 60, Highlighter 60, Draft 0, Typo 0. One bar, from 250 (no lies, Draft or Typo) to 440 (three lies, DONE.).
+
+After a death you wait 2 seconds, then restart with full hearts (one more heart after every two deaths, up to +2) at the last truth break passed (100%, 60% or 25%). Answered truths stay answered. The 90-second story has 50 health and truth breaks at 60% and 25%.
 
 Each stat goes up to 2 points. Time spent on stats is time not spent on tasks.
 
-| Weapon | Rarity | How you earn it | Damage | Power |
+| Weapon | Rarity | How you earn it | Damage multiplier | Power |
 |---|---|---|---|---|
-| DONE. | Mythical | all 5 tasks, no lies | x1.5 | every 3rd hit fires a wave, dash cuts |
-| final_FINAL | Legendary | 4 mandatory tasks | x1.3 | every 4th hit fires a wave |
+| DONE. | Mythical | all 5 tasks, no lies | x1.3 | every 3rd hit fires a wave, dash cuts |
+| final_FINAL | Legendary | 4 mandatory tasks | x1.2 | every 4th hit fires a wave |
 | Ctrl+S | Epic | 3 mandatory tasks | x1.15 | slashed excuses fly back |
 | Highlighter | Rare | 2 mandatory tasks | x1 | longer reach |
 | Draft | Common | 1 mandatory task | x0.9 | none |
@@ -173,7 +177,13 @@ Each stat goes up to 2 points. Time spent on stats is time not spent on tasks.
 
 Your weapon is forged in a scene you can watch.
 
-**Truth breaks.** At 60% and 25% health the fight stops. The game shows one of your lies and what the log says, and you have 25 seconds to type the truth. The truth does 8 damage. Another excuse heals him by 4. If you told no lies, he asks for one more favour and you have to say no.
+**Damage per hit** is the strength multiplier times the weapon multiplier, never less than 1.3. Strength 0 (x1.4) gives 1.30 to 1.82. Strength 1 (x1.6) gives 1.44 to 2.08. Strength 2 (x1.8) gives 1.62 to 2.34.
+
+**Parry and slash.** J within 0.10 seconds before a hazard touches you is a perfect parry. J 0.10 to 0.20 seconds before is a parry. J up to 0.05 seconds after a hit is a late parry, which gives back one heart. A parry sends the hazard back at him: an excuse does 6 (perfect) or 4; a shockwave does 5 or 3, only if it travels toward him; a hand does 0. You are safe from hazards for 0.25 seconds after a parry. A second J within 0.40 seconds of the last one cannot parry. A J that is not a parry is a slash: active for 0.10 seconds, reach 70 pixels (80.5 with Highlighter), and a 0.40 second cooldown. Dash cuts (DONE.), blade waves and reflected excuses (Ctrl+S) do 2 each.
+
+**SMILE bar.** Sits above the boss health bar. Gains from perfect parries (20), parries (10), reversed hits (10) and slashes (1). After 4 seconds without any smile event it drains at 6 per second. When full (100 first, then 25% more each cycle: 100, 125, 156.25...), his smile cracks for 2 seconds and he takes 1.25x damage.
+
+**Truth breaks.** At 60% and 25% of his health, the fight stops. The game shows one of your lies and what the log says, and you have 25 seconds to type the truth. A truth that drops the lie does 8 damage, and anything else heals him by 4. If you told no lies, he asks for one more favour and you have to say no.
 
 **Test links.** Every setting is optional:
 
@@ -227,7 +237,7 @@ Read the second number with care. It is the same 40 replies, and I used them to 
 
 **Not measured:** how accurate the truth break and meeting judges are, and how good the Groq and Gemini fallbacks are. No player study has been done.
 
-**Automated tests:** 517 tests pass on 23 December 2026. They include bots: always lying loses, doing nothing loses, and being honest, saying no and working wins.
+**Automated tests:** 721 tests pass (`npm test`). They include bots: always lying loses, doing nothing loses, and being honest, saying no and working wins.
 
 ## Run it locally
 

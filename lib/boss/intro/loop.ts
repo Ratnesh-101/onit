@@ -1,5 +1,6 @@
 // The fight loop (public/boss/audio) and the intro's voice clips, on the shared mixer (lib/score.ts).
 // Only score.ts starts and stops the loop. Nothing here throws.
+import { FLAGS } from "../../flags.ts";
 import { isMuted } from "../../sound.ts";
 import { isMusicMuted } from "../../music.ts";
 import { duck, mixer, resume } from "../../score.ts";
@@ -9,7 +10,7 @@ const FADE = 0.005;
 const FILES = ["/boss/audio/loop.ogg", "/boss/audio/loop.wav"];
 
 let loop: Promise<AudioBuffer | null> | null = null;
-let node: { src: AudioBufferSourceNode; gain: GainNode; timer: ReturnType<typeof setInterval> } | null = null;
+let node: { src: AudioBufferSourceNode; gain: GainNode; duck: GainNode; timer: ReturnType<typeof setInterval> } | null = null;
 let generation = 0;
 let pending = false;
 
@@ -95,7 +96,7 @@ export function startLoop(fadeIn = FADE): void {
         if (level() !== was) gain.gain.value = was = level();
       }, 250);
       (timer as any)?.unref?.();
-      node = { src, gain, timer };
+      node = { src, gain, timer } as any;
     } catch {
       // no music
     }
@@ -109,8 +110,11 @@ export function loopPlaying(): boolean {
   return !!node || pending;
 }
 
-/** Plays public/voice/<id>.mp3 if it exists. Returns a function that cuts it. */
+/** Compat shim for twofx/boss-parry callers; score.ts owns the mix. */
+export function setLoopMix(_level: number, _speed: number): void {}
+/** Plays public/voice/<id>.mp3 if it exists and BOSS_VOICE is enabled. Returns a function that cuts it. */
 export function playClip(id: string): () => void {
+  if (!FLAGS.BOSS_VOICE) return () => {};
   let cut = false;
   let src: AudioBufferSourceNode | null = null;
   if (!isMuted()) {

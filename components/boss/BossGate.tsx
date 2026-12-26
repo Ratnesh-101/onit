@@ -2,6 +2,7 @@
 
 // /?tour=1&auto=0|1 opens the 90-second story.
 // /?boss=1&food=0-2&str=0-2&focus=0-2&lies=0-3&weapon=...&intro=0|1 opens the fight directly.
+// Testing: &at=bar2 starts at the second bar, &at=ult at the final attack, &hp=N gives the first bar shown N health.
 import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
 import { FLAGS } from "../../lib/flags.ts";
@@ -30,6 +31,19 @@ function read(q: URLSearchParams): FightSetup {
     cracks: 0,
     chaiBonus: 0,
     seed: 1,
+    ...testStart(q),
+  };
+}
+
+// Preview links. They never touch the maximum health, and they always show the break in full.
+export function testStart(q: URLSearchParams): Partial<FightSetup> {
+  const at = q.get("at");
+  const hp = Number(q.get("hp"));
+  return {
+    ...(at === "bar2" ? { bar: 2 as const, restartTruthDone: 1 } : {}),
+    ...(at === "ult" ? { bar: 2 as const, restartTruthDone: 2, atUltimate: true } : {}),
+    ...(hp > 0 ? { startHp: hp } : {}),
+    ...(at || hp > 0 ? { seenBreak: false } : {}),
   };
 }
 

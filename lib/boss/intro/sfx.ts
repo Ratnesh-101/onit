@@ -3,10 +3,15 @@ import { isMuted } from "../../sound.ts";
 import { isHidden, mixer, resume } from "../../score.ts";
 import type { CueId } from "./timeline.ts";
 
-export type IntroAudio = { play(id: CueId, i?: number): void; close(): void };
+export type IntroAudio = {
+  play(id: CueId, i?: number): void;
+  /** The synth laugh that stands in for a missing voice file. Returns a function that cuts it. */
+  laugh(): () => void;
+};
 
 export function createIntroAudio(): IntroAudio {
   let ac: AudioContext | null = null;
+  let dest: AudioNode | null = null; // the effects bus, faded while he speaks
   let noise: AudioBuffer | null = null;
 
   const get = (): AudioContext | null => {
@@ -85,8 +90,15 @@ export function createIntroAudio(): IntroAudio {
         // Audio is decoration.
       }
     },
-    close() {
-      ac = null; // the context is shared and stays open
+    laugh() {
+      try {
+        if (isMuted() || isHidden() || !get()) return () => {};
+        resume();
+        sounds.laugh(0);
+      } catch {
+        // Audio is decoration.
+      }
+      return () => {};
     },
   };
 }

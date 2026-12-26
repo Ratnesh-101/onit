@@ -9,6 +9,9 @@ import { step } from "../lib/boss/engine.ts";
 import type { Input } from "../lib/boss/contract.ts";
 import { judgeOffline, parseVerdict } from "../lib/boss/judge.ts";
 import { POST } from "../app/api/truth/route.ts";
+import { BOSS_FLAGS } from "../lib/boss/flags.ts";
+
+BOSS_FLAGS.TWO_BARS = false; // this file pins the single-bar fight; two bars are in two-bars.test.ts
 
 const FLOOR = ARENA.floorY;
 const SIM_SECONDS = 5; // long enough for the last Reply All excuse to pass
@@ -214,7 +217,7 @@ test("no attack comes three times in a row over a long fight", () => {
 });
 
 test("notify and reply all only come under their HP thresholds", () => {
-  const seen = new Set<Attack>();
+  const seen = new Set<string>();
   const f = makeFight({ hpFrac: 0.5, truthDone: 1, seed: 5 });
   for (let i = 0; i < 60 * 200; i++) bossStep(f, 1 / HZ);
   for (const e of f.events) if (e.type === "warn") seen.add(e.attack);

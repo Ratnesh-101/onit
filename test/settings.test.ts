@@ -117,7 +117,7 @@ test("rows give the fight's own numbers", () => {
   const rows = buildRows({ food: 2, strength: 1, focus: 0 }, "epic", { done: 3, total: 5 });
   assert.deepEqual(rows.map((r) => [r.label, r.value, r.gives]), [
     ["FOOD", "2/2", "5 hearts, 2 chai"],
-    ["STRENGTH", "1/2", "1.95 damage per hit"],
+    ["STRENGTH", "1/2", "1.84 damage per hit"],
     ["FORESIGHT", "0/2", "0.45s attack warning"],
     ["TASKS DONE", "3/5", "Weapon: Ctrl+S: slashed excuses fly back"],
   ]);

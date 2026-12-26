@@ -382,3 +382,8 @@
 }
 
 .touch[hidden] { display: none; } /* no pad while paused */
+
+/* final attack: only the slash button does anything */
+.onlySlash button:not([data-slash]) {
+  opacity: 0.25;
+}

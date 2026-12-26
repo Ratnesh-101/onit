@@ -1,12 +1,15 @@
-// THE YES-MAN voice. Pre-rendered lines in public/voice/<id>.mp3 (made by scripts/voice.ts, never at runtime).
+// THE YES-MAN voice. Pre-rendered lines in public/voice/<id>.mp3 (pre-rendered, never at runtime).
 // Subtitles are always sent to the subtitle handler, even when audio is off or a file is missing.
 // Safe on the server: nothing touches window at load, and nothing throws.
 //
-// API (intro and fight call these):
-//   setSubtitleHandler(fn)        fn(null | { id, text }) on every line start and end
+// API:
+//   voiceFrame(fight, verdict)    the fight calls this once per step, before it clears fight.events
+//   playClip(id), loadClip(id), preloadVoice(ids), pickIntroLine(weapon, lies)   the intro
+//   voiceLine(id)                 any line by id; an unknown id does nothing
+//   setSubtitleHandler(fn)        fn(null | { id, text }) on every line start and end; default draws a caption
 //   beginFight(retry)             call at fight start; retry = true skips intro lines and resets throttles
 //   introGeneric()                one of the five general intro lines (call after the rarity slam/title hit)
-//   introRarity(rarity)           the rarity line; call only after the slam/title hit, not during it
+//   introRarity(rarity)           a weapon line; call only after the slam/title hit, not during it
 //   attackCall(attack)            on the first use of each attack, then 1 in 3
 //   hitBoss() / hitPlayer() / chaiLine()   hit reactions, at most one per 6 s, never the same twice running
 //   phaseLine(60 | 25)            phase change line
@@ -15,8 +18,11 @@
 //   defeatLine(), lastWordsLine() last words wait 2 s of silence before playing, quietly
 //   setVoiceEnabled(on), muteAll(on)   muteAll also mutes sound and music; subtitles stay on
 
-import type { Attack, Rarity } from "./contract.ts";
+import { BOSS } from "./contract.ts";
+import { BOSS_FLAGS } from "./flags.ts";
+import type { Fight, Rarity } from "./contract.ts";
 import { isMuted, setMuted } from "../sound.ts";
+import { FLAGS } from "../flags.ts";
 import { isMusicMuted, toggleMute } from "../music.ts";
 import { duck, isHidden, mixer, resume } from "../score.ts";
 import { duckBoss } from "./audio.ts";
@@ -64,6 +70,25 @@ export const VOICE_TEXT: Record<string, string> = {
   "death-recur": "We should make this recurring.",
   "defeat": "They'll be disappointed.",
   "defeat-cant": "...you can just say that?",
+  "intro-broken-1": "You brought... that?",
+  "intro-broken-2": "Nothing finished. My favorite kind of day.",
+  "intro-common-1": "You call that a day?",
+  "intro-common-2": "Barely anything done. Should I clap?",
+  "intro-rare-1": "Halfway. Like everything you do.",
+  "intro-rare-2": "You finished some of it. How brave.",
+  "intro-epic-1": "So you can finish things. Interesting.",
+  "intro-epic-2": "Better than usual. Still not enough.",
+  "intro-legendary-1": "You've been working. I don't like that.",
+  "intro-legendary-2": "Who taught you to finish things?",
+  "intro-mythical-1": "No. No, you always say almost.",
+  "intro-mythical-2": "Put that down. Please.",
+  "intro-nolies": "You didn't lie today. Then what am I made of?",
+  "intro-manylies": "Every word of me is yours.",
+  "atk-copy": "Same excuse. Different person.",
+  "atk-reschedule": "Can we push this?",
+  "atk-typing": "I'm typing...",
+  "atk-calendar": "You're double booked.",
+  "atk-mute": "You're on mute.",
 };
 
 const PRIO = { hit: 1, attack: 2, phase: 3, story: 4 } as const;
@@ -75,28 +100,54 @@ const QUIET_COPY_GAIN = 0.3;
 const VOICE_LEVEL = 0.9;
 const LINE_FALLBACK_PER_CHAR = 0.07; // seconds per character when no audio plays
 const LINE_FALLBACK_MIN = 1.2;
+const UNLOCK_WAIT_MS = 300;
 
-const ATTACK_LINES: Record<Attack, string[]> = {
+const ATTACK_LINES: Record<string, string[]> = {
   thumb: ["atk-thumb-1", "atk-thumb-2"],
   excuses: ["atk-excuses-1", "atk-excuses-2"],
   deadline: ["atk-deadline"],
   notify: ["atk-notify-1", "atk-notify-2"],
   replyall: ["atk-replyall"],
+  typing: ["atk-typing"],
+  calendar: ["atk-calendar"],
+  reschedule: ["atk-reschedule"],
+  copy: ["atk-copy"],
 };
 const HIT_BOSS_LINES = ["hitboss-1", "hitboss-2", "hitboss-3", "hitboss-4"];
-const HIT_PLAYER_LINES = ["hitplayer-1", "hitplayer-2", "hitplayer-3"];
+const HIT_PLAYER_LINES = ["hitplayer-1", "hitplayer-2", "hitplayer-3", "atk-mute"];
 const DEATH_LINES = ["death-1", "death-2", "death-3"];
 const INTRO_GENERIC = ["intro-late", "intro-lunch", "intro-standing", "intro-built", "intro-almost"];
-const RARITY_LINE: Record<Rarity, string> = {
-  mythical: "intro-mythical",
-  legendary: "intro-legendary",
-  epic: "intro-thatsit",
-  rare: "intro-thatsit",
-  common: "intro-adorable",
-  broken: "intro-adorable",
-};
+const INTRO_LAST_KEY = "yesman.intro";
 
-let subtitle: (s: Subtitle) => void = () => {};
+// The lines that can open the reaction shot for a weapon.
+export function introPool(weapon: Rarity): string[] {
+  const pool = [`intro-${weapon}-1`, `intro-${weapon}-2`];
+  return weapon === "legendary" || weapon === "mythical" ? [`intro-${weapon}`, ...pool] : pool;
+}
+
+let lastIntro: string | null = null; // also kept when storage is blocked
+
+/** Random line for this weapon and lie count, never the one heard last time. */
+export function pickIntroLine(weapon: Rarity, lies: number): string {
+  let last = lastIntro;
+  try {
+    last = lastIntro ?? localStorage.getItem(INTRO_LAST_KEY);
+  } catch {
+    // no storage: remembered until the page closes
+  }
+  const special =
+    lies === 0 && Math.random() < 1 / 2 ? "intro-nolies" : lies >= 3 && Math.random() < 1 / 3 ? "intro-manylies" : null;
+  const id = special && special !== last ? special : pickNot(introPool(weapon), last);
+  lastIntro = id;
+  try {
+    localStorage.setItem(INTRO_LAST_KEY, id);
+  } catch {
+    // no storage
+  }
+  return id;
+}
+
+let subtitle: (s: Subtitle) => void = showCaption;
 let voiceOn = true;
 let retryMode = false;
 let seq = 0;
@@ -115,6 +166,34 @@ let master: any = null;
 let echoIn: any = null;
 let graphCtx: any = null;
 const buffers = new Map<string, Promise<any | null>>();
+
+let captionEl: any = null;
+
+// Fight subtitles. The intro draws its own on its canvas.
+function showCaption(s: Subtitle): void {
+  try {
+    const doc: any = (globalThis as any).document;
+    if (!doc?.body) return;
+    if (!s) {
+      captionEl?.remove();
+      captionEl = null;
+      return;
+    }
+    if (!captionEl) {
+      captionEl = doc.createElement("div");
+      captionEl.setAttribute("data-testid", "boss-caption");
+      captionEl.setAttribute("aria-live", "polite");
+      captionEl.style.cssText =
+        "position:fixed;left:50%;top:14vh;transform:translateX(-50%);z-index:200;pointer-events:none;width:max-content;" +
+        "max-width:88vw;padding:6px 12px;border-radius:6px;background:rgba(0,0,0,.85);color:#f4f4f6;" +
+        "font:700 clamp(14px,2.2vw,22px) ui-monospace,monospace;text-align:center";
+      doc.body.appendChild(captionEl);
+    }
+    captionEl.textContent = s.text;
+  } catch {
+    // Captions are decoration.
+  }
+}
 
 export function setSubtitleHandler(fn: (s: Subtitle) => void): void {
   try {
@@ -161,10 +240,12 @@ function ensureGraph(c: any): void {
 }
 
 function audible(): boolean {
-  return voiceOn && !isMuted() && !isHidden();
+  return FLAGS.BOSS_VOICE && voiceOn && !isMuted() && !isHidden();
 }
 
-function loadBuffer(id: string): Promise<any | null> {
+/** Fetches and decodes public/voice/<id>.mp3 once. Null when voice is off, or no file/audio. */
+export function loadClip(id: string): Promise<any | null> {
+  if (!FLAGS.BOSS_VOICE) return Promise.resolve(null);
   const cached = buffers.get(id);
   if (cached) return cached;
   const p: Promise<any | null> = (async () => {
@@ -186,11 +267,70 @@ function loadBuffer(id: string): Promise<any | null> {
   return p;
 }
 
+let loading: Promise<unknown> = Promise.resolve();
+
+/** Loads clips one after another, in the order asked: intro clips first, fight clips after. */
+export function preloadVoice(ids: string[]): Promise<unknown> {
+  if (!FLAGS.BOSS_VOICE) return Promise.resolve();
+  for (const id of ids) loading = loading.then(() => loadClip(id));
+  return loading;
+}
+
+export const fightClipIds = (): string[] => Object.keys(VOICE_TEXT).filter((id) => !id.startsWith("intro-"));
+
+let activeClipCut: (() => void) | null = null;
+
+/** Plays one intro clip, dry. Returns a function that cuts it within 0.1 s. */
+export function playClip(id: string, onMissing?: () => void): () => void {
+  if (!FLAGS.BOSS_VOICE) return () => {};
+  let cut = false;
+  let src: any = null;
+  let gain: any = null;
+  stopVoice(); // one voice at a time
+  if (audible()) {
+    loadClip(id)
+      .then(async (buf) => {
+        if (cut || !audible()) return;
+        const c = getContext();
+        if (!buf || !c) return void onMissing?.();
+        if (c.state !== "running") {
+          // sound still locked by the browser: a line that would start after its caption is dropped
+          const asked = Date.now();
+          await c.resume?.();
+          if (cut || !audible() || Date.now() - asked > UNLOCK_WAIT_MS) return;
+        }
+        gain = c.createGain();
+        gain.connect(mixer()!.voice);
+        src = c.createBufferSource();
+        src.buffer = buf;
+        src.connect(gain);
+        src.start();
+      })
+      .catch(() => {});
+  }
+  const cutClip = () => {
+    if (activeClipCut === cutClip) activeClipCut = null;
+    cut = true;
+    try {
+      const c = getContext();
+      if (!c) return;
+      const now = c.currentTime;
+      gain.gain.setValueAtTime(gain.gain.value, now);
+      gain.gain.linearRampToValueAtTime(0, now + 0.05);
+      src.stop(now + 0.06);
+    } catch {
+      // nothing was playing
+    }
+  };
+  activeClipCut = cutClip;
+  return cutClip;
+}
+
 function setDucked(on: boolean): void {
   try {
     if (ducked === on) return;
     ducked = on;
-    duck(on); // the music bus dips
+    duck(on, "voice"); // the music bus dips
     duckBoss(on); // the boss theme dips to 60%
   } catch {
     // Never throws.
@@ -214,7 +354,7 @@ function finishAfter(token: number, seconds: number): void {
   if (!current || current.token !== token) return;
   const t: any = setTimeout(() => {
     if (current && current.token === token) {
-      current = null;
+      stopSources(); // while the browser locks sound, started lines wait and would all play at once later
       setDucked(false);
       subtitle(null);
     }
@@ -251,6 +391,22 @@ function playBuffer(buf: any, token: number, volume: number): void {
   finishAfter(token, buf.duration / VOICE_RATE + QUIET_COPY_DELAY + 0.1);
 }
 
+/** Shows a subtitle-only line without attempting to fetch an audio file. */
+export function subtitleOnly(id: string, text: string, prio = PRIO.story): boolean {
+  try {
+    if (current && prio < current.prio) return false;
+    stopSources();
+    const token = ++seq;
+    current = { prio, token, timer: null, sources: [] };
+    subtitle({ id, text });
+    const fallback = Math.max(LINE_FALLBACK_MIN, text.length * LINE_FALLBACK_PER_CHAR);
+    finishAfter(token, fallback);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 // Shows the subtitle, then plays the file if audio is on. Returns false when a louder line is playing.
 function speak(id: string, prio: number, volume = 1): boolean {
   try {
@@ -266,7 +422,7 @@ function speak(id: string, prio: number, volume = 1): boolean {
       finishAfter(token, fallback);
       return true;
     }
-    loadBuffer(id)
+    loadClip(id)
       .then((buf) => {
         if (!current || current.token !== token) return;
         if (!buf) {
@@ -320,14 +476,13 @@ export function introGeneric(): boolean {
 export function introRarity(rarity: Rarity): boolean {
   try {
     if (retryMode) return false;
-    const id = RARITY_LINE[rarity];
-    return id ? speak(id, PRIO.story) : false;
+    return speak(pickNot(introPool(rarity), null), PRIO.story);
   } catch {
     return false;
   }
 }
 
-export function attackCall(attack: Attack): boolean {
+export function attackCall(attack: string): boolean {
   try {
     const pool = ATTACK_LINES[attack];
     if (!pool) return false;
@@ -420,9 +575,100 @@ export function lastWordsLine(): void {
   }
 }
 
+// A line by id, for callers that have no function of their own. Unknown ids do nothing.
+export function voiceLine(id: string): boolean {
+  return speak(id, PRIO.attack);
+}
+
+// ---- the fight ----
+let fight: Fight | null = null;
+let lastMode: Fight["mode"] | null = null;
+let deaths = 0;
+let breaks = 0; // the number of the latest truth break, taken from the fight so a retry does not start over
+let judged = false;
+let lastStand = false; // the final attack's line has been said
+let queued: (() => boolean)[] = []; // lines that wait for him to finish
+
+/** Once per fixed step, before fight.events is cleared. `verdict` is the truth break's, once it is in. */
+export function voiceFrame(f: Fight, verdict: { ok: boolean } | null = null): void {
+  try {
+    if (f !== fight) {
+      const retry = lastMode === "dead";
+      if (!retry) deaths = 0;
+      fight = f;
+      lastMode = f.mode;
+      breaks = 0;
+      lastStand = false;
+      queued = [];
+      beginFight(retry);
+      if (!retry && !f.setup.bossHp && (f.setup.weapon === "legendary" || f.setup.weapon === "mythical")) {
+        subtitleOnly("intro-prepared", "You came prepared. So did I.");
+      }
+      void preloadVoice(fightClipIds());
+    }
+    for (const e of f.events) {
+      if (e.type === "warn") attackCall(e.attack);
+      else if (e.type === "hurt") hitPlayer();
+      else if (e.type === "hit") hitBoss();
+      else if (e.type === "chai") chaiLine();
+      else if (e.type === "break" || (e.type === "beat" && e.beat === "silence")) hush();
+      else if (e.type === "beat" && e.beat === "line") phaseLine(60);
+      else if (e.type === "clone" && e.what === "in") speak("atk-replyall", PRIO.attack);
+    }
+    if (f.mode !== lastMode) {
+      const before = lastMode;
+      lastMode = f.mode;
+      queued = [];
+      if (f.mode === "truth") {
+        judged = false;
+        breaks = f.boss?.truthDone || breaks + 1;
+        truthStart(breaks === 1 ? 0 : 1);
+        if (f.truthIndex >= 0) queued.push(truthQuote);
+      } else if (f.mode === "dead") deathLine(++deaths);
+      else if (f.mode === "won") defeatLine();
+      else if (before === "truth") {
+        // two bars: silence after the first break (his line comes on its beat); the second bar's "25" is the final attack's
+        if (f.boss?.phase === "down") hush();
+        else if (f.boss?.bar !== 2 || !BOSS_FLAGS.ULTIMATE) queued.push(() => phaseLine(breaks === 1 ? 60 : 25));
+      }
+    }
+    // read from the fight, not an event: an answer that finishes him starts this outside a step
+    if (f.ult?.stage === "stop" && !lastStand) {
+      lastStand = true;
+      hush();
+      phaseLine(25);
+    }
+    if (f.mode === "truth" && verdict && !judged) {
+      judged = true;
+      queued = [];
+      truthVerdict(f.truthIndex < 0 ? "no" : verdict.ok ? "true" : "excuse");
+    }
+    if (!current) queued.shift()?.();
+    else if (!audible()) {
+      // muted mid-line: silent at once, the subtitle stays for its time
+      for (const s of current.sources) s.stop();
+      current.sources = [];
+    }
+  } catch {
+    // Voice is decoration. Never throw into the game.
+  }
+}
+
+// Silence inside the fight: the line stops and nothing waits to be said.
+function hush(): void {
+  queued = [];
+  stopSources();
+  setDucked(false);
+  subtitle(null);
+}
+
 // Cuts the current line (audio and subtitle), e.g. on leaving the fight.
 export function stopVoice(): void {
   try {
+    activeClipCut?.();
+    if (lastWordsTimer !== null) clearTimeout(lastWordsTimer);
+    lastWordsTimer = null;
+    queued = [];
     stopSources();
     setDucked(false);
     subtitle(null);

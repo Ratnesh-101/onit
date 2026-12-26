@@ -20,6 +20,7 @@ import {
   lastWordsLine,
   setVoiceEnabled,
   muteAll,
+  introPool,
   type Subtitle,
 } from "../lib/boss/voice.ts";
 import { isMuted, setMuted } from "../lib/sound.ts";
@@ -80,7 +81,7 @@ test("subtitles show for every line even with voice off or files missing", () =>
   setVoiceEnabled(false);
   beginFight(false);
   assert.equal(introRarity("mythical"), true);
-  assert.equal(lastLine(), "intro-mythical");
+  assert.ok(introPool("mythical").includes(lastLine()!));
   stopVoice();
   assert.equal(phaseLine(25), true);
   assert.equal(lastLine(), "phase-25");

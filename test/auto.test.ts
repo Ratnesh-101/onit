@@ -4,6 +4,9 @@ import { HZ } from "../lib/boss/contract.ts";
 import type { Fight, LieCase } from "../lib/boss/contract.ts";
 import { createFight, resolveTruth, step } from "../lib/boss/engine.ts";
 import { autoInput } from "../lib/boss/auto.ts";
+import { BOSS_FLAGS } from "../lib/boss/flags.ts";
+
+BOSS_FLAGS.TWO_BARS = false; // the long single-bar run; two bars have their own autopilot test below
 
 const LIE: LieCase = {
   id: "lie0", personId: "iyer", quote: "Almost done, just formatting",
@@ -46,7 +49,7 @@ test("autopilot survives a long fight and finishes it, dodging every kind of att
     assert.equal(f.mode, "won", `seed ${seed}: ${f.mode}, boss ${f.boss.hp}, hurt ${hurt}`);
     assert.ok(hurt <= 2, `seed ${seed}: hurt ${hurt} times`);
   }
-  assert.deepEqual([...seen].sort(), ["column", "excuse", "hand", "shockwave", "slam"]);
+  assert.deepEqual([...seen].sort(), ["column", "excuse", "hand", "shockwave", "slam", "slot"]);
 });
 
 test("autoInput is pure", () => {
@@ -55,4 +58,17 @@ test("autoInput is pure", () => {
   const before = JSON.stringify(f);
   assert.deepEqual(autoInput(f), autoInput(f));
   assert.equal(JSON.stringify(f), before);
+});
+
+test("autopilot gets through both bars and the final attack on seeds 1..20", () => {
+  BOSS_FLAGS.TWO_BARS = true;
+  for (let seed = 1; seed <= 20; seed++) {
+    const f = createFight({ stats: { food: 2, strength: 2, focus: 2 }, weapon: "mythical", lies: [LIE], cracks: 0, chaiBonus: 2, seed });
+    for (let i = 0; i < 240 * HZ && f.mode !== "won" && f.mode !== "dead"; i++) {
+      if (f.mode === "truth") resolveTruth(f, true);
+      step(f, autoInput(f, false, 1));
+    }
+    assert.equal(f.mode, "won", `seed ${seed}: ${f.mode}, bar ${f.boss.bar}, boss ${f.boss.hp}, ${f.boss.phase}`);
+  }
+  BOSS_FLAGS.TWO_BARS = false;
 });

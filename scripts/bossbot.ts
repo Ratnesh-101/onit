@@ -5,7 +5,7 @@
 // Offline: no network. Perfect reaction time, so it is an upper bound on player skill.
 // Run directly for a balance table: node scripts/bossbot.ts
 import { bossRect, createFight, step, resolveTruth, finalDamage, pushOutOfBoss, withCheckpoint } from "../lib/boss/engine.ts";
-import { ARENA, BOSS, HZ, P } from "../lib/boss/contract.ts";
+import { ARENA, BOSS, HZ, P, ULT } from "../lib/boss/contract.ts";
 import type { Fight, FightSetup, Input, LieCase, Rarity, Rect, Stats } from "../lib/boss/contract.ts";
 
 export const DT = 1 / HZ;
@@ -47,8 +47,35 @@ MOVES.push({ dir: 0, jump: false, dash: false, duck: true, delay: 0 });
 
 type Sim = { move: Move; hits: number; endX: number; face: 1 | -1; dashed: boolean; jumped: boolean };
 
+// Where every live hazard is on each look-ahead frame: the same for all moves, so it is worked out once per decision.
+// Per frame: the edges a player rect is compared with (margin included), 4 numbers per hazard.
+type Forecast = { edges: Float64Array; count: Int32Array; n: number };
+let pool = new Float64Array(0);
+const counts = new Int32Array(LOOK);
+export function forecast(f: Fight): Forecast {
+  const hs = f.hazards.filter((h) => !h.reflected);
+  const n = hs.length;
+  if (pool.length < n * 4 * LOOK) pool = new Float64Array(n * 4 * LOOK);
+  for (let i = 0; i < LOOK; i++) {
+    const t = (i + 1) * DT;
+    let k = i * n * 4;
+    let c = 0;
+    for (const h of hs) {
+      if (t >= h.life || t < h.warn) continue; // harmless while warning
+      const since = Math.max(0, t - h.warn);
+      const x = h.rect.x + h.vx * since, y = h.rect.y + h.vy * since;
+      pool[k] = x + h.rect.w + MARGIN; pool[k + 1] = x; pool[k + 2] = y + h.rect.h + MARGIN; pool[k + 3] = y;
+      k += 4;
+      c++;
+    }
+    counts[i] = c;
+  }
+  return { edges: pool, count: counts, n };
+}
+
 // Predicts one move for LOOK frames. Counts frames in contact with a live hazard (dash frames are invincible).
-export function simulate(f: Fight, m: Move): Sim {
+// Stops early once the hits reach `limit`: that move cannot be the best one any more.
+export function simulate(f: Fight, m: Move, fc: Forecast = forecast(f), limit = Infinity): Sim {
   const grounded = f.player.grounded || f.player.coyote > 0;
   const dashed = m.dash && f.player.dashCd <= 0 && f.player.dash <= 0;
   const face: 1 | -1 = m.dir !== 0 ? m.dir : f.player.face;
@@ -59,7 +86,6 @@ export function simulate(f: Fight, m: Move): Sim {
   let jumped = false;
   let hits = 0;
   for (let i = 0; i < LOOK; i++) {
-    const t = (i + 1) * DT;
     if (jumpPending && i === m.delay && onGround) {
       vy = P.jumpV;
       jumpPending = false;
@@ -81,14 +107,14 @@ export function simulate(f: Fight, m: Move): Sim {
     }
     if (dashing) continue;
     const ph = ducking ? P.duckH : P.h;
-    const pr: Rect = { x: x - P.w / 2, y: y - ph, w: P.w, h: ph };
-    for (const h of f.hazards) {
-      if (h.reflected || t >= h.life) continue;
-      const since = Math.max(0, t - h.warn);
-      if (t < h.warn) continue; // harmless while warning
-      const hr: Rect = { x: h.rect.x + h.vx * since, y: h.rect.y + h.vy * since, w: h.rect.w, h: h.rect.h };
-      if (overlaps(pr, hr, MARGIN)) { hits += i < 18 ? 1000 : 30; break; }
+    const px = x - P.w / 2, py = y - ph;
+    for (let k = i * fc.n * 4, end = k + fc.count[i] * 4; k < end; k += 4) {
+      if (px < fc.edges[k] && fc.edges[k + 1] < px + P.w + MARGIN && py < fc.edges[k + 2] && fc.edges[k + 3] < py + ph + MARGIN) {
+        hits += i < 18 ? 1000 : 30;
+        break;
+      }
     }
+    if (hits >= limit) break;
   }
   return { move: m, hits, endX: x, face, dashed, jumped };
 }
@@ -101,11 +127,28 @@ export class BossBot {
 
   decide(f: Fight): Input {
     const inp: Input = { left: false, right: false, down: false, jump: false, jumpHeld: false, slash: false, dash: false, chai: false };
-    if (f.mode !== "fight") return inp;
+    if (f.mode !== "fight" || f.boss.phase === "down") return inp;
+    if (f.ult) { // final attack: press in the middle of the perfect window
+      inp.slash = f.ult.stage === "throw" && !f.ult.pressed && ULT.throwS - f.ult.t <= 0.06;
+      return inp;
+    }
     const bossX = f.boss.x;
+    if (f.hazards.length === 0) {
+      const toBoss = bossX >= f.player.x ? 1 : -1;
+      const goal = bossX - toBoss * STANDOFF;
+      const dx = goal - f.player.x;
+      if (Math.abs(dx) > 4) { inp.left = dx < 0; inp.right = dx > 0; }
+      const inReach = Math.abs(bossX - f.player.x) <= P.slashReach + BOSS.w / 2 + P.w / 2 - 8;
+      const facing = Math.sign(bossX - f.player.x) === f.player.face;
+      if (f.player.slashCd <= 0 && inReach && facing) inp.slash = true;
+      if (inReach && !facing && Math.abs(dx) <= 4) { inp.left = bossX < f.player.x; inp.right = bossX > f.player.x; }
+      if (this.useChai && f.player.hearts <= 1 && f.player.chai > 0 && f.player.chaiT <= 0) inp.chai = true;
+      return inp;
+    }
     let best: { sim: Sim; score: number } | null = null;
+    const fc = forecast(f);
     for (const m of MOVES) {
-      const sim = simulate(f, m);
+      const sim = simulate(f, m, fc, best?.score);
       const gap = Math.abs(sim.endX - bossX);
       const standoff = Math.abs(gap - STANDOFF) * 0.1;
       const score = sim.hits + standoff + (m.jump ? 3 : 0) + (m.dash ? 25 : 0) + (m.delay > 0 ? 1 : 0);

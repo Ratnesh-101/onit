@@ -5,6 +5,9 @@ import type { Attack, Fight, FightSetup, LieCase } from "../lib/boss/contract.ts
 import { EXCUSE, HAND, SHOCK } from "../lib/boss/ai.ts";
 import { createFight, step } from "../lib/boss/engine.ts";
 import { statusLine } from "../lib/boss/status.ts";
+import { BOSS_FLAGS } from "../lib/boss/flags.ts";
+
+BOSS_FLAGS.TWO_BARS = false; // this file pins the single-bar fight; two bars are in two-bars.test.ts
 
 const lie: LieCase = {
   id: "t1", personId: "iyer", quote: "I'm in class rn", question: "Where were you?", fact: "1:50 PM: at the Cafe",

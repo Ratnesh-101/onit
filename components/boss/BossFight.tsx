@@ -5,6 +5,7 @@ import type { PointerEvent as ReactPointerEvent } from "react";
 import styles from "./BossFight.module.css";
 import { createFight, resolveTruth, step, withCheckpoint } from "../../lib/boss/engine.ts";
 import { ding, sfx } from "../../lib/boss/audio.ts";
+import { lastWordsLine, stopVoice, voiceFrame } from "../../lib/boss/voice.ts";
 import { MAX_ANSWER, judgeOffline } from "../../lib/boss/judge.ts";
 import { autoInput } from "../../lib/boss/auto.ts";
 import { statusLine } from "../../lib/boss/status.ts";
@@ -18,6 +19,8 @@ import { BOSS_FLAGS } from "../../lib/boss/flags.ts";
 import { fightMood, setMood } from "../../lib/score.ts";
 import PauseMenu from "../PauseMenu.tsx";
 import { buildRows, canPauseFight } from "../../lib/settings.ts";
+import { resumeAudio, setLoopMix } from "../../lib/boss/intro/loop.ts";
+import { diamonds, musicMix, shownHp } from "../../lib/boss/twofx.ts";
 import { BOSS, CHECKPOINT_TEXT, HZ, P, WEAPONS } from "../../lib/boss/contract.ts";
 import type { Fight, FightSetup, Input, LieCase } from "../../lib/boss/contract.ts";
 
@@ -49,6 +52,15 @@ const ART_HOLD_MS = 12000; // the fight starts by now, whatever is still downloa
 const ART_RETRY_MS = 3000; // before the fight starts
 const ART_HEAL_MS = [3000, 6000, 12000, 30000]; // during it
 const STEP = 1 / HZ;
+const BREAK_SEEN_KEY = "onit_boss_break"; // after the first time, the break between the bars is short
+
+function breakSeen(): boolean {
+  try {
+    return !!localStorage.getItem(BREAK_SEEN_KEY);
+  } catch {
+    return false;
+  }
+}
 const KEYCAP: Record<Action, string> = { left: "A", right: "D", down: "S", jump: "SPACE", slash: "J", dash: "K", chai: "E", other: "" };
 const ACT_OF: Partial<Record<string, Action>> = {
   ArrowLeft: "left", KeyA: "left", ArrowRight: "right", KeyD: "right", ArrowDown: "down", KeyS: "down",
@@ -60,7 +72,7 @@ const CONTROLS = [
   { keys: ["A", "D", "←", "→"], label: "Move" },
   { keys: ["S", "↓"], label: "Duck" },
   { keys: ["W", "↑", "Space"], label: "Jump" },
-  { keys: ["J", "X"], label: "Slash" },
+  { keys: ["J", "X"], label: "Slash / Parry (time J on blue circle)" },
   { keys: ["K", "Shift"], label: "Dash" },
   { keys: ["E"], label: "Chai" },
   { keys: ["M"], label: "Mute all sound" },
@@ -96,6 +108,11 @@ function movePrompt(el: HTMLElement | null, f: Fight) {
   el.style.transform = `translate(${Math.round(spot.x)}px, ${Math.round(spot.y)}px)`;
   el.style.setProperty("--tail", `${Math.round(spot.tailAt)}px`);
   el.dataset.tail = spot.tail;
+}
+
+// "10" = first bar gone, second left; "" = a single bar.
+function diamondKey(f: Fight | null): string {
+  return (f && diamonds(f)?.map((gone) => (gone ? "1" : "0")).join("")) ?? "";
 }
 
 // +1 heart after 2 deaths, +2 max.
@@ -142,7 +159,27 @@ async function askJudge(answer: string, lie: LieCase | null): Promise<Verdict> {
 export default function BossFight({ setup, onDone, tour, onQuit, tasks }: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const fightRef = useRef<Fight | null>(null);
-  if (fightRef.current === null) fightRef.current = createFight(setup);
+  if (fightRef.current === null) {
+    let firstFight = false;
+    let reducedMotion = false;
+    if (typeof window !== "undefined") {
+      reducedMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches ?? false;
+      try {
+        if (!localStorage.getItem("onit_boss_seen")) {
+          firstFight = true;
+          localStorage.setItem("onit_boss_seen", "1");
+        }
+      } catch {
+        // storage unavailable
+      }
+    }
+    fightRef.current = createFight({
+      ...setup,
+      firstFight: setup.firstFight ?? firstFight,
+      reducedMotion: setup.reducedMotion ?? reducedMotion,
+      seenBreak: setup.seenBreak ?? (typeof window !== "undefined" && breakSeen()),
+    });
+  }
 
   const setupRef = useRef(setup);
   const onDoneRef = useRef(onDone);
@@ -216,9 +253,11 @@ export default function BossFight({ setup, onDone, tour, onQuit, tasks }: Props)
     hearts: fightRef.current?.player.hearts ?? 3,
     maxHearts: fightRef.current?.player.maxHearts ?? 3,
     chai: fightRef.current?.player.chai ?? 0,
-    bossHp: fightRef.current?.boss.hp ?? 120,
-    bossMax: fightRef.current?.boss.maxHp ?? 120,
+    bossHp: fightRef.current?.boss.hp ?? BOSS.baseHp,
+    bossMax: fightRef.current?.boss.maxHp ?? BOSS.baseHp,
+    bars: diamondKey(fightRef.current),
   }));
+  const [finalAttack, setFinalAttack] = useState(false); // only J does anything
   const isTour = !!tour;
   const mainReady = isTour && ((overlay === "truth" && verdict !== null) || (overlay === "win" && winStage === "ready"));
 
@@ -371,6 +410,9 @@ export default function BossFight({ setup, onDone, tour, onQuit, tasks }: Props)
         setRetryLeft(2);
         setOverlay("dead");
       } else {
+        // back from a truth break: nothing held or buffered may fire as the fight resumes
+        keys.current = { left: false, right: false, down: false, jumpHeld: false };
+        edges.current = { jump: false, slash: false, dash: false, chai: false };
         setOverlay("none");
       }
     };
@@ -459,6 +501,9 @@ export default function BossFight({ setup, onDone, tour, onQuit, tasks }: Props)
     window.addEventListener("keydown", down);
     window.addEventListener("keyup", up);
     window.addEventListener("blur", blur);
+    // iPhone: sound stays locked until a gesture, and the intro may have had none
+    const gestures = ["touchend", "pointerup", "keydown"] as const;
+    for (const type of gestures) window.addEventListener(type, resumeAudio, true);
 
     // `real` is this step's share of wall-clock time: the tutorial's 4 seconds stay 4 seconds on a slow machine
     const tick = (now: number, real: number) => {
@@ -499,11 +544,28 @@ export default function BossFight({ setup, onDone, tour, onQuit, tasks }: Props)
         setPrompt(shown && { ...shown, shake: c.shake });
       }
 
+      if (FLAGS.BOSS_VOICE) voiceFrame(f, verdictRef.current);
+
       if (f.events.length) {
         for (const ev of f.events) sfx(ev);
         noteEvents(f.events, f);
+        for (const ev of f.events) {
+          if (ev.type !== "beat" || ev.beat !== "resume") continue;
+          try {
+            localStorage.setItem(BREAK_SEEN_KEY, "1");
+          } catch {
+            // storage unavailable
+          }
+          setupRef.current = { ...setupRef.current, seenBreak: true };
+        }
         f.events.length = 0;
       }
+
+      if (f.mode === "fight" || f.mode === "truth") {
+        const m = musicMix(f);
+        setLoopMix(m.level, m.rate);
+      }
+      setFinalAttack(!!f.ult); // React skips an unchanged value
 
       if (f.mode !== lastMode.current) {
         lastMode.current = f.mode;
@@ -540,15 +602,17 @@ export default function BossFight({ setup, onDone, tour, onQuit, tasks }: Props)
           prev.hearts === f.player.hearts &&
           prev.maxHearts === f.player.maxHearts &&
           prev.chai === f.player.chai &&
-          prev.bossHp === f.boss.hp &&
-          prev.bossMax === f.boss.maxHp
+          prev.bossHp === Math.ceil(shownHp(f)) &&
+          prev.bossMax === f.boss.maxHp &&
+          prev.bars === diamondKey(f)
             ? prev
             : {
                 hearts: f.player.hearts,
                 maxHearts: f.player.maxHearts,
                 chai: f.player.chai,
-                bossHp: f.boss.hp,
+                bossHp: Math.ceil(shownHp(f)),
                 bossMax: f.boss.maxHp,
+                bars: diamondKey(f),
               },
         );
       }
@@ -558,7 +622,7 @@ export default function BossFight({ setup, onDone, tour, onQuit, tasks }: Props)
         resetFightFx();
         const nextSetup = withCheckpoint(setupRef.current, f.boss);
         setupRef.current = nextSetup;
-        fightRef.current = createFight({ ...nextSetup, chaiBonus: b });
+        fightRef.current = createFight({ ...nextSetup, chaiBonus: b, deaths: deaths.current, firstFight: false, reducedMotion: f.setup.reducedMotion });
         coachRef.current = newCoach();
         bonus.current = b;
         lastMode.current = null;
@@ -650,8 +714,10 @@ export default function BossFight({ setup, onDone, tour, onQuit, tasks }: Props)
       window.removeEventListener("keydown", down);
       window.removeEventListener("keyup", up);
       window.removeEventListener("blur", blur);
+      for (const type of gestures) window.removeEventListener(type, resumeAudio, true);
       timers.current.forEach((id) => window.clearTimeout(id));
       timers.current = [];
+      if (FLAGS.BOSS_VOICE && lastMode.current !== "won") stopVoice(); // his last words may finish over the next screen
     };
   }, []);
 
@@ -717,6 +783,7 @@ export default function BossFight({ setup, onDone, tour, onQuit, tasks }: Props)
     winStageRef.current = "slashed";
     setWinStage("slashed");
     setFinale("slash");
+    lastWordsLine();
     const at = (ms: number, fn: () => void) => timers.current.push(window.setTimeout(fn, ms));
     at(400, () => {
       setFinale("silence");
@@ -896,11 +963,14 @@ export default function BossFight({ setup, onDone, tour, onQuit, tasks }: Props)
             <progress className={styles.loadBar} max={100} value={loadPct} aria-label="Loading the fight" />
           </div>
         )}
-
         {BOSS_FLAGS.phoneLayout && compact && !loading && (
           <div className={styles.phoneHud} data-testid="phone-hud" data-avoid>
             <span>♥ {domHud.hearts}/{domHud.maxHearts} · chai {domHud.chai}</span>
-            <span>THE YES-MAN {Math.ceil(domHud.bossHp)}/{domHud.bossMax}</span>
+            <span>
+              THE YES-MAN{" "}
+              {domHud.bars && <span aria-hidden="true">{[...domHud.bars].map((gone) => (gone === "1" ? "◇" : "◆")).join("")} </span>}
+              {Math.ceil(domHud.bossHp)}/{domHud.bossMax}
+            </span>
           </div>
         )}
 
@@ -937,7 +1007,9 @@ export default function BossFight({ setup, onDone, tour, onQuit, tasks }: Props)
                   <p className={styles.text}>
                     {tour
                       ? verdict.ok ? "True." : "Excuse."
-                      : verdict.ok
+                      : f?.boss.phase === "down"
+                        ? verdict.ok ? "True. He comes back weaker." : `Excuse. He comes back whole. ${verdict.reason}`
+                        : verdict.ok
                         ? "True. 8 damage. The quote shatters."
                         : `Excuse. He heals 4. ${verdict.reason}`}
                   </p>
@@ -1059,7 +1131,7 @@ export default function BossFight({ setup, onDone, tour, onQuit, tasks }: Props)
         {status}
       </p>
 
-      <div className={styles.touch} hidden={paused}>
+      <div className={finalAttack ? `${styles.touch} ${styles.onlySlash}` : styles.touch} hidden={paused}>
         <div className={styles.touchLeft}>
           <button data-avoid className={keyClass("left")} {...btnProps(() => holdBtn("left", true), () => holdBtn("left", false))}>
             ←
@@ -1085,7 +1157,7 @@ export default function BossFight({ setup, onDone, tour, onQuit, tasks }: Props)
           >
             jump
           </button>
-          <button data-avoid className={keyClass("slash")} {...btnProps(() => tapBtn("slash"), () => undefined)}>
+          <button data-avoid className={keyClass("slash")} data-slash="" {...btnProps(() => tapBtn("slash"), () => undefined)}>
             slash
           </button>
           <button data-avoid className={keyClass("dash")} {...btnProps(() => tapBtn("dash"), () => undefined)}>
