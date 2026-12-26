@@ -14,7 +14,6 @@ type Props = {
   ending: string;
   onRestart: () => void;
   onTitle: () => void;
-  onWatchIntro: () => void;
   onFaceHim?: () => void; // lost day only
 };
 
@@ -27,7 +26,6 @@ export default function EndCard({
   ending,
   onRestart,
   onTitle,
-  onWatchIntro,
   onFaceHim,
 }: Props) {
   const [copied, setCopied] = useState<"" | "yes" | "no">("");
@@ -92,7 +90,6 @@ export default function EndCard({
           )}
           <button type="button" onClick={copy}>{copied === "yes" ? "Copied" : "Copy result"}</button>
           <button type="button" ref={again} onClick={onRestart}>Again</button>
-          <button type="button" onClick={onWatchIntro}>Watch intro</button>
           <button type="button" onClick={onTitle}>Title</button>
         </div>
         <span className={styles.status} role="status" aria-live="polite">

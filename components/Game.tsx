@@ -807,7 +807,8 @@ export default function Game({ week }: { week?: WeekDayProps }) {
         />
       );
     }
-    return <Title onStart={requestStart} />;
+    // NORMAL always opens with the phone scene (Esc skips it). Again and R go straight back into the day.
+    return <Title onStart={(mode) => (mode === "normal" ? setPendingIntroMode(mode) : requestStart(mode))} />;
   }
 
   const bossLayer = showBoss && bossSetup && (
@@ -855,17 +856,6 @@ export default function Game({ week }: { week?: WeekDayProps }) {
             setBossStage(null);
             setFacing(true);
           } : undefined}
-          onWatchIntro={() => {
-            const watchMode = game.mode;
-            setOverlay(null);
-            setMeetingDone(false);
-            setFacing(false);
-            setShowCard(false);
-            setArjunBanner(false);
-            setStoryNotice("");
-            setGame(null);
-            setPendingIntroMode(watchMode);
-          }}
         />
       </div>
     );
