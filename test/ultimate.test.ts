@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { HZ, ULT } from "../lib/boss/contract.ts";
 import type { Fight, FightSetup, Input } from "../lib/boss/contract.ts";
 import { createFight, resolveTruth, step, withCheckpoint } from "../lib/boss/engine.ts";
-import { startUlt, ultQuotes } from "../lib/boss/ult.ts";
+import { startUlt, ultQuotes, ultText } from "../lib/boss/ult.ts";
 import { autoInput } from "../lib/boss/auto.ts";
 import { statusLine } from "../lib/boss/status.ts";
 import { makeLies, setupFor } from "../scripts/bossbot.ts";
@@ -58,11 +58,11 @@ test("J at every frame from the throw to 0.1 s after contact (60 and 30 fps, eac
       i = j;
     }
     console.log(`  ${fps} fps, ${misses} misses: ${spans.join("; ")}`);
-    const window = misses >= 2 ? ULT.perfectAssist : ULT.perfect;
+    const window = misses < 2 ? ULT.perfect : Math.min(0.45, ULT.perfect + (misses - 1) * 0.05);
     for (const r of rows) {
       const inside = r.before >= -1e-6;
       const want = inside && r.before <= window + 1e-6 ? "perfect"
-        : inside && r.before <= ULT.normal + 1e-6 ? (misses >= 4 ? "perfect" : "normal")
+        : inside && r.before <= ULT.normal + 1e-6 ? "normal"
         : "miss";
       assert.equal(r.out, want, `${fps} fps misses ${misses} frame ${r.n}`);
     }
@@ -127,7 +127,6 @@ test("bar 2 at 0: stop 2 s, charge 2.5 s, walk, throw; perfect -> receipt, kneel
   assert.ok(Math.abs(at.flash - at.throw - ULT.flashAt) < 0.04);
   assert.ok(at.shatter > at.receipt);
   assert.equal(f.boss.phase, "kneel");
-  step(f, J);
   assert.equal(f.mode, "won");
 });
 
@@ -158,6 +157,8 @@ test("quotes thrown: 0, 1 and 6 lies, very long quotes", () => {
   assert.equal(ultQuotes(createFight(base(2, { lies: makeLies(6) }))).length, 6);
   const long = ultQuotes(createFight(base(1, { lies: [{ ...makeLies(1)[0], quote: "x".repeat(300) }] })));
   assert.ok(long[0].length <= 48);
+  assert.equal(ultText(createFight(base(0))), "just this once?");
+  assert.equal(ultText(createFight(base(1))), "ON IT");
 });
 
 test("nothing moves while the game is not stepped (pause, hidden tab); reduced motion keeps the beats", () => {

@@ -788,7 +788,7 @@ function tickDown(f: Fight, dt: number): void {
       b.bar = 2;
       b.maxHp = total - Math.round(total * TWO.bar1);
       b.hp = Math.ceil(b.maxHp * (b.refill ?? 1));
-      f.player.hearts = Math.min(f.player.maxHearts, Math.max(f.player.hearts, TWO.hearts));
+      f.player.hearts = Math.min(f.player.maxHearts, f.player.hearts + 1);
     } else if (beat === "resume") {
       f.down = undefined;
       b.phase = "idle";

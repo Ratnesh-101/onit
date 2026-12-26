@@ -3,6 +3,7 @@
 import { isMuted } from "../sound.ts";
 import { phaseOf, twoBars } from "./ai.ts";
 import { TWO, ULT } from "./contract.ts";
+import { ultText } from "./ult.ts";
 import type { BreakBeat, Fight } from "./contract.ts";
 
 const W = 960;
@@ -242,7 +243,7 @@ export function drawUltimate(c: CanvasRenderingContext2D, f: Fight): void {
     c.shadowBlur = 0;
   }
   const at = onItAt(f);
-  if (at) glowText(c, "ON IT", at.x, at.y, at.size);
+  if (at) glowText(c, ultText(f), at.x, at.y, at.size);
   if (isMuted() || f.setup.reducedMotion) {
     for (const r of rings(f)) {
       c.strokeStyle = "#ffedd1";

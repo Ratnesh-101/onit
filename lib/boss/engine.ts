@@ -122,7 +122,7 @@ export function createFight(setup: FightSetup): Fight {
     const first = Math.round(total * TWO.bar1);
     maxHp = bar === 1 ? first : total - first;
     truthDone = bar === 1 ? 0 : Math.max(1, truthDone);
-    hp = bar === 1 ? maxHp : Math.ceil(maxHp * (truthDone >= 2 ? TWO.break2At : refill));
+    hp = bar === 1 ? maxHp : Math.ceil(maxHp * refill);
     if (setup.startHp !== undefined) hp = Math.max(1, Math.min(maxHp, setup.startHp));
   }
   const player: Player = {

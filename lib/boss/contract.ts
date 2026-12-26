@@ -39,12 +39,12 @@ export const P = {
 };
 export const BOSS = {
   w: 110, h: 300,
-  baseHp: 250, hpPerLie: 20, maxLies: 3,
+  baseHp: 240, hpPerLie: 20, maxLies: 3,
   hpByWeapon: {
     mythical: 130,
     legendary: 100,
     epic: 60,
-    rare: 60,
+    rare: 40,
     common: 0,
     broken: 0,
   } as Record<Rarity, number>,
@@ -54,7 +54,7 @@ export const BOSS = {
 
 // Two health bars (BOSS_FLAGS.TWO_BARS). boss.hp / boss.maxHp are always "the bar on screen".
 export const TWO = {
-  hp: 1.12, // the total is this much more than the single-bar fight's, to hold the average fight above 100 s
+  hp: 1, // same total health as the single-bar fight, split 45/55
   bar1: 0.45, // bar 1 = this share of the total, bar 2 the rest
   hearts: 3, // bar 2 starts with at least this many hearts (never above the maximum)
   accepted: 0.85, // bar 2 refill after an accepted truth (excuse or timeout: 1)

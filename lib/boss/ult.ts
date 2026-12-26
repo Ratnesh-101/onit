@@ -12,9 +12,13 @@ export function ultQuotes(f: Fight): string[] {
   return (q.length ? q : FILLER).slice(0, ULT.maxQuotes).map((s) => (s.length <= 48 ? s : `${s.slice(0, 45).trimEnd()}...`));
 }
 
-/** The perfect window of the next throw: wider after two failed throws. */
+export function ultText(f: Fight): string {
+  return f.setup.lies.length > 0 ? "ON IT" : "just this once?";
+}
+
+/** The perfect window of the next throw: wider each time after two failed throws. */
 function windowFor(misses: number): number {
-  return misses >= ULT.assistAfter ? ULT.perfectAssist : ULT.perfect;
+  return misses < ULT.assistAfter ? ULT.perfect : Math.min(0.45, Math.round((ULT.perfect + (misses - 1) * 0.05) * 100) / 100);
 }
 
 /** retry = restarting here after a death: exactly ULT.hearts, no stop and no charge scene. */
@@ -33,7 +37,7 @@ export function startUlt(f: Fight, retry = false): void {
   b.pending = [];
   b.chain = false;
   b.t = 0;
-  p.hearts = retry ? ULT.hearts : Math.max(p.hearts, Math.min(ULT.hearts, p.maxHearts));
+  p.hearts = retry ? ULT.hearts : Math.max(p.hearts, ULT.hearts);
   p.chaiT = 0; p.slash = 0; p.dash = 0; p.duck = false; p.buffer = 0; p.vx = 0;
   const misses = b.ultMisses ?? 0;
   f.ult = {
@@ -116,24 +120,26 @@ export function stepUlt(f: Fight, input: Input, dt: number): void {
         p.slash = P.slashActive;
         p.slashId += 1;
         f.events.push({ type: "slash" });
-        const inNormal = toContact >= -EPS && toContact <= ULT.normal + EPS;
-        if (inNormal && (toContact <= u.window + EPS || u.misses >= ULT.anyAfter)) {
+        const perfectHit = toContact >= -EPS && toContact <= u.window + EPS;
+        const normalHit = toContact >= -EPS && toContact <= ULT.normal + EPS;
+        if (perfectHit) {
           if (!f.setup.reducedMotion) f.freeze = ULT.freeze;
           f.events.push({ type: "ult", beat: "receipt" });
           enter(f, u, "back");
           return;
         }
-        if (inNormal) u.result = "normal"; // too early for perfect: it still lands, for one heart
+        if (normalHit) u.result = "normal"; // too early for perfect: it still lands, for one heart
       }
       if (toContact <= EPS) fail(f, u, u.result === "normal" ? "normal" : "miss");
       return;
     }
     case "back":
       if (u.t + EPS < ULT.backS) return;
-      // it shatters on him: he kneels, and the normal ending takes over
-      f.events.push({ type: "ult", beat: "shatter" }, { type: "shatter", quote: "ON IT" });
+      // it shatters on him: he kneels, and the win fires on the spot (no extra key press)
+      f.events.push({ type: "ult", beat: "shatter" }, { type: "shatter", quote: ultText(f) }, { type: "win" });
       f.ult = undefined;
       f.boss.phase = "kneel";
       f.boss.t = 0;
+      f.mode = "won";
   }
 }

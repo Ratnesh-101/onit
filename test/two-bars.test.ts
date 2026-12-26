@@ -105,7 +105,7 @@ test("no damage and no attack during the whole break; hits sound dull", () => {
     assert.equal(f.hazards.length, 0);
   }
   assert.ok(dull > 3);
-  assert.equal(f.player.hearts, Math.min(f.player.maxHearts, Math.max(hearts, 3)));
+  assert.equal(f.player.hearts, Math.min(f.player.maxHearts, hearts + 1));
   assert.equal(f.smile!.value, 0);
 });
 
@@ -133,9 +133,9 @@ test("beats in order, then a normal warning before the first attack", () => {
 test("accepted truth refills to 85%, excuse or timeout to 100%, and no heal or damage", () => {
   for (const [ok, frac] of [[true, TWO.accepted], [false, 1]] as const) {
     const f = createFight(base());
-    f.player.hearts = 2;
+    f.player.hearts = 1;
     toBar2(f, ok);
-    assert.deepEqual([f.boss.bar, f.boss.maxHp, f.boss.hp, f.player.hearts], [2, BAR2, Math.ceil(BAR2 * frac), 3]);
+    assert.deepEqual([f.boss.bar, f.boss.maxHp, f.boss.hp, f.player.hearts], [2, BAR2, Math.ceil(BAR2 * frac), 2]);
     assert.match(statusLine(f), /Boss HP/);
   }
   const none = createFight(base(0));
@@ -224,7 +224,7 @@ test("checkpoints: bar 1, bar 2 at its starting health, 40% after truth break 2"
     assert.deepEqual([again.boss.bar, again.boss.hp, again.boss.truthDone], [2, start, 1]);
     again.boss.hp = 10; again.boss.truthDone = 2;
     const after = createFight(withCheckpoint(again.setup, again.boss));
-    assert.deepEqual([after.boss.bar, after.boss.hp, after.boss.truthDone], [2, Math.ceil(BAR2 * 0.4), 2]);
+    assert.deepEqual([after.boss.bar, after.boss.hp, after.boss.truthDone], [2, start, 2]);
   }
 });
 

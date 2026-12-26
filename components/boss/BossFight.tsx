@@ -72,7 +72,7 @@ const CONTROLS = [
   { keys: ["A", "D", "←", "→"], label: "Move" },
   { keys: ["S", "↓"], label: "Duck" },
   { keys: ["W", "↑", "Space"], label: "Jump" },
-  { keys: ["J", "X"], label: "Slash / Parry (time J on blue circle)" },
+  { keys: ["J", "X"], label: "Slash / Parry (time J on blue circle; also parries the final attack)" },
   { keys: ["K", "Shift"], label: "Dash" },
   { keys: ["E"], label: "Chai" },
   { keys: ["M"], label: "Mute all sound" },

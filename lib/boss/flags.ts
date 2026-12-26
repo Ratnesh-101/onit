@@ -11,6 +11,6 @@ export const BOSS_FLAGS: BossFlags = {
   fairWeakBuild: true,
   checkpoints: true,
   phoneLayout: true,
-  TWO_BARS: false,
-  ULTIMATE: false,
+  TWO_BARS: true,
+  ULTIMATE: true,
 };

@@ -23,8 +23,8 @@ import { PARRY, pickParryTarget } from "../lib/boss/parry.ts";
 import { exampleOutcome, tourSetup } from "../lib/tour/tour.ts";
 import { BossBot, simulate, setupFor, DT, TYPING_S } from "./bossbot.ts";
 
-const SEEDS = 200;
-const TRIES = 4;
+const SEEDS = 100;
+const TRIES = 3;
 const MISREAD = 0.15;
 const STAND = { dir: 0, jump: false, dash: false, duck: false, delay: 0 } as const;
 
@@ -40,15 +40,16 @@ function mulberry(seed: number): () => number {
 
 export class Human {
   private bot = new BossBot();
-  private seenAt = new Map<number, number>(); // hazard id -> frame it is noticed (Infinity = misread)
+  private seenAt = new Map<number, number>(); // hazard id -> frame it is noticed
   private frame = 0;
   private slashAt: number | null = null;
+  private chaiAt: number | null = null;
   private parryErr = 0;
   private throwNo = 0;
   private ultAt = 0; // seconds before contact this throw is pressed
   private rand: () => number;
   constructor(rand: () => number) { this.rand = rand; }
-  newLife(): void { this.bot.reset(); this.seenAt.clear(); this.slashAt = null; this.parryErr = 0; this.throwNo = 0; }
+  newLife(): void { this.bot.reset(); this.seenAt.clear(); this.slashAt = null; this.chaiAt = null; this.parryErr = 0; this.throwNo = 0; }
 
   decide(f: Fight): Input {
     this.frame++;
@@ -64,18 +65,10 @@ export class Human {
     }
     const fresh = f.hazards.filter((h) => !this.seenAt.has(h.id));
     if (fresh.length) {
-      // hazards that appear together are one attack: one reaction draw, one misread draw, one parry error draw
-      const hpFrac = f.boss.hp / Math.max(1, f.boss.maxHp);
-      const liveCount = f.hazards.filter((h) => !h.reflected && h.life > 0).length;
-      const pressure =
-        (hpFrac < 0.6 ? 0.05 : 0) +
-        (hpFrac < 0.25 ? 0.05 : 0) +
-        (f.player.hearts <= 2 ? 0.05 : 0) +
-        (liveCount > 1 ? 0.05 : 0);
-      const u1 = Math.max(1e-9, 1 - this.rand());
-      const gauss = Math.sqrt(-2 * Math.log(u1)) * Math.cos(2 * Math.PI * this.rand());
-      const reaction = Math.min(0.5, Math.max(0.1, 0.25 + 0.08 * gauss)) + pressure;
-      const at = this.rand() < MISREAD ? Infinity : this.frame + Math.round(reaction * HZ);
+      // hazards that appear together are one attack: one reaction draw (0.20-0.30s), one misread draw (0.5-1.5s re-look), one parry error draw
+      const reaction = 0.20 + this.rand() * 0.10;
+      const delay = this.rand() < MISREAD ? (0.5 + this.rand() * 1.0) : reaction;
+      const at = this.frame + Math.round(delay * HZ);
       for (const h of fresh) this.seenAt.set(h.id, at);
       this.parryErr = (this.rand() * 2 - 1) * 0.06;
     }
@@ -83,14 +76,15 @@ export class Human {
     const threat = seen.hazards.length > 0 && simulate(seen, STAND).hits > 0;
     const inp = this.bot.decide(seen);
     const dodging = threat || !f.player.grounded || f.player.dash > 0 || inp.jump || inp.dash;
-    // press timing: the bot's own frame-perfect slash is replaced
+    // press timing: a fresh 0-0.1s delay when a blocked slash becomes possible
     const inReach = Math.abs(f.boss.x - f.player.x) <= P.slashReach + BOSS.w / 2 + P.w / 2 - 8;
     const facing = Math.sign(f.boss.x - f.player.x) === f.player.face;
     inp.slash = false;
-    if (f.player.slashCd > 0) this.slashAt = null;
+    const canSlash = f.player.slashCd <= 0 && !dodging && inReach && facing;
+    if (!canSlash) this.slashAt = null;
     else {
       this.slashAt ??= this.frame + Math.floor(this.rand() * 0.1 * HZ);
-      if (!dodging && inReach && facing && this.frame >= this.slashAt) inp.slash = true;
+      if (this.frame >= this.slashAt) inp.slash = true;
     }
     if (FLAGS.PARRY_ON) {
       const h = f.player.duck ? P.duckH : P.h;
@@ -102,15 +96,21 @@ export class Human {
         if (hash < 0.5) inp.slash = true;
       }
     }
-    inp.chai = !threat && f.player.chai > 0 && f.player.hearts < f.player.maxHearts && f.player.chaiT <= 0;
+    const wantChai = !threat && f.player.chai > 0 && f.player.hearts < f.player.maxHearts && f.player.chaiT <= 0;
+    if (!wantChai) this.chaiAt = null;
+    else {
+      this.chaiAt ??= this.frame + Math.round((0.2 + this.rand() * 0.3) * HZ);
+      if (this.frame >= this.chaiAt) inp.chai = true;
+    }
     return inp;
   }
 }
 
-// Plays up to TRIES lives. oneLife = seconds if the first life won, else null.
-export function play(setup: FightSetup): { oneLife: number | null; fightOnly: number; byFourth: boolean } {
+// Plays up to TRIES lives. fightOnly = winning life seconds (no typing), totalFight = including retries (2s death pause each, no typing).
+export function play(setup: FightSetup): { won: boolean; oneLife: number | null; fightOnly: number; totalFight: number; deaths: number; byFourth: boolean } {
   const human = new Human(mulberry(setup.seed * 7919 + 17));
   let cur = setup;
+  let totalFrames = 0;
   for (let life = 1; life <= TRIES; life++) {
     const f = createFight(cur);
     human.newLife();
@@ -120,14 +120,23 @@ export function play(setup: FightSetup): { oneLife: number | null; fightOnly: nu
       step(f, human.decide(f), DT);
       if (++frames > 600 * HZ) break;
     }
+    totalFrames += frames;
     if (f.mode === "won") {
       const first = life === 1;
-      return { oneLife: first ? frames / HZ + truths * TYPING_S : null, fightOnly: frames / HZ, byFourth: true };
+      const retryPause = (life - 1) * 2;
+      return {
+        won: true,
+        oneLife: first ? frames / HZ + truths * TYPING_S : null,
+        fightOnly: frames / HZ,
+        totalFight: totalFrames / HZ + retryPause,
+        deaths: life - 1,
+        byFourth: true,
+      };
     }
     // deaths so far = life; same rule as bonusFor in BossFight.tsx
     cur = withCheckpoint({ ...cur, chaiBonus: Math.min(2, setup.chaiBonus + Math.floor(life / 2)) }, f.boss);
   }
-  return { oneLife: null, fightOnly: 0, byFourth: false };
+  return { won: false, oneLife: null, fightOnly: 0, totalFight: totalFrames / HZ, deaths: TRIES, byFourth: false };
 }
 
 const mean = (a: number[]) => (a.length ? a.reduce((x, y) => x + y, 0) / a.length : NaN);
@@ -173,13 +182,12 @@ export function table(label: string): void {
   console.log(`-- ${label}: base ${BOSS.baseHp}, per lie ${BOSS.hpPerLie}, slash every ${P.slashEvery} s`);
   for (const [name, setup] of BUILDS) {
     const rs = Array.from({ length: SEEDS }, (_, i) => play({ ...setup, seed: i + 1 }));
+    const won = rs.filter((r) => r.won);
     const one = rs.filter((r) => r.oneLife !== null);
-    const secs = mean(one.map((r) => r.oneLife!));
-    const fight = mean(one.map((r) => r.fightOnly));
-    const fourth = rs.filter((r) => r.byFourth).length;
+    const fight = mean(won.map((r) => r.fightOnly));
+    const total = mean(won.map((r) => r.totalFight));
     const exp = Array.from({ length: 20 }, (_, i) => playExpert({ ...setup, seed: i + 1 })).filter((t): t is number => t !== null);
-    const mash = Array.from({ length: SEEDS }, (_, i) => playMasher({ ...setup, seed: i + 1 })).filter((t): t is number => t !== null);
-    console.log(`${name.padEnd(8)} human ${(100 * one.length / SEEDS).toFixed(1)}% (${secs.toFixed(1)}s, no-type ${fight.toFixed(1)}s) 4th ${(100 * fourth / SEEDS).toFixed(1)}% | expert ${(100 * exp.length / 20).toFixed(0)}% (${mean(exp).toFixed(1)}s) | masher ${(100 * mash.length / SEEDS).toFixed(1)}%`);
+    console.log(`${name.padEnd(8)} win3 ${(100 * won.length / SEEDS).toFixed(1)}% | 1st-life ${(100 * one.length / SEEDS).toFixed(1)}% | win-life ${fight.toFixed(1)}s | with-retries ${total.toFixed(1)}s | expert ${(100 * exp.length / 20).toFixed(0)}% (${mean(exp).toFixed(1)}s)`);
   }
 }
 

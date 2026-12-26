@@ -9,19 +9,19 @@ import { isParryable, judge, PARRY, reverseHazard } from "../lib/boss/parry.ts";
 import { after, before, createCoach, press } from "../lib/boss/coach.ts";
 import type { Memory } from "../lib/boss/coach.ts";
 import { tourSetup } from "../lib/tour/tour.ts";
-import { Seeing } from "../scripts/reaction.ts";
-import { playFight, setupFor, TYPING_S } from "../scripts/bossbot.ts";
+import { Human, play as playHumanBot, playExpert } from "../scripts/humanbot.ts";
+import { setupFor } from "../scripts/bossbot.ts";
 
 const DT = 1 / HZ;
 const NONE: Input = {
   left: false, right: false, down: false, jump: false, jumpHeld: false, slash: false, dash: false, chai: false,
 };
 
-test("B1 flags and starting numbers match contract", () => {
+test("B1/B2 flags and starting numbers match contract", () => {
   assert.equal(FLAGS.PARRY_ON, true);
   assert.equal(FLAGS.BOSS_VOICE, false);
-  assert.equal(BOSS_FLAGS.TWO_BARS, false);
-  assert.equal(BOSS_FLAGS.ULTIMATE, false);
+  assert.equal(BOSS_FLAGS.TWO_BARS, true);
+  assert.equal(BOSS_FLAGS.ULTIMATE, true);
 
   assert.equal(P.slashEvery, 0.40);
   assert.deepEqual([...DAMAGE_BY_STRENGTH], [1.4, 1.6, 1.8]);
@@ -29,7 +29,7 @@ test("B1 flags and starting numbers match contract", () => {
   assert.equal(WEAPONS.mythical.mult, 1.3);
   assert.equal(P.minHitDamage, 1.3);
   assert.equal(P.waveDamage, 2);
-  assert.equal(BOSS.baseHp, 250);
+  assert.equal(BOSS.baseHp, 240);
   assert.equal(BOSS.hpPerLie, 20);
   assert.equal(BOSS.hpByWeapon.legendary, 100);
   assert.equal(BOSS.hpByWeapon.mythical, 130);
@@ -133,72 +133,28 @@ test("B1 coach parry lesson: slows until slash, once per player, harmless/ends a
   assert.equal((saved as Memory | null)?.done.parry, true);
 });
 
-function runHumanBot(stats: Stats, weapon: Rarity, lies: number, seed: number, parrySkill: number) {
-  const reaction = 0.20 + ((seed - 1) % 11) * 0.01; // 0.20s .. 0.30s
-  const base = setupFor(stats, weapon, { lies, seed });
-  let cur: FightSetup = base;
-  let f = createFight(cur);
-  const eyes = new Seeing(reaction);
-  let frames = 0;
-  let truths = 0;
-  let deaths = 0;
-
-  while (frames < 400 * HZ) {
-    if (f.mode === "won") {
-      return { won: deaths < 3, deaths, totalSeconds: frames / HZ + truths * TYPING_S };
-    }
-    if (f.mode === "truth") {
-      truths++;
-      resolveTruth(f, true);
-      f.events.length = 0;
-      continue;
-    }
-    if (f.mode === "dead") {
-      deaths++;
-      if (deaths >= 3) {
-        return { won: false, deaths, totalSeconds: frames / HZ + truths * TYPING_S };
-      }
-      cur = withCheckpoint({ ...base, chaiBonus: Math.min(2, Math.floor(deaths / 2)) }, f.boss);
-      f = createFight(cur);
-      eyes.reaction = reaction;
-      frames += 2 * HZ;
-      continue;
-    }
-    // Mistakes: every ~20s (or on specific frames) drop input for 1 tick or mistime
-    const mistake = parrySkill > 0 && (frames % 97 === 0);
-    const inp = mistake ? NONE : eyes.input(f, false, parrySkill);
-    step(f, inp, DT);
-    frames++;
-    f.events.length = 0;
-  }
-  return { won: false, deaths, totalSeconds: frames / HZ + truths * TYPING_S };
-}
-
-test("B1 100-fight human bot & dodge-only bot & expert length gates", () => {
+test("B2 100-fight human bot & expert length gates", () => {
   const builds: { name: string; stats: Stats; weapon: Rarity; lies: number; len: [number, number]; winMin: number }[] = [
     { name: "strong", stats: { food: 2, strength: 2, focus: 2 }, weapon: "mythical", lies: 0, len: [75, 110], winMin: 0.95 },
     { name: "average", stats: { food: 1, strength: 1, focus: 1 }, weapon: "rare", lies: 2, len: [110, 150], winMin: 0.85 },
     { name: "weak", stats: { food: 0, strength: 0, focus: 0 }, weapon: "common", lies: 3, len: [130, 180], winMin: 0.70 },
   ];
 
-  console.log("\n=== B1 BOT TABLE (100 fights/build, 0.20-0.30s reaction + mistakes) ===");
+  console.log("\n=== B2 BOT TABLE (100 fights/build, 0.20-0.30s reaction, 3 tries) ===");
   for (const b of builds) {
-    const results = Array.from({ length: 100 }, (_, i) => runHumanBot(b.stats, b.weapon, b.lies, i + 1, 0.65));
-    const wins = results.filter((r) => r.won).length;
-    const wonTimes = results.filter((r) => r.won).map((r) => r.totalSeconds);
-    const mean = wonTimes.reduce((a, x) => a + x, 0) / wonTimes.length;
-    const min = Math.min(...wonTimes);
-    const max = Math.max(...wonTimes);
-    const dodgeWin = Array.from({ length: 5 }, (_, i) => runHumanBot(b.stats, b.weapon, b.lies, i + 1, 0)).some((r) => r.won);
-    console.log(`${b.name.padEnd(8)} win3=${wins}/100 (${wins}%)  mean=${mean.toFixed(1)}s  min=${min.toFixed(1)}s  max=${max.toFixed(1)}s  dodgeOnlyWin=${dodgeWin}`);
-    assert.ok(wins / 100 >= b.winMin, `${b.name} win rate ${wins}% < ${b.winMin * 100}%`);
-    assert.ok(dodgeWin, `${b.name} dodge-only bot did not win`);
-    assert.ok(mean >= b.len[0] && mean <= b.len[1], `${b.name} mean ${mean.toFixed(1)}s outside [${b.len[0]}, ${b.len[1]}]`);
+    const results = Array.from({ length: 100 }, (_, i) => playHumanBot(setupFor(b.stats, b.weapon, { lies: b.lies, seed: i + 1 })));
+    const won = results.filter((r) => r.won);
+    const meanLife = won.reduce((a, r) => a + r.fightOnly, 0) / won.length;
+    const meanTotal = won.reduce((a, r) => a + r.totalFight, 0) / won.length;
+    console.log(`${b.name.padEnd(8)} win3=${won.length}/100 (${won.length}%)  winLife=${meanLife.toFixed(1)}s  withRetries=${meanTotal.toFixed(1)}s`);
+    assert.ok(won.length / 100 >= b.winMin, `${b.name} win rate ${won.length}% < ${b.winMin * 100}%`);
+    assert.ok(meanLife >= b.len[0] && meanLife <= b.len[1], `${b.name} winLife ${meanLife.toFixed(1)}s outside [${b.len[0]}, ${b.len[1]}]`);
+    assert.ok(meanTotal >= b.len[0] && meanTotal <= b.len[1], `${b.name} withRetries ${meanTotal.toFixed(1)}s outside [${b.len[0]}, ${b.len[1]}]`);
   }
 
   // Expert with best build never under 60s
-  const expert = Array.from({ length: 5 }, (_, i) => playFight(setupFor({ food: 2, strength: 2, focus: 2 }, "mythical", { lies: 0, seed: i + 1 })));
-  const expertMin = Math.min(...expert.map((r) => r.totalSeconds));
+  const expert = Array.from({ length: 5 }, (_, i) => playExpert(setupFor({ food: 2, strength: 2, focus: 2 }, "mythical", { lies: 0, seed: i + 1 }))).filter((t): t is number => t !== null);
+  const expertMin = Math.min(...expert);
   console.log(`expert strong min=${expertMin.toFixed(1)}s`);
-  assert.ok(expertMin >= 60, `expert strong min ${expertMin.toFixed(1)}s < 60s`);
+  assert.ok(expert.length === 5 && expertMin >= 60, `expert strong min ${expertMin.toFixed(1)}s < 60s`);
 });

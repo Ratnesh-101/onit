@@ -49,6 +49,7 @@ Status: the day, the typed replies, the leak, the receipts, and the Yes-Man boss
 
 - NORMAL now always opens with the intro. Esc skips it.
 - Boss parry on `J` / slash button, SMILE bar, and parry tutorial lesson (not live yet).
+- Two-bar boss fight (45/55 split, bar 1 truth break with 85%/100% refill and +1 heart), bar 2 (x1.2 / x1.3 speed, Rhythm, Delegate), and final attack ("ON IT" / "just this once?") (not live yet).
 
 ## 90-second story
 
@@ -138,7 +139,7 @@ Phones and narrow windows get clickable rooms instead of the walking map.
 | A and D, or left and right arrows | Move |
 | Space, W or up arrow | Jump. Hold for higher. Jump over low danger |
 | S or down arrow | Duck under the clock hand. Duck for high danger |
-| J or X | J slash. Time it right to send attacks back (blue flash = parry, red X = dodge) |
+| J or X | J slash. Time it right to send attacks back (blue flash = parry, red X = dodge); perfect-parry the final attack to win |
 | K or Shift | Dash. You cannot be hurt during it |
 | E | Drink chai: stand still for 0.8 seconds to gain one heart, if you have any. A hit spills it |
 
@@ -160,9 +161,13 @@ Your day decides the fight:
 | Finished tasks | The task desks | Weapon rarity |
 | Lies | Your phone | 20 more boss health each, up to 3 |
 
-**Health.** Start at 250. Add 20 for each lie (up to 3), then the weapon bonus: DONE. 130, final_FINAL 100, Ctrl+S 60, Highlighter 60, Draft 0, Typo 0. One bar, from 250 (no lies, Draft or Typo) to 440 (three lies, DONE.).
+**Health.** Start at 250. Add 20 for each lie (up to 3), then the weapon bonus: DONE. 130, final_FINAL 100, Ctrl+S 60, Highlighter 60, Draft 0, Typo 0. Total health is split 45/55 across two bars, from 250 (no lies, Draft or Typo) to 440 (three lies, DONE.).
 
-After a death you wait 2 seconds, then restart with full hearts (one more heart after every two deaths, up to +2) at the last truth break passed (100%, 60% or 25%). Answered truths stay answered. The 90-second story has 50 health and truth breaks at 60% and 25%.
+When bar 1 reaches 0, he kneels for a truth break, followed by a 3-second pause where a phone buzzes ("one more thing?") and he types "on it". Bar 2 fills to 85% if the truth was accepted or 100% otherwise, and you get 1 heart back (up to your maximum). In bar 2, attacks are 1.2x faster (1.3x below 40%), adding the short-short-LONG Rhythm and Delegate (a shadow copy taking turns with him).
+
+When bar 2 reaches 0, everything goes quiet and he throws one giant "ON IT" made of your lies (or "just this once?" if you told no lies). You start with at least 3 hearts: a perfect parry wins on the spot, a normal parry costs 1 heart and he throws again, and a miss costs 2. After 2 misses, the perfect timing window grows wider each throw.
+
+After a death you wait 2 seconds, then restart with full hearts (one more heart after every two deaths, up to +2) at bar 1, bar 2 (at its 85%/100% refill), or the final attack (3 hearts, misses kept). The 90-second story has 50 health, one bar, no final attack, and truth breaks at 60% and 25%.
 
 Each stat goes up to 2 points. Time spent on stats is time not spent on tasks.
 
