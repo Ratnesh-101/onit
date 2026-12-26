@@ -378,7 +378,8 @@ export function sleep(w: Week): Week {
 
   for (const p of PEOPLE_IDS) {
     const t = next.trust[p] ?? 0;
-    if (t > 0) next.trust[p] = Math.min(60, t + 5);
+    // recovery only lifts: trust earned above the starting level is kept
+    if (t > 0 && t < START_TRUST) next.trust[p] = Math.min(START_TRUST, t + 5);
   }
 
   if (next.day >= 7) {

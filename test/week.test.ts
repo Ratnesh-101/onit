@@ -335,3 +335,9 @@ describe("single-day parity (200 seeds unchanged)", () => {
     assert.ok(reckon(withLie).receipts.length > 0);
   });
 });
+
+test("overnight recovery lifts low trust and never lowers high trust", () => {
+  const w = newWeek(5);
+  const night = { ...w, step: "night" as const, trust: { iyer: 66, kavya: 1, arjun: 58 } };
+  assert.deepEqual(sleep(night).trust, { iyer: 66, kavya: 6, arjun: 60 });
+});
