@@ -46,8 +46,6 @@ Status: the day, the typed replies, the leak, the receipts, and the Yes-Man boss
 
 **26 December 2026**
 
-**26 December 2026**
-
 - NORMAL now always opens with the intro. Esc skips it.
 - Finals week, first stage (not live yet, behind `?week=1`): a ledger of what you told them, trust that carries over between days, and a saved week.
 
