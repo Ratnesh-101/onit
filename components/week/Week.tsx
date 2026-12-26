@@ -10,6 +10,7 @@ import {
   endDay,
   newWeek,
   own,
+  settledLine,
   sleep,
   startDay,
 } from "../../lib/week.ts";
@@ -145,7 +146,7 @@ function CardRow({ card, showOwn, draft, feedback, onDraftChange, onOwn }: CardR
     card.state === "OPEN"
       ? "open"
       : card.state === "TRUE_NOW"
-        ? "true now"
+        ? card.wasTrue ? "true" : "true now"
         : card.state === "OWNED"
           ? "owned"
           : "busted";
@@ -166,19 +167,20 @@ function CardRow({ card, showOwn, draft, feedback, onDraftChange, onOwn }: CardR
       </div>
       <p className={styles.meta}>
         {`Heard by ${heardName} · day ${card.day} · ${card.kind}`}
-        {card.state === "OPEN" ? ` · check day ${card.checkDay}` : null}
+        {card.state === "OPEN" ? ` · ${PEOPLE[card.checkBy].name} checks on day ${card.checkDay}` : null}
       </p>
+      <p className={styles.meta}>{`What was true: ${card.truth}`}</p>
 
       {card.state === "TRUE_NOW" ? (
         <p className={styles.trueNow}>
-          {`Nobody found out. You still carried it for ${Math.max(0, card.checkDay - card.day)} days.`}
+          {settledLine(card)}
         </p>
       ) : null}
       {card.state === "OWNED" ? (
-        <p className={styles.ownedLine}>You owned it before the check came.</p>
+        <p className={styles.ownedLine}>{settledLine(card)}</p>
       ) : null}
       {card.state === "BUSTED" ? (
-        <p className={styles.bustedLine}>The check came and it didn’t hold up.</p>
+        <p className={styles.bustedLine}>{settledLine(card)}</p>
       ) : null}
 
       {showOwn && card.state === "OPEN" ? (
@@ -543,7 +545,7 @@ export default function WeekScreen() {
       <main className={styles.shell}>
         <header className={styles.header}>
           <div>
-            <p className={styles.kicker}>Morning</p>
+            <p className={styles.kicker}>{week.retries ? "Everyone stopped replying. Same morning, one more try." : "Morning"}</p>
             <h1 className={styles.title}>Day {week.day} of 7</h1>
           </div>
           <button type="button" className={styles.secondaryBtn} onClick={handleBackToTitle}>
@@ -599,6 +601,7 @@ export default function WeekScreen() {
 
   if (screen === "night" && week) {
     const addedToday = week.cards.filter((card) => card.day === week.day);
+    const earlier = week.cards.filter((card) => card.day !== week.day);
     return (
       <main className={styles.shell}>
         <header className={styles.header}>
@@ -626,16 +629,16 @@ export default function WeekScreen() {
 
         <TrustPanel week={week} />
 
-        <section className={styles.panel} aria-label="Full ledger">
-          <h2 className={styles.sectionTitle}>Full ledger</h2>
+        <section className={styles.panel} aria-label="Earlier days">
+          <h2 className={styles.sectionTitle}>Earlier days</h2>
           <Ledger
-            cards={week.cards}
+            cards={earlier}
             showOwn
             drafts={ownDrafts}
             feedback={ownFeedback}
             onDraftChange={handleDraftChange}
             onOwn={handleOwn}
-            emptyText="The ledger is empty."
+            emptyText="Nothing from earlier days."
           />
         </section>
 

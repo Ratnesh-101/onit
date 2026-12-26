@@ -185,7 +185,7 @@
 
 .badgeOpen { color: var(--lime); }
 .badgeTrue { color: var(--mist); }
-.badgeOwned { color: var(--blue); }
+.badgeOwned { color: var(--gold); }
 .badgeBusted { color: var(--red); }
 
 .meta {
@@ -203,7 +203,7 @@
 
 .ownedLine {
   font-size: 13px;
-  color: var(--blue);
+  color: var(--gold);
 }
 
 .bustedLine {

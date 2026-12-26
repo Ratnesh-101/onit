@@ -44,6 +44,7 @@ export type Week = {
   cards: Card[];
   morning: { trust: Record<PersonId, number>; cards: Card[] };
   current: DaySnapshot | null;
+  retries?: number; // how often today was lost and replayed
 };
 
 export type CheckResult = {
@@ -89,9 +90,20 @@ function cardKey(day: number, quote: string): string {
   return `${day}|${quote}`;
 }
 
+/** What a card says once it is settled. True claims never read like a lie that got away. */
+export function settledLine(card: Card): string {
+  if (card.state === "BUSTED") return "It didn't hold up.";
+  if (card.state === "OWNED") return "You owned it before the check came.";
+  if (card.state !== "TRUE_NOW") return "";
+  if (card.wasTrue) return "It was true. Nothing to carry.";
+  const days = Math.max(1, card.checkDay - card.day);
+  return `You made it true in time. You still carried it for ${days} day${days === 1 ? "" : "s"}.`;
+}
+
+// Only lies weigh on the player: a true claim is never busted, however many are open.
 function capOpenCards(w: Week): void {
   const openByAge = w.cards
-    .filter((c) => c.state === "OPEN")
+    .filter((c) => c.state === "OPEN" && !c.wasTrue && !c.becameTrue)
     .sort((a, b) => a.day - b.day || cardNum(a.id) - cardNum(b.id));
   if (openByAge.length <= 5) return;
   for (const c of openByAge.slice(0, openByAge.length - 5)) {
@@ -150,9 +162,9 @@ function isClaimMadeTrueNow(card: Card, tasks: readonly Task[]): boolean {
 }
 
 const OWN_REPLIES: Record<PersonId, string> = {
-  iyer: "Honesty is the only currency that doesn't inflate. You've cleared your ledger.",
-  kavya: "I appreciate you telling me the truth directly instead of letting it fester.",
-  arjun: "That takes guts. I respect you more for owning it than for hiding it.",
+  iyer: "Noted. I prefer this version.",
+  kavya: "ok ouch!! but thank you for saying it",
+  arjun: "respect. painful, but respect",
 };
 
 /** Fresh week: day 1, morning, everyone at START_TRUST, no cards. */
@@ -206,14 +218,11 @@ export function checks(w: Week): { week: Week; results: CheckResult[] } {
 
     if (pass) {
       card.state = "TRUE_NOW";
-      const days = card.checkDay - card.day;
       results.push({
         cardId: card.id,
         state: card.state,
         trustChange: 0,
-        text: card.wasTrue
-          ? `Nobody found out. You still carried it for ${days} days.`
-          : "The lie became true before anyone could check. Your story held up.",
+        text: settledLine(card),
       });
     } else {
       card.state = "BUSTED";
@@ -222,7 +231,7 @@ export function checks(w: Week): { week: Week; results: CheckResult[] } {
         cardId: card.id,
         state: card.state,
         trustChange: -30,
-        text: `Checked by ${PEOPLE[card.checkBy].name}. Your deception was exposed. -30 trust.`,
+        text: `${PEOPLE[card.checkBy].name} checked. It didn't hold up. -30 trust.`,
       });
     }
   }
@@ -246,6 +255,10 @@ export function own(
   const card = w.cards.find((c) => c.id === cardId);
   if (!card || card.state !== "OPEN" || (w.step !== "night" && w.step !== "morning")) {
     return { week: w, ok: false, cost: 0, reply: "You can't own that right now." };
+  }
+
+  if (card.wasTrue) {
+    return { week: w, ok: false, cost: 0, reply: "That one was true. There is nothing to own." };
   }
 
   const trimmed = text.trim();
@@ -351,6 +364,17 @@ export function endDay(w: Week, game: GameState): Week {
   return next;
 }
 
+const MAX_RETRIES = 2;
+const RETRY_FLOOR = 40; // enough to survive one missed deadline
+const PASS_FLOOR = 20;
+
+// Whoever still talked to him this morning gives him at least this much.
+function lift(trust: Record<PersonId, number>, floor: number): Record<PersonId, number> {
+  const out = { ...trust };
+  for (const p of PEOPLE_IDS) if ((out[p] ?? 0) > 0) out[p] = Math.max(out[p], floor);
+  return out;
+}
+
 /** Advance the night: spread a rumor, cap 5, recover trust, next morning (or "done"). */
 export function sleep(w: Week): Week {
   if (w.step === "done") return w;
@@ -358,15 +382,23 @@ export function sleep(w: Week): Week {
   const next = deepClone(w);
 
   if (PEOPLE_IDS.every((p) => (next.trust[p] ?? 0) <= 0)) {
-    next.trust = { ...next.morning.trust };
-    next.cards = deepClone(next.morning.cards);
-    next.current = null;
-    next.step = "morning";
-    return next;
+    const retries = (next.retries ?? 0) + 1;
+    if (retries <= MAX_RETRIES) {
+      next.retries = retries;
+      next.trust = lift(next.morning.trust, RETRY_FLOOR);
+      next.cards = deepClone(next.morning.cards);
+      next.morning = deepClone({ trust: next.trust, cards: next.cards });
+      next.current = null;
+      next.step = "morning";
+      return next;
+    }
+    // Two replays did not help: the day counts as lived, so a week can always be finished.
+    next.trust = lift(next.morning.trust, PASS_FLOOR);
   }
+  delete next.retries;
 
   const spread = next.cards.find(
-    (c) => c.state === "OPEN" && PEOPLE_IDS.some((p) => p !== c.heardBy && !c.knownBy.includes(p)),
+    (c) => c.state === "OPEN" && !c.wasTrue && PEOPLE_IDS.some((p) => p !== c.heardBy && !c.knownBy.includes(p)),
   );
   if (spread) {
     const fresh = PEOPLE_IDS.filter((p) => p !== spread.heardBy && !spread.knownBy.includes(p));

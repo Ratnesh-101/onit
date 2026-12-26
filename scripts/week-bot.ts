@@ -11,7 +11,7 @@ import { checks, endDay, newWeek, own, sleep, startDay } from "../lib/week.ts";
 import type { Card, Week } from "../lib/week.ts";
 import { parse, serialize } from "../lib/week-save.ts";
 
-export type StrategyName = "LIE" | "HONEST" | "MUTE" | "MIXED" | "LIEWORK";
+export type StrategyName = "LIE" | "HONEST" | "MUTE" | "MIXED" | "LIEWORK" | "HONESTWORK";
 
 const PEOPLE_IDS = Object.keys(PEOPLE) as PersonId[];
 const CARD_ID_RE = /^d[1-7]-lie-[1-9]\d*$/;
@@ -45,7 +45,7 @@ function assertGuard(w: Week, label: string): void {
     const t = w.trust[p];
     assert.ok(Number.isFinite(t) && t >= 0 && t <= 100, `${label}: trust[${p}]=${t}`);
   }
-  const openCount = w.cards.filter((c) => c.state === "OPEN").length;
+  const openCount = w.cards.filter((c) => c.state === "OPEN" && !c.wasTrue && !c.becameTrue).length;
   assert.ok(openCount <= 5, `${label}: OPEN=${openCount} > 5`);
 
   const ids = new Set<string>();
@@ -63,7 +63,7 @@ function assertGuard(w: Week, label: string): void {
 }
 
 function openCards(w: Week): Card[] {
-  return w.cards.filter((c) => c.state === "OPEN");
+  return w.cards.filter((c) => c.state === "OPEN" && !c.wasTrue && !c.becameTrue);
 }
 
 export function runWeek(
@@ -111,7 +111,7 @@ export function runWeek(
       let working = false;
       let taskId: string | null = null;
 
-      if (restoredThisDay || strategy === "LIEWORK" || (strategy === "MIXED" && rng() < 0.3)) {
+      if (restoredThisDay || strategy === "LIEWORK" || strategy === "HONESTWORK" || (strategy === "MIXED" && rng() < 0.3)) {
         const openTask = g.tasks.find((t) => t.status === "open");
         if (openTask) {
           place = openTask.place;
@@ -134,7 +134,7 @@ export function runWeek(
           const idx =
             strategy === "LIE"
               ? 1
-              : strategy === "HONEST"
+              : strategy === "HONEST" || strategy === "HONESTWORK"
                 ? 0
                 : strategy === "LIEWORK"
                   ? (textsAnswered < 2 ? 1 : 0)
@@ -181,7 +181,7 @@ const isMain =
   process.argv[1]?.endsWith("week-bot.ts");
 
 if (isMain) {
-  for (const strat of ["LIE", "HONEST", "MUTE", "MIXED", "LIEWORK"] as const) {
+  for (const strat of ["LIE", "HONEST", "MUTE", "MIXED", "LIEWORK", "HONESTWORK"] as const) {
     const res = runWeek(101, strat);
     console.log(strat, res.week.trust, `cards=${res.week.cards.length}`, `own=${res.ownCalls}`, `mute=${res.unansweredChats}`);
   }

@@ -8,6 +8,8 @@ import { PEOPLE, START_TRUST } from "../lib/content.ts";
 import { answer, newGame, reckon, tick } from "../lib/rules.ts";
 import type { GameState, PersonId, ReplyResult } from "../lib/types.ts";
 import { checks, endDay, newWeek, own, sleep, startDay } from "../lib/week.ts";
+import type { Week } from "../lib/week.ts";
+import { parse, serialize } from "../lib/week-save.ts";
 import { runWeek } from "../scripts/week-bot.ts";
 
 const PEOPLE_IDS = Object.keys(PEOPLE) as PersonId[];
@@ -115,7 +117,7 @@ describe("lib/week.ts — core transitions", () => {
 
     assert.equal(week.cards[2].state, "TRUE_NOW");
     assert.equal(results[2].trustChange, 0);
-    assert.equal(results[2].text, "Nobody found out. You still carried it for 1 days.");
+    assert.equal(results[2].text, "It was true. Nothing to carry.");
 
     // Non-OPEN cards are never charged again
     const { results: second } = checks(week);
@@ -298,7 +300,7 @@ describe("lib/week.ts — core transitions", () => {
 
 describe("scripts/week-bot.ts — 7-day gate tests across 5 strategies", () => {
   test("all 5 strategies complete 7 days deterministically and pass every invariant", () => {
-    for (const strat of ["LIE", "HONEST", "MUTE", "MIXED", "LIEWORK"] as const) {
+    for (const strat of ["LIE", "HONEST", "MUTE", "MIXED", "LIEWORK", "HONESTWORK"] as const) {
       const a = runWeek(2026, strat);
       const b = runWeek(2026, strat);
       assert.deepEqual(a, b, `${strat} must be deterministic`);
@@ -340,4 +342,41 @@ test("overnight recovery lifts low trust and never lowers high trust", () => {
   const w = newWeek(5);
   const night = { ...w, step: "night" as const, trust: { iyer: 66, kavya: 1, arjun: 58 } };
   assert.deepEqual(sleep(night).trust, { iyer: 66, kavya: 6, arjun: 60 });
+});
+
+test("a week can always be finished: a lost day replays twice, then passes", () => {
+  let w: Week = { ...newWeek(1), trust: { iyer: 5, kavya: 5, arjun: 0 } };
+  w.morning = { trust: { ...w.trust }, cards: [] };
+  const lose = (x: Week) => sleep({ ...endDay(startDay(x).week, startDay(x).game), trust: { iyer: 0, kavya: 0, arjun: 0 } });
+  for (const n of [1, 2]) {
+    w = lose(w);
+    assert.deepEqual([w.day, w.step, w.retries], [1, "morning", n]);
+    assert.deepEqual(w.trust, { iyer: 40, kavya: 40, arjun: 0 });
+    assert.equal(parse(serialize(w)).ok, true);
+  }
+  w = lose(w);
+  assert.deepEqual([w.day, w.step, w.retries], [2, "morning", undefined]);
+  assert.ok(w.trust.iyer > 0 && w.trust.kavya > 0);
+  for (let seed = 1; seed <= 60; seed++) assert.equal(runWeek(seed * 37, "LIE").week.step, "done");
+});
+
+test("a player who only tells the truth is never busted, charged or told they lied", () => {
+  const start = startDay(newWeek(1));
+  const trueClaims = Array.from({ length: 7 }, (_, i) => ({
+    id: `true-${i + 1}`, at: 600 + i, personId: "iyer" as const, taskId: "report" as const, text: `I am at the hostel ${i}`, excuseType: null,
+    claims: [{ type: "place" as const, value: "hostel" as const, quote: `I am at the hostel ${i}` }],
+    actualPlace: "hostel" as const, doneTaskIds: [], punished: false,
+  }));
+  let w = endDay(start.week, { ...start.game, trueClaims });
+  assert.equal(w.cards.filter((c) => c.state === "BUSTED").length, 0);
+  const owned = own(w, w.cards[0].id, "honestly I had not started it");
+  assert.deepEqual([owned.ok, owned.cost], [false, 0]);
+  for (let i = 0; i < 2; i++) {
+    const before = { ...sleep(w).trust };
+    const morning = checks(sleep(w));
+    assert.deepEqual(morning.week.trust, before);
+    for (const r of morning.results) assert.equal(r.text, "It was true. Nothing to carry.");
+    w = endDay(startDay(morning.week).week, startDay(morning.week).game);
+  }
+  assert.ok(w.cards.every((c) => c.state === "TRUE_NOW" && c.knownBy.length === 0));
 });

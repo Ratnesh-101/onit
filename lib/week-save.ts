@@ -155,7 +155,7 @@ function isValidCardArray(value: unknown): boolean {
     if (!isValidCard(card)) return false;
     if (seenIds.has(card.id)) return false;
     seenIds.add(card.id);
-    if (card.state === "OPEN") {
+    if (card.state === "OPEN" && card.wasTrue !== true && card.becameTrue !== true) { // only lies count toward the limit
       openCount++;
       if (openCount > MAX_OPEN_CARDS) return false;
     }
