@@ -7,8 +7,8 @@ import { isCloseCall, isFalse, madeTrue } from "./campus/claims.ts";
 import { offlineReply } from "./offline.ts";
 import type { Claim, GameState, Lie, PersonId, Receipt, Task, Where } from "./types.ts";
 
-// Until ./report.ts exists (then replace with: import type { ReportState } from "./report.ts";)
-export type ReportState = Record<string, unknown>;
+import type { ReportState } from "./report.ts";
+export type { ReportState };
 
 export type Step = "morning" | "day" | "leak" | "duel" | "night" | "done";
 export type CardKind = "place" | "done" | "progress";

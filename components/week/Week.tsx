@@ -4,24 +4,32 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import {
   type Card,
   type DaySnapshot,
+  type ReportState,
   type Step,
   type Week,
   checks,
   endDay,
+  finishDuel,
+  finishLeak,
   newWeek,
   own,
+  repair,
+  repairDue,
   settledLine,
   sleep,
   startDay,
 } from "../../lib/week.ts";
 import { clear, load, save } from "../../lib/week-save.ts";
 import { PEOPLE } from "../../lib/content.ts";
+import { buildLeak, GROUP_NAME, type ChatLine } from "../../lib/leak.ts";
 import { newPropState } from "../../lib/over/props.ts";
 import type { PropState } from "../../lib/over/props.ts";
 import { setMood, stop } from "../../lib/score.ts";
-import type { GameState, PersonId } from "../../lib/types.ts";
+import type { GameState, PersonId, Receipt } from "../../lib/types.ts";
 import Game from "../Game.tsx";
+import Leak from "../Leak.tsx";
 import type { Chats } from "../Phone.tsx";
+import Duel from "./Duel.tsx";
 import styles from "./Week.module.css";
 
 type CheckResult = ReturnType<typeof checks>["results"][number];
@@ -37,11 +45,67 @@ type SessionData = {
 
 const PEOPLE_IDS = Object.keys(PEOPLE) as PersonId[];
 const CHECKS_PREFIX = "week-checks:";
+const LEAK_PREFIX = "week-leak:";
+const BANTER_MS = 2500;
+const REPORT_SAVE_MS = 1000;
 
 const emptyChats = (): Chats => ({ iyer: [], kavya: [], arjun: [] });
 
 function isNoSaveReason(reason: string): boolean {
   return reason === "no-save"; // any other reason is a broken save: show it, never overwrite it
+}
+
+function formatCheckState(state: Card["state"], card?: Card): string {
+  if (state === "TRUE_NOW") return card?.wasTrue ? "true" : "true now";
+  if (state === "OWNED") return "owned";
+  if (state === "BUSTED") return "busted";
+  return "open";
+}
+
+function leakCacheKey(week: Week): string {
+  return `${LEAK_PREFIX}${week.seed}:${week.day}`;
+}
+
+function readLeakCache(week: Week): ChatLine[] | null {
+  try {
+    const raw = window.sessionStorage.getItem(leakCacheKey(week));
+    if (raw === null) return null;
+    const parsed: unknown = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as ChatLine[]) : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeLeakCache(week: Week, lines: ChatLine[]): void {
+  try {
+    window.sessionStorage.setItem(leakCacheKey(week), JSON.stringify(lines));
+  } catch {
+    // Storage unavailable.
+  }
+}
+
+async function getBanter(receipts: Receipt[]): Promise<string[] | undefined> {
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), BANTER_MS);
+    try {
+      const res = await fetch("/api/banter", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ receipts }),
+        signal: ctrl.signal,
+      });
+      if (!res.ok) continue;
+      const data = (await res.json()) as { lines?: string[] };
+      if (Array.isArray(data.lines)) return data.lines;
+    } catch {
+      // Retry once, then fall back to templates in buildLeak.
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  return undefined;
 }
 
 function toSession(snap: DaySnapshot): SessionData {
@@ -82,7 +146,7 @@ function clearChecksCache(): void {
     const stale: string[] = [];
     for (let i = 0; i < window.sessionStorage.length; i += 1) {
       const key = window.sessionStorage.key(i);
-      if (key !== null && key.startsWith(CHECKS_PREFIX)) stale.push(key);
+      if (key !== null && (key.startsWith(CHECKS_PREFIX) || key.startsWith(LEAK_PREFIX))) stale.push(key);
     }
     for (const key of stale) {
       window.sessionStorage.removeItem(key);
@@ -262,11 +326,17 @@ export default function WeekScreen() {
   const [checkResults, setCheckResults] = useState<CheckResult[]>([]);
   const [ownDrafts, setOwnDrafts] = useState<Record<string, string>>({});
   const [ownFeedback, setOwnFeedback] = useState<Record<string, OwnFeedback>>({});
+  const [repairDrafts, setRepairDrafts] = useState<Partial<Record<PersonId, string>>>({});
+  const [repairFeedback, setRepairFeedback] = useState<Partial<Record<PersonId, { ok: boolean; reply: string }>>>({});
+  const [leakLines, setLeakLines] = useState<ChatLine[] | null>(null);
   const [brokenReason, setBrokenReason] = useState("");
 
   const weekRef = useRef<Week | null>(null);
   const snapRef = useRef<DaySnapshot | null>(null);
   const checksDoneRef = useRef<number | null>(null);
+  const leakFetchedRef = useRef<string | null>(null);
+  const reportSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lastReportSaveRef = useRef(0);
 
   const applyWeek = useCallback((next: Week, persist = true) => {
     weekRef.current = next;
@@ -281,10 +351,14 @@ export default function WeekScreen() {
   }, []);
 
   const flushAutosave = useCallback(() => {
+    if (reportSaveTimerRef.current !== null) {
+      clearTimeout(reportSaveTimerRef.current);
+      reportSaveTimerRef.current = null;
+    }
     const w = weekRef.current;
+    if (!w) return;
     const snap = snapRef.current;
-    if (!w || w.step !== "day" || !snap) return;
-    const merged: Week = { ...w, current: snap };
+    const merged: Week = w.step === "day" && snap ? { ...w, current: snap } : w;
     weekRef.current = merged;
     try {
       save(merged);
@@ -320,9 +394,13 @@ export default function WeekScreen() {
     const fresh = newWeek((Date.now() % 1_000_000) || 1);
     snapRef.current = null;
     checksDoneRef.current = null;
+    leakFetchedRef.current = null;
     setSession(null);
     setOwnDrafts({});
     setOwnFeedback({});
+    setRepairDrafts({});
+    setRepairFeedback({});
+    setLeakLines(null);
     setCheckResults([]);
     applyWeek(fresh);
     setScreen(fresh.step);
@@ -331,6 +409,8 @@ export default function WeekScreen() {
   const handleStartDay = useCallback(() => {
     const w = weekRef.current;
     if (!w || w.step !== "morning") return;
+    setRepairDrafts({});
+    setRepairFeedback({});
     enterDay(w);
   }, [enterDay]);
 
@@ -408,11 +488,97 @@ export default function WeekScreen() {
     if (!w || w.step !== "night") return;
     const next = sleep(w);
     snapRef.current = null;
+    leakFetchedRef.current = null;
     setSession(null);
     setOwnFeedback({});
+    setRepairDrafts({});
+    setRepairFeedback({});
+    setLeakLines(null);
     applyWeek(next);
     setScreen(next.step);
   }, [applyWeek]);
+
+  const handleRepair = useCallback(
+    (person: PersonId, text: string) => {
+      const w = weekRef.current;
+      if (!w || w.step !== "morning") return;
+      const trimmed = text.trim();
+      if (!trimmed) return;
+      const result = repair(w, person, trimmed);
+      setRepairFeedback((prev) => ({
+        ...prev,
+        [person]: { ok: result.ok, reply: result.reply },
+      }));
+      setRepairDrafts((prev) => ({ ...prev, [person]: "" }));
+      applyWeek(result.week);
+    },
+    [applyWeek],
+  );
+
+  const handleLeakDone = useCallback(() => {
+    const w = weekRef.current;
+    if (!w || w.step !== "leak") return;
+    const next = finishLeak(w);
+    setLeakLines(null);
+    applyWeek(next);
+    setScreen(next.step);
+  }, [applyWeek]);
+
+  const handleDuelTick = useCallback((left: number, hp: number) => {
+    const w = weekRef.current;
+    if (!w || w.step !== "duel") return;
+    const next: Week = { ...w, duel: { left, hp } };
+    weekRef.current = next;
+    try {
+      save(next);
+    } catch {
+      // Ignore storage failures.
+    }
+  }, []);
+
+  const handleDuelEnd = useCallback(() => {
+    const w = weekRef.current;
+    if (!w || w.step !== "duel") return;
+    const next = finishDuel(w);
+    applyWeek(next);
+    setScreen(next.step);
+  }, [applyWeek]);
+
+  const handleReportChange = useCallback((nextReport: ReportState | null, nextPlays?: number) => {
+    const w = weekRef.current;
+    if (!w || w.step !== "day") return;
+    const plays = nextPlays ?? w.plays ?? 0;
+    const playsChanged = nextPlays !== undefined && nextPlays !== (w.plays ?? 0);
+    const next: Week = { ...w, report: nextReport, plays };
+    weekRef.current = next;
+    const now = Date.now();
+    if (nextReport === null || playsChanged || now - lastReportSaveRef.current >= REPORT_SAVE_MS) {
+      if (reportSaveTimerRef.current !== null) {
+        clearTimeout(reportSaveTimerRef.current);
+        reportSaveTimerRef.current = null;
+      }
+      lastReportSaveRef.current = now;
+      try {
+        save(next);
+      } catch {
+        // Ignore storage failures.
+      }
+    } else if (reportSaveTimerRef.current === null) {
+      const wait = Math.max(0, REPORT_SAVE_MS - (now - lastReportSaveRef.current));
+      reportSaveTimerRef.current = setTimeout(() => {
+        reportSaveTimerRef.current = null;
+        lastReportSaveRef.current = Date.now();
+        const cur = weekRef.current;
+        if (cur) {
+          try {
+            save(cur);
+          } catch {
+            // Ignore storage failures.
+          }
+        }
+      }, wait);
+    }
+  }, []);
 
   // Boot: restore the saved week (auto-start fresh when none exists).
   useEffect(() => {
@@ -481,10 +647,37 @@ export default function WeekScreen() {
     };
   }, [screen, flushAutosave]);
 
-  // Sound only via setMood: title on morning/night, recap when done.
+  // Monday leak: build lines once per week-day, cache for reload, never re-charge.
+  useEffect(() => {
+    if (screen !== "leak" || !week || week.step !== "leak") return;
+    const key = `${week.seed}:${week.day}`;
+    const cached = readLeakCache(week);
+    if (cached) {
+      setLeakLines(cached);
+      return;
+    }
+    if (leakFetchedRef.current === key) return;
+    leakFetchedRef.current = key;
+    const receipts = week.leak?.receipts ?? [];
+    const lies = week.leak?.lies ?? [];
+    let active = true;
+    void (receipts.length > 0 ? getBanter(receipts) : Promise.resolve(undefined)).then((banter) => {
+      if (!active) return;
+      const lines = buildLeak(receipts, lies, banter);
+      writeLeakCache(week, lines);
+      setLeakLines(lines);
+    });
+    return () => {
+      active = false;
+    };
+  }, [screen, week]);
+
+  // Sound only via setMood: title on morning/night, leak on leak, recap when done.
   useEffect(() => {
     if (screen === "morning" || screen === "night") {
       setMood("title");
+    } else if (screen === "leak") {
+      setMood("leak");
     } else if (screen === "done") {
       setMood("recap");
     }
@@ -516,6 +709,40 @@ export default function WeekScreen() {
     );
   }
 
+  if (screen === "leak" && week) {
+    const receipts = week.leak?.receipts ?? [];
+    return (
+      <main className={styles.leakWrap}>
+        {leakLines ? (
+          <Leak
+            lines={leakLines}
+            receipts={receipts}
+            title={GROUP_NAME}
+            onDone={handleLeakDone}
+          />
+        ) : (
+          <div className={styles.buzz} role="status">
+            Your phone is buzzing. A new group.
+          </div>
+        )}
+      </main>
+    );
+  }
+
+  if (screen === "duel" && week) {
+    return (
+      <main className={styles.duelWrap}>
+        <Duel
+          seed={week.seed}
+          left={week.duel?.left}
+          hp={week.duel?.hp}
+          onTick={handleDuelTick}
+          onEnd={handleDuelEnd}
+        />
+      </main>
+    );
+  }
+
   if (screen === "day") {
     if (!session) {
       return (
@@ -531,6 +758,9 @@ export default function WeekScreen() {
           said: session.said,
           chats: session.chats,
           props: session.props,
+          report: week?.report ?? null,
+          plays: week?.plays ?? 0,
+          onReportChange: handleReportChange,
           onDayEnd: handleDayEnd,
           onAutosave: handleAutosave,
           onRestartDay: handleRestartDay,
@@ -559,23 +789,89 @@ export default function WeekScreen() {
           <section className={styles.panel} aria-label="This morning’s checks">
             <h2 className={styles.sectionTitle}>This morning’s checks</h2>
             <ul className={styles.resultsList}>
-              {checkResults.map((result) => (
-                <li key={result.cardId} className={styles.resultItem}>
-                  <span className={styles.resultText}>{result.text}</span>
-                  <span className={styles.resultMeta}>
-                    <span className={styles.resultState}>{result.state.toLowerCase()}</span>
-                    {result.trustChange !== 0 ? (
-                      <span className={result.trustChange > 0 ? styles.deltaUp : styles.deltaDown}>
-                        {result.trustChange > 0 ? "+" : ""}
-                        {result.trustChange} trust
-                      </span>
-                    ) : null}
-                  </span>
-                </li>
-              ))}
+              {checkResults.map((result) => {
+                const card = week.cards.find((c) => c.id === result.cardId);
+                return (
+                  <li key={result.cardId} className={styles.resultItem}>
+                    {card?.quote ? <span className={styles.resultQuote}>{`“${card.quote}”`}</span> : null}
+                    <span className={styles.resultText}>{result.text}</span>
+                    <span className={styles.resultMeta}>
+                      <span className={styles.resultState}>{formatCheckState(result.state, card)}</span>
+                      {result.trustChange !== 0 ? (
+                        <span className={result.trustChange > 0 ? styles.deltaUp : styles.deltaDown}>
+                          {result.trustChange > 0 ? "+" : ""}
+                          {result.trustChange} trust
+                        </span>
+                      ) : null}
+                    </span>
+                  </li>
+                );
+              })}
             </ul>
           </section>
         ) : null}
+
+        {(() => {
+          const due = repairDue(week);
+          const shownIds = [...new Set([...due, ...(Object.keys(repairFeedback) as PersonId[])])];
+          if (shownIds.length === 0) return null;
+          return (
+            <section className={styles.panel} aria-label="Repair trust">
+              <h2 className={styles.sectionTitle}>Repair trust</h2>
+              <ul className={styles.repairList}>
+                {shownIds.map((pid) => {
+                  const person = PEOPLE[pid];
+                  const isDue = due.includes(pid);
+                  const fb = repairFeedback[pid];
+                  const draft = repairDrafts[pid] ?? "";
+                  return (
+                    <li key={pid} className={styles.repairItem}>
+                      <span className={styles.repairName} style={{ color: person.color }}>
+                        {person.name}
+                      </span>
+                      {isDue ? (
+                        <form
+                          className={styles.ownForm}
+                          onSubmit={(event) => {
+                            event.preventDefault();
+                            if (!draft.trim()) return;
+                            handleRepair(pid, draft);
+                          }}
+                        >
+                          <label className={styles.ownLabel} htmlFor={`repair-input-${pid}`}>
+                            {`${person.name} stopped replying. One honest chance to repair trust.`}
+                          </label>
+                          <div className={styles.ownRow}>
+                            <input
+                              id={`repair-input-${pid}`}
+                              className={styles.ownInput}
+                              type="text"
+                              value={draft}
+                              placeholder={`Say what happened to ${person.name}…`}
+                              autoComplete="off"
+                              enterKeyHint="send"
+                              onChange={(event) =>
+                                setRepairDrafts((prev) => ({ ...prev, [pid]: event.target.value }))
+                              }
+                            />
+                            <button type="submit" className={styles.smallBtn} disabled={!draft.trim()}>
+                              Send
+                            </button>
+                          </div>
+                        </form>
+                      ) : null}
+                      {fb ? (
+                        <p className={fb.ok ? styles.ownReply : styles.ownError} role="status">
+                          {fb.reply}
+                        </p>
+                      ) : null}
+                    </li>
+                  );
+                })}
+              </ul>
+            </section>
+          );
+        })()}
 
         <section className={styles.panel} aria-label="Ledger">
           <h2 className={styles.sectionTitle}>Ledger</h2>

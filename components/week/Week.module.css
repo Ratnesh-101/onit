@@ -304,3 +304,48 @@
     padding-right: 12px;
   }
 }
+
+.resultQuote {
+  font-size: 14px;
+  line-height: 1.4;
+  color: var(--white);
+}
+
+.repairList {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.repairItem {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  background: var(--panel-2);
+  border: 2px solid var(--line);
+}
+
+.repairName {
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.leakWrap,
+.duelWrap {
+  width: 100%;
+  min-height: 100dvh;
+  overflow-x: hidden;
+}
+
+.buzz {
+  min-height: 60dvh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  font-size: 18px;
+  color: var(--gold);
+  padding: 20px;
+}

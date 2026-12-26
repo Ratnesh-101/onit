@@ -37,6 +37,10 @@ import EndCard from "./EndCard.tsx";
 import Hud from "./Hud.tsx";
 import Intro from "./Intro.tsx";
 import Leak from "./Leak.tsx";
+import { newReport, result as reportResult } from "../lib/report.ts";
+import type { ReportState } from "../lib/report.ts";
+import { offlineReply } from "../lib/offline.ts";
+import Report from "./week/Report.tsx";
 import Meeting from "./Meeting.tsx";
 import PauseMenu from "./PauseMenu.tsx";
 import OverGame from "./over/OverGame.tsx";
@@ -134,6 +138,9 @@ export type WeekDayProps = {
   said: string[];
   chats: Chats;
   props: PropState;
+  report?: ReportState | null;
+  plays?: number;
+  onReportChange?(report: ReportState | null, plays?: number): void;
   onDayEnd(game: GameState, extras: { said: string[]; chats: Chats; props: PropState }): void;
   onAutosave(snapshot: { game: GameState; said: string[]; chats: Chats; props: PropState }): void;
   onRestartDay?(): void;
@@ -179,7 +186,11 @@ export default function Game({ week }: { week?: WeekDayProps }) {
   const [chaseNote, setChaseNote] = useState<{ personId: PersonId; text: string; bad: boolean } | null>(null);
   const [caught, setCaught] = useState<Receipt | null>(null);
   const [claimsOpen, setClaimsOpen] = useState(false);
+  const [reportState, setReportState] = useState<ReportState | null>(() => (week?.report ?? null));
+  const [plays, setPlays] = useState<number>(() => (week?.plays ?? 0));
+  const [atHostelDesk, setAtHostelDesk] = useState<boolean>(false);
   const shown = useRef(new Set<string>());
+  const lastReportHintRef = useRef(0);
 
   useEffect(() => {
     const flag = new URLSearchParams(window.location.search).get("yesman");
@@ -218,7 +229,7 @@ export default function Game({ week }: { week?: WeekDayProps }) {
   const armedAtRef = useRef<number | null>(null);
   const armTimerRef = useRef<number | null>(null);
   const lastExpireAtRef = useRef<number | null>(null);
-  frozen.current = overlay !== null || caught !== null || menu;
+  frozen.current = overlay !== null || caught !== null || menu || reportState !== null;
 
   const disarmRestart = useCallback(() => {
     armedAtRef.current = null;
@@ -297,6 +308,9 @@ export default function Game({ week }: { week?: WeekDayProps }) {
     setScorchUntil(0);
     setChats(week.chats);
     setPropState(week.props);
+    setReportState(week.report ?? null);
+    setPlays(week.plays ?? 0);
+    setAtHostelDesk(false);
     setRunId(run.current);
     setGame(week.game);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -393,30 +407,67 @@ export default function Game({ week }: { week?: WeekDayProps }) {
     setGame((g) => (g ? applyPropEffect(g, result.effect) : g));
   }, []);
 
-  const onState = useCallback((place: Where, working: boolean, taskId?: TaskId | null) => {
-    input.current = { place, working, taskId };
+  const updateAtDesk = useCallback(
+    (place: Where, tile?: Tile) => {
+      if (!week) return;
+      const nearDesk =
+        place === "hostel" &&
+        (plain || mapFailed || (tile ? Math.abs(tile.x - 6) + Math.abs(tile.y - 6) <= 1 : false));
+      setAtHostelDesk((prev) => (prev === nearDesk ? prev : nearDesk));
+    },
+    [week, plain, mapFailed],
+  );
+
+  const hintReport = useCallback(() => {
+    const now = Date.now();
+    if (now - lastReportHintRef.current < 2500) return;
+    lastReportHintRef.current = now;
+    setNotice("Open Report at the desk to work on it.");
   }, []);
+
+  const isReportWorkBlocked = useCallback(
+    (g: GameState, place: Where, working: boolean, taskId?: TaskId | null): boolean => {
+      if (!week || !working || place !== "hostel") return false;
+      if (taskId === "report") return true;
+      if (taskId != null) return false;
+      const firstOpen = g.tasks
+        .filter((t) => t.status === "open" && t.place === "hostel")
+        .sort((a, b) => a.deadline - b.deadline)[0];
+      return firstOpen?.id === "report";
+    },
+    [week],
+  );
+
+  const onState = useCallback(
+    (place: Where, working: boolean, taskId?: TaskId | null) => {
+      input.current = { place, working, taskId };
+      updateAtDesk(place);
+    },
+    [updateAtDesk],
+  );
 
   const onFrame = useCallback(
     (dtSeconds: number, place: Where, working: boolean, taskId: string | null, map: MapId, tile: Tile, speed: number) => {
-      input.current = { place, working, map, tile };
+      input.current = { place, working, taskId, map, tile };
+      updateAtDesk(place, tile);
       if (dtSeconds > 0 && !frozen.current && !document.hidden) {
-        setGame((g) =>
-          g
-            ? tick(g, dtSeconds, {
-                place,
-                working,
-                taskId: taskId ?? undefined,
-                deferTexts: true,
-                map,
-                tile,
-                speed,
-              })
-            : g,
-        );
+        setGame((g) => {
+          if (!g) return g;
+          const blocked = isReportWorkBlocked(g, place, working, taskId);
+          if (blocked) hintReport();
+          return tick(g, dtSeconds, {
+            place,
+            working: blocked ? false : working,
+            taskId: taskId ?? undefined,
+            deferTexts: true,
+            map,
+            tile,
+            speed,
+          });
+        });
       }
     },
-    [],
+    [updateAtDesk, isReportWorkBlocked, hintReport],
   );
 
   const playing = game !== null && !game.over;
@@ -428,10 +479,18 @@ export default function Game({ week }: { week?: WeekDayProps }) {
       const dt = Math.min(0.25, (now - last) / 1000);
       last = now;
       // A hidden tab pauses the day: the map stops there too, so the clock must not run on alone.
-      if (!frozen.current && !document.hidden) setGame((g) => (g ? tick(g, dt, input.current) : g));
+      if (!frozen.current && !document.hidden) {
+        setGame((g) => {
+          if (!g) return g;
+          const cur = input.current;
+          const blocked = isReportWorkBlocked(g, cur.place, cur.working, cur.taskId);
+          if (blocked) hintReport();
+          return tick(g, dt, blocked ? { ...cur, working: false } : cur);
+        });
+      }
     }, TICK_MS);
     return () => clearInterval(timer);
-  }, [playing, plain, runId]);
+  }, [playing, plain, runId, isReportWorkBlocked, hintReport]);
 
   // Leak: judge at once, then fetch banter while the world stays frozen.
   useEffect(() => {
@@ -723,7 +782,7 @@ export default function Game({ week }: { week?: WeekDayProps }) {
   // The mood is picked from what is on screen. The boss screens and the title set their own.
   const bossOnScreen = yesman && (showMeeting || facing) && !!game;
   const mood = !game ? (pendingIntroMode ? "title" : null) : bossOnScreen ? null
-    : overlay ? "leak" : game.activeText ? "text" : game.over ? "recap" : "day";
+    : overlay ? "leak" : (game.activeText || reportState) ? "text" : game.over ? "recap" : "day";
   const room: Room = !game || game.place === "outside" ? "campus" : game.place;
   const urgent = !!game && game.tasks.some((t) => t.status === "open" && t.deadline - game.minute < 30);
   const layers = game ? game.lies.length : 0;
@@ -861,7 +920,69 @@ export default function Game({ week }: { week?: WeekDayProps }) {
     );
   }
 
-  const paused = !!game.activeText || game.leakPending || !!overlay || !!caught || !!game.over || menuOpen;
+  const reportTask = game.tasks.find((t) => t.id === "report");
+  const reportPercent = reportTask && reportTask.workMinutes > 0
+    ? Math.round((reportTask.progress / reportTask.workMinutes) * 100)
+    : 0;
+
+  const openReport = (rushed: boolean) => {
+    if (!week || !reportTask || reportTask.status !== "open" || reportState || game.over || plays >= 5) return;
+    const next = newReport(game.seed + plays, plays, rushed);
+    const nextPlays = plays + 1;
+    setPlays(nextPlays);
+    setReportState(next);
+    week.onReportChange?.(next, nextPlays);
+  };
+
+  const handleReportChange = (next: ReportState) => {
+    setReportState(next);
+    week?.onReportChange?.(next);
+  };
+
+  const handleReportReply = (text: string) => {
+    const res = offlineReply({ personId: "iyer", taskId: "report", text, ask: "How far?" });
+    said.current.push(text);
+    setGame((g) =>
+      g
+        ? answer(
+            {
+              ...g,
+              place: input.current.place,
+              activeText: {
+                id: "report-check",
+                personId: "iyer",
+                taskId: "report",
+                ask: "How far?",
+                starters: ["halfway", "nearly done", "just started"],
+                at: g.minute,
+              },
+            },
+            text,
+            res,
+          )
+        : g,
+    );
+  };
+
+  const handleReportDone = (finalState: ReportState) => {
+    const res = reportResult(finalState);
+    setGame((g) => {
+      if (!g) return g;
+      return {
+        ...g,
+        tasks: g.tasks.map((t) => {
+          if (t.id !== "report" || t.status !== "open") return t;
+          const progress = Math.min(t.workMinutes, t.progress + res.progress * t.workMinutes);
+          const done = progress >= t.workMinutes - 0.001;
+          return done ? { ...t, progress: t.workMinutes, status: "done" as const } : { ...t, progress };
+        }),
+      };
+    });
+    setReportState(null);
+    week?.onReportChange?.(null);
+  };
+
+  const paused = !!game.activeText || game.leakPending || !!overlay || !!caught || !!game.over || menuOpen || !!reportState;
   const rooms = <Rooms key={runId} tasks={game.tasks} paused={paused} onState={onState} chaser={chase}
     minute={game.minute} pips={game.pips} statWork={game.statWork} />;
   const hint = game.over ? null : tutorialHint(game);
@@ -876,6 +997,40 @@ export default function Game({ week }: { week?: WeekDayProps }) {
         <b>ON IT</b>
         <span className={styles.notice} role="status">{restartHint ? "Press R again to restart" : hushed || game.over ? "" : notice}</span>
         <ClaimButton lines={claims} open={claimsOpen} onToggle={setClaimsOpen} />
+        {week && atHostelDesk && !game.over && reportTask?.status === "open" && !reportState && (
+          plays < 5 ? (
+            <>
+              <button
+                type="button"
+                data-testid="open-report"
+                style={{ minHeight: 44 }}
+                onKeyDown={(e) => { if (e.key === " " || e.key === "Enter") e.stopPropagation(); }}
+                onClick={(e) => {
+                  if (e.detail) e.currentTarget.blur();
+                  openReport(false);
+                }}
+              >
+                Work on report
+              </button>
+              <button
+                type="button"
+                data-testid="rush-report"
+                style={{ minHeight: 44 }}
+                onKeyDown={(e) => { if (e.key === " " || e.key === "Enter") e.stopPropagation(); }}
+                onClick={(e) => {
+                  if (e.detail) e.currentTarget.blur();
+                  openReport(true);
+                }}
+              >
+                Rush report
+              </button>
+            </>
+          ) : (
+            <button type="button" data-testid="open-report" style={{ minHeight: 44 }} disabled>
+              Report (5/5)
+            </button>
+          )
+        )}
         <button type="button" onClick={(e) => {
           toggleAllMuted();
           e.currentTarget.blur();
@@ -980,6 +1135,18 @@ export default function Game({ week }: { week?: WeekDayProps }) {
           {/* In No Lies the first lie ends the run on the spot, so its receipt is shown here. */}
           <Leak key={runId} lines={ending} receipts={game.mode === "nolies" ? game.receipts : NO_RECEIPTS}
             title={GROUP_NAME} onDone={() => setShowCard(true)} />
+        </div>
+      )}
+      {reportState && reportTask && (
+        <div className={styles.layer} data-testid="report-layer">
+          <Report
+            state={reportState}
+            percent={reportPercent}
+            onChange={handleReportChange}
+            onReply={handleReportReply}
+            onDone={handleReportDone}
+            paused={menuOpen}
+          />
         </div>
       )}
       {menuOpen && (
